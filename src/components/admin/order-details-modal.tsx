@@ -316,7 +316,7 @@ export default function OrderDetailsModal({
 
   // Valor sem o acréscimo/desconto da forma de pagamento: é ele que se divide entre as formas
   const baseTotal = Math.max(round2(editedSubtotal
-    + (editedOrder.delivery_fee || 0)
+    + (editedOrder.withdrawal ? 0 : (editedOrder.delivery_fee || 0))
     - (editedOrder.discount_amount || 0)
     + (editedOrder.pickup_adjustment_amount || 0)
     + savedManualAdjustment), 0);
@@ -326,8 +326,12 @@ export default function OrderDetailsModal({
     value: paymentAttrs[`${method}_adjustment_value`] as string,
     valueType: paymentAttrs[`${method}_value_type`] as string,
   }) : null;
-  // Em edição o acréscimo/desconto vem da forma escolhida; fora dela, o que está gravado
-  const shownPaymentAdjustment = isEditingMode && paymentAttrs
+  // Em edição o acréscimo/desconto só é refeito (com a config atual da loja) quando o pagamento ou os itens mudaram;
+  // senão mostra o que está gravado, para um pedido antigo não parecer repreçado só por abrir a edição.
+  const originalSubtotal = (order.items || []).reduce((sum: number, item: any) => sum + (item.total_price ?? item.price * item.quantity), 0);
+  const repriced = !draftsEqual(paymentDraft, draftFromOrder(order)) || removedItemIds.length > 0 || newItemsToAdd.length > 0
+    || Math.abs(editedSubtotal - originalSubtotal) > 0.004;
+  const shownPaymentAdjustment = isEditingMode && paymentAttrs && repriced
     ? draftAdjustment(paymentDraft, ruleOf, editedSubtotal, baseTotal)
     : (editedOrder.payment_adjustment_amount || 0);
 
@@ -371,9 +375,7 @@ export default function OrderDetailsModal({
         changes.shop = { ...changes.shop, phone: editedOrder.shop.phone };
       }
 
-      if (editedTotal !== order.total) {
-        changes.total = editedTotal;
-      }
+      // O total nunca vai daqui: a API o refaz a partir dos itens e do pagamento (um total do cliente repreçaria pedidos antigos)
 
       // Pagamento: só vai para a API quando o atendente mexeu; a conferência (soma = valor do pedido) é aqui e na API
       const paymentTouched = !draftsEqual(paymentDraft, draftFromOrder(order));
@@ -1027,7 +1029,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
               />
               {order.payment_status === 'paid' ? 'Pago' : 'Aguardando pgto'}
             </span>
-            {isEditingMode ? (
+            {isEditingMode && !itemsLocked ? (
               <Select
                 value={editedOrder.withdrawal ? 'withdrawal' : 'delivery'}
                 onValueChange={(value) => setEditedOrder(prev => ({ ...prev, withdrawal: value === 'withdrawal' }))}

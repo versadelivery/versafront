@@ -127,23 +127,23 @@ export default function MesasPage() {
 
       <div className="max-w-[1920px] mx-auto px-4 sm:px-6 py-6">
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6 px-4 md:px-0">
-          <Card className="p-4 text-center shadow-none border">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6 px-4 md:px-0">
+          <Card className="p-3 sm:p-4 text-center shadow-none border">
             <p className="text-2xl font-bold text-foreground">{tables.length}</p>
-            <p className="text-sm text-muted-foreground">Total de mesas</p>
+            <p className="text-xs sm:text-sm text-muted-foreground break-words">Total de mesas</p>
           </Card>
-          <Card className="p-4 text-center shadow-none border">
+          <Card className="p-3 sm:p-4 text-center shadow-none border">
             <p className="text-2xl font-bold text-emerald-700">{availableCount}</p>
-            <p className="text-sm text-muted-foreground">Disponiveis</p>
+            <p className="text-xs sm:text-sm text-muted-foreground break-words">Disponíveis</p>
           </Card>
-          <Card className="p-4 text-center shadow-none border">
+          <Card className="p-3 sm:p-4 text-center shadow-none border">
             <p className="text-2xl font-bold text-red-700">{occupiedCount}</p>
-            <p className="text-sm text-muted-foreground">Ocupadas</p>
+            <p className="text-xs sm:text-sm text-muted-foreground break-words">Ocupadas</p>
           </Card>
         </div>
 
         <Tabs defaultValue="mapa" className="w-full">
-          <div className="flex items-center justify-between px-4 md:px-0 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 md:px-0 mb-4">
             <TabsList>
               <TabsTrigger value="mapa" className="gap-2">
                 <Map className="h-4 w-4" />
@@ -151,12 +151,12 @@ export default function MesasPage() {
               </TabsTrigger>
               <TabsTrigger value="historico" className="gap-2">
                 <History className="h-4 w-4" />
-                Historico
+                Histórico
               </TabsTrigger>
             </TabsList>
 
             <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 h-11 gap-2"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-6 py-3 h-11 gap-2"
               onClick={handleCreateTable}
             >
               <Plus className="h-4 w-4" />
