@@ -9,6 +9,7 @@ export function AuthFormInput({
   name,
   value,
   onChange,
+  onBlur,
   placeholder,
   label,
   required = true,
@@ -27,6 +28,7 @@ export function AuthFormInput({
           name={name}
           value={value}
           onChange={onChange}
+          onBlur={onBlur}
           placeholder={placeholder}
           autoCapitalize={type === "email" ? "none" : undefined}
           autoCorrect={type === "email" ? "off" : undefined}
