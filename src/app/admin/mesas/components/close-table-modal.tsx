@@ -30,6 +30,7 @@ export default function CloseTableModal({
   const [formData, setFormData] = useState({
     total_amount: "",
     notes: "",
+    payment_method: "",
   });
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -80,6 +81,9 @@ export default function CloseTableModal({
     if (!hasOrders && (!formData.total_amount || Number(formData.total_amount) < 0)) {
       newErrors.total_amount = "Informe o valor total";
     }
+    if (hasOrders && !formData.payment_method) {
+      newErrors.payment_method = "Escolha a forma de pagamento";
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -92,9 +96,10 @@ export default function CloseTableModal({
     try {
       await onSubmit(session.id, {
         total_amount: hasOrders ? Number(sessionAttrs.orders_total) : Number(formData.total_amount),
+        payment_method: hasOrders ? formData.payment_method : undefined,
         notes: formData.notes || undefined,
       });
-      setFormData({ total_amount: "", notes: "" });
+      setFormData({ total_amount: "", notes: "", payment_method: "" });
       onClose();
     } catch (error) {
       console.error("Erro ao fechar comanda:", error);
@@ -276,6 +281,38 @@ export default function CloseTableModal({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {hasOrders && (
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-foreground">Forma de pagamento</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    ["cash", "Dinheiro"],
+                    ["debit", "Débito"],
+                    ["credit", "Crédito"],
+                    ["manual_pix", "PIX"],
+                    ["food_voucher", "Vale"],
+                  ].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setFormData((prev) => ({ ...prev, payment_method: value }));
+                        setErrors((prev) => ({ ...prev, payment_method: "" }));
+                      }}
+                      className={`h-11 rounded-md border text-sm font-medium cursor-pointer ${
+                        formData.payment_method === value
+                          ? "border-red-600 bg-red-50 text-red-700"
+                          : "border-gray-300 bg-white"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {errors.payment_method && <p className="text-xs text-red-500">{errors.payment_method}</p>}
               </div>
             )}
 

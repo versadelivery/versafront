@@ -102,6 +102,7 @@ export interface OpenTableSessionPayload {
 
 export interface CloseTableSessionPayload {
   total_amount: number;
+  payment_method?: string;
   notes?: string;
 }
 
