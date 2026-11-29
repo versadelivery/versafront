@@ -1371,7 +1371,10 @@ export default function OrderManagement() {
             payment_adjustment_amount: parseFloat(selectedOrder.socketData.attributes.payment_adjustment_amount || '0'),
             pickup_adjustment_amount: parseFloat((selectedOrder.socketData.attributes as any).pickup_adjustment_amount || '0'),
             manual_adjustment: parseFloat((selectedOrder.socketData.attributes as any).manual_adjustment || '0'),
-            coupon_code: selectedOrder.socketData.attributes.coupon_code || undefined
+            coupon_code: selectedOrder.socketData.attributes.coupon_code || undefined,
+            coupon_discount_type: (selectedOrder.socketData.attributes as any).coupon_discount_type ?? null,
+            coupon_value: (selectedOrder.socketData.attributes as any).coupon_value ?? null,
+            total_items_price: parseFloat((selectedOrder.socketData.attributes as any).total_items_price || '0')
           }}
           onUpdateOrder={async (orderId, data) => {
             // Persiste primeiro: se a API recusar, a edição fica aberta e nada muda na tela

@@ -124,6 +124,9 @@ interface OrderDetailsModalProps {
     pickup_adjustment_amount?: number;
     manual_adjustment?: number;
     coupon_code?: string;
+    coupon_discount_type?: string | null;
+    coupon_value?: number | string | null;
+    total_items_price?: number;
   };
   onUpdateOrder?: (orderId: string, data: Partial<any>) => Promise<void>;
   onCancelOrder?: (orderId: string) => Promise<void>;
@@ -313,11 +316,19 @@ export default function OrderDetailsModal({
     0,
   );
   const savedManualAdjustment = order.manual_adjustment || 0;
+  // Cupom acompanha os itens (mesma regra da API): percentual mantém a taxa, fixo nunca passa dos itens
+  const savedItemsTotal = Number(order.total_items_price) || 0;
+  const editedDiscount = (() => {
+    const saved = editedOrder.discount_amount || 0;
+    if (!saved || !order.coupon_code) return saved;
+    if (order.coupon_discount_type === 'percentage') return savedItemsTotal > 0 ? round2(saved * editedSubtotal / savedItemsTotal) : saved;
+    return Math.min(Number(order.coupon_value) || saved, editedSubtotal);
+  })();
 
   // Valor sem o acréscimo/desconto da forma de pagamento: é ele que se divide entre as formas
   const baseTotal = Math.max(round2(editedSubtotal
     + (editedOrder.withdrawal ? 0 : (editedOrder.delivery_fee || 0))
-    - (editedOrder.discount_amount || 0)
+    - editedDiscount
     + (editedOrder.pickup_adjustment_amount || 0)
     + savedManualAdjustment), 0);
   const paymentAttrs = paymentMethodsData?.data?.attributes as Record<string, unknown> | undefined;
