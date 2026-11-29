@@ -2,13 +2,13 @@
 
 import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { Button } from "@/components/ui/button";
-import { Plus, Edit2, Trash2, ListChecks, Loader2 } from "lucide-react";
+import { Plus, Edit2, Trash2, ListChecks, Loader2, Copy } from "lucide-react";
 import { useState } from "react";
 import { DeleteConfirmation } from "@/components/ui/delete-confirmation";
 import { ComplementGroupModal } from "./complement-group-modal";
 
 export function ComplementManagement() {
-  const { complementGroups, isLoading, deleteComplementGroup, isDeleting } = useCatalogComplement();
+  const { complementGroups, isLoading, deleteComplementGroup, isDeleting, duplicateComplementGroup, isDuplicating } = useCatalogComplement();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -82,6 +82,9 @@ export function ComplementManagement() {
                 <div className="flex gap-1">
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => handleEdit(group.id)}>
                     <Edit2 className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Duplicar lista" title="Duplicar lista (com todas as opções)" disabled={isDuplicating} onClick={() => duplicateComplementGroup(group.id)}>
+                    <Copy className="h-4 w-4" />
                   </Button>
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDeleteClick(group.id)}>
                     <Trash2 className="h-4 w-4" />

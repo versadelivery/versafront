@@ -24,3 +24,8 @@ export async function deleteCatalogComplementGroup(id: string) {
     const response = await api.delete(`/catalog_complement_groups/${id}`);
     return response.data;
 }
+
+export const duplicateCatalogComplementGroup = async (id: string) => {
+    const response = await api.post(`/catalog_complement_groups/${id}/duplicate`);
+    return response.data;
+};

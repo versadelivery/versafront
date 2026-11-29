@@ -1,5 +1,6 @@
 "use client";
 import { DiscountFields, DiscountType, convertDiscountValue, discountError, discountFinalPrice } from "./discount-fields";
+import { ReorderButtons, moveItem } from "./reorder-buttons";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -562,6 +563,25 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
     markDirty();
   };
 
+  const handleMoveStep = (index: number, dir: -1 | 1) => {
+    setSteps(moveItem(steps, index, dir));
+    markDirty();
+  };
+
+  const handleMoveStepOption = (stepIndex: number, optionIndex: number, dir: -1 | 1) => {
+    const newSteps = [...steps];
+    newSteps[stepIndex] = { ...newSteps[stepIndex], options: moveItem(newSteps[stepIndex].options, optionIndex, dir) };
+    setSteps(newSteps);
+    markDirty();
+  };
+
+  const handleSortStepOptions = (stepIndex: number) => {
+    const newSteps = [...steps];
+    newSteps[stepIndex] = { ...newSteps[stepIndex], options: [...newSteps[stepIndex].options].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })) };
+    setSteps(newSteps);
+    markDirty();
+  };
+
   const handleAddStepOption = (stepIndex: number) => {
     const newSteps = [...steps];
     newSteps[stepIndex].options.push({ name: '', price: '' });
@@ -713,12 +733,14 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
           }
           formData.append(`${prefix}[name]`, step.name.trim());
           formData.append(`${prefix}[required]`, step.required.toString());
+          formData.append(`${prefix}[position]`, String(stepIndex + 1));
 
           validOptions.forEach((option, optionIndex) => {
             if (option.id) {
               formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][id]`, option.id);
             }
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][name]`, option.name.trim());
+            formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][position]`, String(optionIndex + 1));
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][price]`, (parseFloat(option.price.replace(',', '.')) || 0).toString());
           });
 
@@ -1164,6 +1186,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
               {steps.map((step, stepIndex) => (
                 <div key={step.id || stepIndex} className="bg-muted/30 rounded-lg p-3 space-y-2">
                   <div className="flex items-center gap-2">
+                    <ReorderButtons onMove={(dir) => handleMoveStep(stepIndex, dir)} isFirst={stepIndex === 0} isLast={stepIndex === steps.length - 1} />
                     <Input
                       value={step.name}
                       onChange={(e) => handleStepNameChange(stepIndex, e.target.value)}
@@ -1184,10 +1207,15 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
                   </div>
 
                   <div className="pl-3 border-l-2 border-gray-200 space-y-1.5">
-                    <p className="text-xs font-medium">Opções:</p>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium">Opções:</p>
+                      {step.options.length > 1 && (
+                        <button type="button" onClick={() => handleSortStepOptions(stepIndex)} className="text-xs text-primary hover:underline">Ordenar A–Z</button>
+                      )}
+                    </div>
                     {step.options.map((option, optionIndex) => (
                       <div key={option.id || optionIndex} className="flex items-center gap-2">
-                        <span className="text-muted-foreground text-sm">•</span>
+                        <ReorderButtons onMove={(dir) => handleMoveStepOption(stepIndex, optionIndex, dir)} isFirst={optionIndex === 0} isLast={optionIndex === step.options.length - 1} />
                         <Input
                           value={option.name}
                           onChange={(e) => handleStepOptionChange(stepIndex, optionIndex, 'name', e.target.value)}

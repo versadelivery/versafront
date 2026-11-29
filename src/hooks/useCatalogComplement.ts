@@ -3,7 +3,8 @@ import {
     getCatalogComplementGroups,
     createCatalogComplementGroup,
     updateCatalogComplementGroup,
-    deleteCatalogComplementGroup
+    deleteCatalogComplementGroup,
+    duplicateCatalogComplementGroup
 } from "@/api/requests/catalog_complement/requests";
 import { toast } from "sonner";
 
@@ -48,12 +49,27 @@ export const useCatalogComplement = () => {
         },
     });
 
+    const duplicateComplementGroupMutation = useMutation({
+        mutationFn: duplicateCatalogComplementGroup,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
+            toast.success("Lista duplicada com sucesso");
+        },
+        onError: () => {
+            toast.error("Erro ao duplicar lista de adicionais");
+        },
+    });
+
     return {
         complementGroups: complementGroups?.data || [],
         isLoading,
         createComplementGroup: createComplementGroupMutation.mutate,
         isCreating: createComplementGroupMutation.isPending,
         updateComplementGroup: updateComplementGroupMutation.mutate,
+        updateComplementGroupAsync: updateComplementGroupMutation.mutateAsync,
+        createComplementGroupAsync: createComplementGroupMutation.mutateAsync,
+        duplicateComplementGroup: duplicateComplementGroupMutation.mutate,
+        isDuplicating: duplicateComplementGroupMutation.isPending,
         isUpdating: updateComplementGroupMutation.isPending,
         deleteComplementGroup: deleteComplementGroupMutation.mutate,
         isDeleting: deleteComplementGroupMutation.isPending,

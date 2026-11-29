@@ -4,7 +4,7 @@ import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Trash2, Plus, Loader2 } from "lucide-react";
+import { Trash2, Plus, Loader2, ChevronUp, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface ComplementGroupModalProps {
@@ -21,7 +21,7 @@ interface Option {
 }
 
 export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: ComplementGroupModalProps) {
-  const { complementGroups, createComplementGroup, isCreating, updateComplementGroup, isUpdating } = useCatalogComplement();
+  const { complementGroups, createComplementGroupAsync, isCreating, updateComplementGroupAsync, isUpdating } = useCatalogComplement();
   const [name, setName] = useState("");
   const [options, setOptions] = useState<Option[]>([{ name: "", price: "" }]);
 
@@ -49,6 +49,16 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
     setOptions([...options, { name: "", price: "" }]);
   };
 
+  // Move a opção uma posição (ignora as já marcadas para exclusão)
+  const handleMove = (index: number, dir: -1 | 1) => {
+    const newOptions = [...options];
+    let target = index + dir;
+    while (newOptions[target]?._destroy) target += dir;
+    if (target < 0 || target >= newOptions.length) return;
+    [newOptions[index], newOptions[target]] = [newOptions[target], newOptions[index]];
+    setOptions(newOptions);
+  };
+
   const handleRemoveOption = (index: number) => {
     const newOptions = [...options];
     if (newOptions[index].id) {
@@ -73,24 +83,30 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
   };
 
   const handleSubmit = async () => {
+    // position = ordem em que aparece na tela (1..n), para a lista não embaralhar ao salvar/duplicar
+    let position = 0;
     const data = {
       name,
       catalog_complement_options_attributes: options
-        .filter(o => o.name.trim() !== '')
+        .filter(o => o.name.trim() !== '' || (o.id && o._destroy))
         .map(o => ({
           id: o.id,
           name: o.name,
           price: parseFloat(o.price.replace(',', '.')) || 0,
-          _destroy: o._destroy
+          ...(o._destroy ? { _destroy: true } : { position: ++position })
         }))
     };
 
-    if (isEditing) {
-      await updateComplementGroup({ id: groupId!, data });
-    } else {
-      await createComplementGroup(data);
+    try {
+      if (isEditing) {
+        await updateComplementGroupAsync({ id: groupId!, data });
+      } else {
+        await createComplementGroupAsync(data);
+      }
+      onOpenChange(false);
+    } catch {
+      // o hook já mostra o erro; mantém a janela aberta para não perder o que foi digitado
     }
-    onOpenChange(false);
   };
 
   const visibleOptions = options.filter(o => !o._destroy);
@@ -127,14 +143,19 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
               {visibleOptions.map((option, idx) => {
                 const actualIdx = options.indexOf(option);
                 return (
-                  <div key={actualIdx} className="flex gap-2">
+                  <div key={actualIdx} className="flex gap-1.5 items-center">
+                    <div className="flex flex-col shrink-0">
+                      <button type="button" aria-label="Mover para cima" disabled={idx === 0} onClick={() => handleMove(actualIdx, -1)} className="h-4 w-6 flex items-center justify-center text-muted-foreground disabled:opacity-25 hover:text-foreground"><ChevronUp className="h-4 w-4" /></button>
+                      <button type="button" aria-label="Mover para baixo" disabled={idx === visibleOptions.length - 1} onClick={() => handleMove(actualIdx, 1)} className="h-4 w-6 flex items-center justify-center text-muted-foreground disabled:opacity-25 hover:text-foreground"><ChevronDown className="h-4 w-4" /></button>
+                    </div>
                     <Input
+                      autoFocus={!option.id && !option.name && idx === visibleOptions.length - 1 && visibleOptions.length > 1}
                       value={option.name}
                       onChange={(e) => handleOptionChange(actualIdx, "name", e.target.value)}
                       placeholder="Nome"
-                      className="flex-[2]"
+                      className="flex-[2] min-w-0"
                     />
-                    <div className="relative flex-1">
+                    <div className="relative w-24 shrink-0">
                       <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
                       <Input
                         value={option.price}
@@ -146,6 +167,7 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label="Remover opção"
                       onClick={() => handleRemoveOption(actualIdx)}
                       className="text-destructive h-9 w-9 shrink-0"
                     >
@@ -155,6 +177,9 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
                 );
               })}
             </div>
+            <Button type="button" variant="outline" size="sm" onClick={handleAddOption} className="w-full gap-1">
+              <Plus className="h-3.5 w-3.5" /> Adicionar opção
+            </Button>
           </div>
         </div>
 
