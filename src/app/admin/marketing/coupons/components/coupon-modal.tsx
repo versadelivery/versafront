@@ -310,7 +310,7 @@ export default function CouponModal({
                   }}
                   disabled={isSubmitting}
                 >
-                  <SelectTrigger className={`h-11`}>
+                  <SelectTrigger className={`h-11 w-full`}>
                     <SelectValue placeholder="Selecione o tipo" />
                   </SelectTrigger>
                   <SelectContent>
@@ -399,7 +399,7 @@ export default function CouponModal({
               </div>
 
               {/* Datas */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label htmlFor="starts_at" className="text-sm font-medium text-foreground">
                     Início da validade
@@ -409,7 +409,7 @@ export default function CouponModal({
                     type="datetime-local"
                     value={formData.starts_at}
                     onChange={(e) => handleChange("starts_at", e.target.value)}
-                    className="h-11"
+                    className="h-11 min-w-0"
                   />
                 </div>
                 <div className="space-y-2">

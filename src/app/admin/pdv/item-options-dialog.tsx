@@ -381,8 +381,8 @@ export function ItemOptionsDialog({
         }}
       >
         {/* Header com nome do produto */}
-        <DialogHeader className="px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-[#E5E2DD] flex-shrink-0">
-          <DialogTitle className="font-tomato text-lg font-bold text-gray-900 truncate">
+        <DialogHeader className="min-w-0 px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-[#E5E2DD] flex-shrink-0">
+          <DialogTitle className="font-tomato text-lg font-bold text-gray-900 break-words line-clamp-2 pr-8">
             {attrs.name}
           </DialogTitle>
           {wizard && (
@@ -393,7 +393,7 @@ export function ItemOptionsDialog({
         </DialogHeader>
 
         {/* Body scrollável */}
-        <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAF9F7] [background:linear-gradient(#FAF9F7_30%,transparent),linear-gradient(transparent,#FAF9F7_70%)_bottom,radial-gradient(farthest-side_at_50%_0,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side_at_50%_100%,rgba(0,0,0,.18),transparent)_bottom] [background-repeat:no-repeat] [background-size:100%_24px,100%_24px,100%_8px,100%_8px] [background-attachment:local,local,scroll,scroll]">
+        <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FAF9F7] [background:linear-gradient(#FAF9F7_30%,transparent),linear-gradient(transparent,#FAF9F7_70%)_bottom,radial-gradient(farthest-side_at_50%_0,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side_at_50%_100%,rgba(0,0,0,.18),transparent)_bottom] [background-repeat:no-repeat] [background-size:100%_24px,100%_24px,100%_8px,100%_8px] [background-attachment:local,local,scroll,scroll]">
           {/* Imagem do produto */}
           {wizard && current > 0 ? null : attrs.image_url ? (
             <div className="relative w-full h-32 sm:h-48 bg-[#F0EFEB] [@media(max-height:700px)]:hidden">
@@ -524,7 +524,7 @@ export function ItemOptionsDialog({
                           [step.id]: val,
                         }))
                       }
-                      className="space-y-2"
+                      className="space-y-2 grid-cols-[minmax(0,1fr)]"
                     >
                       {opts.map((option: any) => {
                         const isSelected =
@@ -544,11 +544,11 @@ export function ItemOptionsDialog({
                               value={option.id}
                               id={`opt-${step.id}-${option.id}`}
                             />
-                            <span className="flex-1 text-sm font-medium text-gray-900">
+                            <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
                               {option.attributes.name}
                             </span>
                             {optionPrice > 0 && (
-                              <span className="text-sm font-semibold text-green-600">
+                              <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
                                 +{formatPrice(optionPrice)}
                               </span>
                             )}
@@ -595,7 +595,7 @@ export function ItemOptionsDialog({
                             disabled={limitReached}
                             onCheckedChange={() => toggleMethod(method.id)}
                           />
-                          <span className="flex-1 text-sm font-medium text-gray-900">
+                          <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
                             {method.attributes.name}
                           </span>
                         </label>
@@ -635,11 +635,11 @@ export function ItemOptionsDialog({
                             checked={isSelected}
                             onCheckedChange={() => toggleExtra(extra.id)}
                           />
-                          <span className="flex-1 text-sm font-medium text-gray-900">
+                          <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
                             {extra.attributes.name}
                           </span>
                           {price > 0 && (
-                            <span className="text-sm font-semibold text-green-600">
+                            <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
                               +{formatPrice(price)}
                             </span>
                           )}
@@ -686,11 +686,11 @@ export function ItemOptionsDialog({
                                   checked={isSelected}
                                   onCheckedChange={() => toggleSharedComplement(optId)}
                                 />
-                                <span className="flex-1 text-sm font-medium text-gray-900">
+                                <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
                                   {option.name}
                                 </span>
                                 {price > 0 && (
-                                  <span className="text-sm font-semibold text-green-600">
+                                  <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
                                     +{formatPrice(price)}
                                   </span>
                                 )}

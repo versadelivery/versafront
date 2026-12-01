@@ -155,7 +155,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
         <SortableContext items={steps.map((s) => s.uid)} strategy={verticalListSortingStrategy}>
           <div className="space-y-5">
             {steps.map((step, stepIndex) => (
-              <SortableRow key={step.uid} id={step.uid} className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-4">
+              <SortableRow key={step.uid} id={step.uid} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 sm:p-4 space-y-4">
                 {(stepHandle) => (
                   <>
                     <div className="flex items-center gap-2">
@@ -205,7 +205,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                         <SortableContext items={step.options.map((o) => o.uid)} strategy={verticalListSortingStrategy}>
                           <div className="space-y-2.5">
                             {step.options.map((option) => (
-                              <SortableRow key={option.uid} id={option.uid} className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-2">
+                              <SortableRow key={option.uid} id={option.uid} className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_8rem_auto] items-center gap-2 rounded-lg border border-gray-200 bg-white p-2">
                                 {(optionHandle) => (
                                   <>
                                     {optionHandle}
@@ -214,9 +214,9 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                                       onChange={(e) => patchOptions(step.uid, (opts) => opts.map((o) => (o.uid === option.uid ? { ...o, name: e.target.value } : o)))}
                                       placeholder="Nome da opção"
                                       aria-label="Nome da opção"
-                                      className="h-10 flex-1 min-w-0"
+                                      className="h-10 min-w-0 col-start-2"
                                     />
-                                    <div className="relative w-32 shrink-0">
+                                    <div className="relative col-start-2 col-span-2 row-start-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
                                       <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">R$</span>
                                       <Input
                                         value={option.price}
@@ -231,7 +231,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                                       type="button"
                                       variant="ghost"
                                       size="icon"
-                                      className="h-10 w-10 shrink-0"
+                                      className="h-10 w-10 shrink-0 col-start-3 row-start-1 sm:col-start-4"
                                       title="Excluir opção"
                                       aria-label="Excluir opção"
                                       disabled={step.options.length <= 1}

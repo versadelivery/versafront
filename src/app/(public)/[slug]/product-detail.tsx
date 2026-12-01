@@ -303,7 +303,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
         {/* ── Scrollable area (image + info + options) ── */}
         <div className="relative flex-1 min-h-0 flex flex-col">
-        <div ref={setScroller} className="flex-1 overflow-y-auto">
+        <div ref={setScroller} className="flex-1 overflow-y-auto overflow-x-hidden">
           <div>
 
           {isUnavailable && (
@@ -448,9 +448,9 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                                 idx < step.attributes.options.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                               }`}
                             >
-                              <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-3 flex-1 min-w-0">
                                 <DDRadio checked={selectedOptions[step.id] === option.id} />
-                                <span className="text-sm text-gray-900">{option.attributes.name}</span>
+                                <span className="min-w-0 [overflow-wrap:anywhere] text-sm text-gray-900">{option.attributes.name}</span>
                               </div>
                               {optionPrice > 0 && (
                                 <span className="text-sm text-gray-500 ml-3 flex-shrink-0">
@@ -490,7 +490,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                         }`}
                       >
                         <DDCheckbox checked={selectedMethods.includes(method.id)} />
-                        <span className="text-sm text-gray-900">{method.attributes.name}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere] text-sm text-gray-900">{method.attributes.name}</span>
                       </div>
                     ))}
                   </div>
@@ -526,7 +526,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                       >
                         <div className="flex items-center gap-3 flex-1 min-w-0">
                           <DDCheckbox checked={selectedExtras.includes(extra.id)} />
-                          <span className="text-sm text-gray-900">{extra.attributes.name}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere] text-sm text-gray-900">{extra.attributes.name}</span>
                         </div>
                         <span className="text-sm text-gray-500 ml-3 flex-shrink-0">
                           +{formatPrice(parseFloat(extra.attributes.price))}
@@ -567,7 +567,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                         >
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <DDCheckbox checked={selectedSharedComplements.includes(option.id.toString())} />
-                            <span className="text-sm text-gray-900">{option.name}</span>
+                            <span className="min-w-0 [overflow-wrap:anywhere] text-sm text-gray-900">{option.name}</span>
                           </div>
                           {Number(option.price) > 0 && (
                             <span className="text-sm text-gray-500 ml-3 flex-shrink-0">

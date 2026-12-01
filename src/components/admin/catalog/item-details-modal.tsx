@@ -134,7 +134,7 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
         </DialogHeader>
 
         {/* Conteúdo */}
-        <div className="flex-1 overflow-y-auto bg-[#FAF9F7]">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden bg-[#FAF9F7]">
           {/* Imagem */}
           {hasImage && (
             <div className="relative h-48 w-full bg-[#F0EFEB]">
@@ -251,10 +251,10 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
                       {group.attributes.options && group.attributes.options.length > 0 && (
                         <div className="space-y-1">
                           {group.attributes.options.map((option: any) => (
-                            <div key={option.id} className="text-xs text-muted-foreground flex justify-between">
-                              <span>• {option.name}</span>
+                            <div key={option.id} className="text-xs text-muted-foreground flex justify-between gap-3">
+                              <span className="min-w-0 [overflow-wrap:anywhere]">• {option.name}</span>
                               {Number(option.price) > 0 && (
-                                <span className="text-primary font-medium">+ {formatPrice(parseFloat(option.price))}</span>
+                                <span className="shrink-0 whitespace-nowrap text-primary font-medium">+ {formatPrice(parseFloat(option.price))}</span>
                               )}
                             </div>
                           ))}
@@ -279,9 +279,9 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
                       <div className="w-6 h-6 rounded-full bg-foreground text-white flex items-center justify-center text-xs font-bold shrink-0">
                         {index + 1}
                       </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold">{step.attributes.name}</p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p className="text-sm font-semibold min-w-0 [overflow-wrap:anywhere]">{step.attributes.name}</p>
                           <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                             {step.attributes.required === false ? 'OPCIONAL' : 'OBRIGATÓRIA'}
                           </span>
@@ -289,10 +289,10 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
                         {step.attributes.options?.data?.length > 0 && (
                           <div className="mt-1.5 space-y-0.5">
                             {step.attributes.options.data.map((option: any, optIndex: number) => (
-                              <p key={option.id || optIndex} className="text-xs text-muted-foreground flex justify-between">
-                                <span>• {option.attributes.name}</span>
+                              <p key={option.id || optIndex} className="text-xs text-muted-foreground flex justify-between gap-3">
+                                <span className="min-w-0 [overflow-wrap:anywhere]">• {option.attributes.name}</span>
                                 {Number(option.attributes.price) > 0 && (
-                                  <span className="text-primary font-medium">+ {formatPrice(parseFloat(option.attributes.price))}</span>
+                                  <span className="shrink-0 whitespace-nowrap text-primary font-medium">+ {formatPrice(parseFloat(option.attributes.price))}</span>
                                 )}
                               </p>
                             ))}
