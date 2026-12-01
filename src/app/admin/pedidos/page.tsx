@@ -1328,7 +1328,8 @@ export default function OrderManagement() {
             date: selectedOrder.socketData.attributes.created_at,
             status: mapOrderStatus(selectedOrder.status),
             payment_status: selectedOrder.paymentStatus,
-            itemsLocked: selectedOrder.status === 'saiu' || selectedOrder.status === 'entregue',
+            // Do "Pronto" em diante só o pagamento muda (peso, quantidade e valor dos itens ficam travados)
+            itemsLocked: ['prontos', 'saiu', 'entregue'].includes(selectedOrder.status),
             total: selectedOrder.amount,
             withdrawal: selectedOrder.deliveryType === 'pickup',
             payment_method: selectedOrder.socketData.attributes.payment_method,
