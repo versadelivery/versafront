@@ -144,7 +144,7 @@ interface ItemOptionsDialogProps {
 
 // Lista única com divisórias finas (sem espaço entre itens), neutra e chapada
 const LIST = "grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-md border border-neutral-200 divide-y divide-neutral-200 bg-white";
-const ROW = "flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-neutral-50";
+const ROW = "flex min-h-14 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-neutral-50";
 const ROW_ON = "bg-neutral-50 font-medium shadow-[inset_2px_0_0_0_#0a0a0a]";
 const NAME = "min-w-0 flex-1 text-sm text-neutral-950 [overflow-wrap:anywhere]";
 const PRICE = "shrink-0 whitespace-nowrap text-sm tabular-nums text-neutral-600";
