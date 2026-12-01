@@ -1,6 +1,17 @@
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// Barra fina de progresso das etapas (uma marca por página)
+export function StepProgress({ count, current, className }: { count: number; current: number; className?: string }) {
+  return (
+    <div className={cn("flex gap-1", className)} aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={cn("h-0.5 flex-1 rounded-full", i <= current ? "bg-neutral-950" : "bg-neutral-200")} />
+      ))}
+    </div>
+  );
+}
+
 interface ChosenSummaryProps {
   items: { key: string; label: string; value: string }[];
   onJump: (key: string) => void;
