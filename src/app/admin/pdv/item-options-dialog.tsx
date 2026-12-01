@@ -19,6 +19,8 @@ import { Package } from "lucide-react";
 import { formatPrice } from "@/utils/format-price";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
 import { pdvStartingPrice } from "@/utils/pdv-price";
+import { useOptionWizard } from "@/hooks/use-option-wizard";
+import { wizardAction } from "@/lib/option-wizard";
 import { Input } from "@/components/ui/input";
 import { parseWeightInput } from "@/utils/weight-input";
 import { formatWeight } from "@/utils/order-item-quantity";
@@ -158,35 +160,15 @@ export function ItemOptionsDialog({
   const [weightDraft, setWeightDraft] = useState<string | null>(null);
   const weight = initialWeight ?? pickedWeight;
 
-  // Celular: uma etapa por tela (Voltar / Próximo). No computador fica tudo numa tela só
-  const [page, setPage] = useState(0);
-  const [isPhone, setIsPhone] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const update = () => setIsPhone(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-  useEffect(() => {
-    bodyRef.current?.scrollTo({ top: 0 });
-  }, [page]);
 
-  // Reset e pré-selecionar primeira opção de cada step ao abrir
+  // Reset ao abrir: nada vem pré-selecionado, quem escolhe é o atendente
   useEffect(() => {
     if (open && item) {
-      setPage(0);
       setSelectedExtraIds([]);
       setSelectedMethodIds([]);
       setSelectedSharedComplementIds([]);
-      const initOptions: Record<string, string> = {};
-      const steps: any[] = item.attributes?.steps?.data ?? [];
-      steps.forEach((step: any) => {
-        const opts: any[] = step.attributes?.options?.data ?? [];
-        if (step.attributes?.required !== false && opts.length > 0) initOptions[step.id] = opts[0].id;
-      });
-      setSelectedOptions(initOptions);
+      setSelectedOptions({});
       setWeightDraft(null);
       // Inicializar peso para itens por peso (mesma lógica do client-side)
       const attrs = item.attributes;
@@ -238,10 +220,12 @@ export function ItemOptionsDialog({
     if (sharedComplements.some((g: any) => (g.attributes?.options ?? []).length > 0)) list.push("shared");
     return list;
   }, [isWeightBased, steps, methods, extras, sharedComplements]);
-  const wizard = isPhone && pages.length > 1;
-  const current = Math.min(page, Math.max(pages.length - 1, 0));
+  const { wizard, current, pageKey, isLast, next, back, advanceFrom } = useOptionWizard(pages, open ? item?.id : null, "pdv-pg-");
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [current]);
   const pageCls = (key: string) =>
-    wizard ? (pages[current] === key ? "[&_hr]:hidden" : "hidden") : "";
+    wizard ? (pageKey === key ? "[&_hr]:hidden" : "hidden") : "";
 
   const hasDiscount = useMemo(() => {
     if (!item) return false;
@@ -259,6 +243,17 @@ export function ItemOptionsDialog({
   }, [item, hasDiscount]);
 
   const startingPrice = item ? pdvStartingPrice(item.attributes) : null;
+  const currentStep = steps.find((st: any) => "step:" + st.id === pageKey);
+  const action = wizardAction({
+    wizard,
+    isLast,
+    pageKey: pageKey ?? "",
+    stepRequired: currentStep?.attributes?.required !== false,
+    stepAnswered: !!(currentStep && selectedOptions[currentStep.id]),
+  });
+  const hasMissingRequiredStep = steps.some(
+    (st: any) => st.attributes?.required !== false && (st.attributes?.options?.data ?? []).length > 0 && !selectedOptions[st.id],
+  );
 
   const extrasTotal = useMemo(() => {
     return selectedExtraIds.reduce((sum, id) => {
@@ -311,6 +306,7 @@ export function ItemOptionsDialog({
   };
 
   const handleAddToCart = () => {
+    if (hasMissingRequiredStep) return;
     const selectedExtrasData = selectedExtraIds.map((id) => {
       const extra = extras.find((e: any) => e.id === id)!;
       return {
@@ -448,7 +444,7 @@ export function ItemOptionsDialog({
 
             {/* Peso (kg / g) */}
             {isWeightBased && (
-              <div className={pageCls("weight")}>
+              <div id="pdv-pg-weight" className={pageCls("weight")}>
                 <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
@@ -508,7 +504,7 @@ export function ItemOptionsDialog({
               if (opts.length === 0) return null;
               const isRequired = step.attributes?.required !== false;
               return (
-                <div key={step.id} className={pageCls("step:" + step.id)}>
+                <div key={step.id} id={"pdv-pg-step:" + step.id} className={pageCls("step:" + step.id)}>
                   <hr className="border-[#E5E2DD] mb-5" />
                   <section className="space-y-3">
                     <div className="flex items-center gap-2">
@@ -518,12 +514,13 @@ export function ItemOptionsDialog({
                     </div>
                     <RadioGroup
                       value={selectedOptions[step.id] ?? ""}
-                      onValueChange={(val) =>
+                      onValueChange={(val) => {
                         setSelectedOptions((prev) => ({
                           ...prev,
                           [step.id]: val,
-                        }))
-                      }
+                        }));
+                        advanceFrom("step:" + step.id);
+                      }}
                       className="space-y-2 grid-cols-[minmax(0,1fr)]"
                     >
                       {opts.map((option: any) => {
@@ -534,6 +531,7 @@ export function ItemOptionsDialog({
                           <label
                             key={option.id}
                             htmlFor={`opt-${step.id}-${option.id}`}
+                            onClick={() => { if (isSelected) advanceFrom("step:" + step.id); }}
                             className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
                               isSelected
                                 ? "border-primary bg-white"
@@ -563,7 +561,7 @@ export function ItemOptionsDialog({
 
             {/* Modo de preparo */}
             {methods.length > 0 && (
-              <div className={pageCls("methods")}>
+              <div id="pdv-pg-methods" className={pageCls("methods")}>
                 <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
@@ -608,7 +606,7 @@ export function ItemOptionsDialog({
 
             {/* Extras */}
             {extras.length > 0 && (
-              <div className={pageCls("extras")}>
+              <div id="pdv-pg-extras" className={pageCls("extras")}>
                 <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
@@ -653,7 +651,7 @@ export function ItemOptionsDialog({
 
             {/* Complementos Compartilhados */}
             {sharedComplements.length > 0 && (
-              <div className={pageCls("shared")}>
+              <div id="pdv-pg-shared" className={pageCls("shared")}>
                 <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-4">
                   {sharedComplements.map((group: any) => {
@@ -711,32 +709,49 @@ export function ItemOptionsDialog({
         {/* Footer fixo */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#E5E2DD] bg-white flex-shrink-0">
           <div className="flex items-center gap-2 w-full sm:w-auto sm:mr-auto">
-            <span className="text-sm text-muted-foreground">Total:</span>
-            <span className="text-xl font-bold text-primary">
-              {formatPrice(totalPrice)}
-            </span>
-            {(extrasTotal > 0 || complementsTotal > 0 || stepsTotal > 0) && (
-              <span className="text-xs text-green-600">
-                (+{formatPrice(extrasTotal + complementsTotal + stepsTotal)})
-              </span>
+            {hasMissingRequiredStep && startingPrice !== null ? (
+              <>
+                <span className="text-sm text-muted-foreground">A partir de</span>
+                <span className="text-xl font-bold text-primary">{formatPrice(startingPrice)}</span>
+              </>
+            ) : (
+              <>
+                <span className="text-sm text-muted-foreground">Total:</span>
+                <span className="text-xl font-bold text-primary">
+                  {formatPrice(totalPrice)}
+                </span>
+                {(extrasTotal > 0 || complementsTotal > 0 || stepsTotal > 0) && (
+                  <span className="text-xs text-green-600">
+                    (+{formatPrice(extrasTotal + complementsTotal + stepsTotal)})
+                  </span>
+                )}
+              </>
             )}
           </div>
           <Button
             variant="outline"
-            onClick={() => (wizard && current > 0 ? setPage(current - 1) : onClose())}
+            onClick={() => (wizard && current > 0 ? back() : onClose())}
             className="flex-1 sm:flex-none border border-gray-300 cursor-pointer"
           >
             {wizard && current > 0 ? "Voltar" : "Cancelar"}
           </Button>
-          {wizard && current < pages.length - 1 ? (
-            <Button onClick={() => setPage(current + 1)} className="gap-2 flex-[2] border border-gray-300 cursor-pointer">
-              Próximo
-              <ChevronRight className="h-4 w-4" />
+          {action === "add" ? (
+            <Button
+              onClick={handleAddToCart}
+              disabled={hasMissingRequiredStep}
+              className="gap-2 flex-[2] sm:flex-none border border-gray-300 cursor-pointer"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              {hasMissingRequiredStep ? "Escolha as opções" : "Adicionar"}
+            </Button>
+          ) : action === "wait" ? (
+            <Button disabled className="flex-[2] border border-gray-300">
+              Escolha uma opção
             </Button>
           ) : (
-            <Button onClick={handleAddToCart} className="gap-2 flex-[2] sm:flex-none border border-gray-300 cursor-pointer">
-              <ShoppingCart className="h-4 w-4" />
-              Adicionar
+            <Button onClick={next} className="gap-2 flex-[2] border border-gray-300 cursor-pointer">
+              {action === "skip" ? "Pular" : "Próximo"}
+              <ChevronRight className="h-4 w-4" />
             </Button>
           )}
         </div>
