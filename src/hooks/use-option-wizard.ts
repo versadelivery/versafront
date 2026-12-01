@@ -43,6 +43,7 @@ export function useOptionWizard(pages: string[], resetKey: unknown, idPrefix: st
     isLast: current >= pages.length - 1,
     next: () => setPage(Math.min(current + 1, pages.length - 1)),
     back: () => setPage(Math.max(current - 1, 0)),
+    goTo: (key: string) => { const i = pages.indexOf(key); if (i >= 0) setPage(i); },
     advanceFrom,
   };
 }

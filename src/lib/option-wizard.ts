@@ -27,3 +27,21 @@ export function pageAfterPick(pages: string[], key: string): number | null {
   const index = pages.indexOf(key);
   return index >= 0 && index < pages.length - 1 ? index + 1 : null;
 }
+
+// "Escolha Primeiro Sabor" -> "Primeiro Sabor" (o chip fica curto)
+export const shortStepLabel = (name: string) => name.replace(/^escolha\s+(?:o|a|os|as)?\s*/i, "").trim() || name;
+
+export interface SummaryStep {
+  id: string;
+  name: string;
+  options: { id: string; name: string }[];
+}
+
+// Escolhas já feitas nas outras etapas, para mostrar no topo (a etapa atual já mostra a dela)
+export function chosenSummary(steps: SummaryStep[], selected: Record<string, string>, currentKey: string) {
+  return steps.flatMap((step) => {
+    const key = "step:" + step.id;
+    const option = step.options.find((o) => o.id === selected[step.id]);
+    return option && key !== currentKey ? [{ key, label: shortStepLabel(step.name), value: option.name }] : [];
+  });
+}

@@ -20,7 +20,8 @@ import { formatPrice } from "@/utils/format-price";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
 import { pdvStartingPrice } from "@/utils/pdv-price";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
-import { wizardAction } from "@/lib/option-wizard";
+import { wizardAction, chosenSummary } from "@/lib/option-wizard";
+import { ChosenSummary } from "@/components/option-wizard-summary";
 import { Input } from "@/components/ui/input";
 import { parseWeightInput } from "@/utils/weight-input";
 import { formatWeight } from "@/utils/order-item-quantity";
@@ -220,7 +221,7 @@ export function ItemOptionsDialog({
     if (sharedComplements.some((g: any) => (g.attributes?.options ?? []).length > 0)) list.push("shared");
     return list;
   }, [isWeightBased, steps, methods, extras, sharedComplements]);
-  const { wizard, current, pageKey, isLast, next, back, advanceFrom } = useOptionWizard(pages, open ? item?.id : null, "pdv-pg-");
+  const { wizard, current, pageKey, isLast, next, back, goTo, advanceFrom } = useOptionWizard(pages, open ? item?.id : null, "pdv-pg-");
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [current]);
@@ -243,6 +244,11 @@ export function ItemOptionsDialog({
   }, [item, hasDiscount]);
 
   const startingPrice = item ? pdvStartingPrice(item.attributes) : null;
+  const summary = chosenSummary(
+    steps.map((st: any) => ({ id: st.id, name: st.attributes?.name ?? "", options: (st.attributes?.options?.data ?? []).map((o: any) => ({ id: o.id, name: o.attributes?.name ?? "" })) })),
+    selectedOptions,
+    pageKey ?? "",
+  );
   const currentStep = steps.find((st: any) => "step:" + st.id === pageKey);
   const action = wizardAction({
     wizard,
@@ -387,6 +393,12 @@ export function ItemOptionsDialog({
             </p>
           )}
         </DialogHeader>
+
+        {wizard && current > 0 && summary.length > 0 && (
+          <div className="max-h-24 flex-shrink-0 overflow-y-auto border-b border-[#E5E2DD] bg-white px-4 py-2">
+            <ChosenSummary items={summary} onJump={goTo} />
+          </div>
+        )}
 
         {/* Body scrollável */}
         <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FAF9F7] [background:linear-gradient(#FAF9F7_30%,transparent),linear-gradient(transparent,#FAF9F7_70%)_bottom,radial-gradient(farthest-side_at_50%_0,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side_at_50%_100%,rgba(0,0,0,.18),transparent)_bottom] [background-repeat:no-repeat] [background-size:100%_24px,100%_24px,100%_8px,100%_8px] [background-attachment:local,local,scroll,scroll]">

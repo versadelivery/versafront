@@ -31,3 +31,23 @@ test("depois de escolher: vai para a próxima página; na última, fica", () => 
   assert.equal(pageAfterPick(pages, "extras"), null);
   assert.equal(pageAfterPick(pages, "inexistente"), null);
 });
+
+import { chosenSummary, shortStepLabel } from "./option-wizard.ts";
+
+test("chip: tira o 'Escolha' do nome da etapa", () => {
+  assert.equal(shortStepLabel("Escolha Primeiro Sabor"), "Primeiro Sabor");
+  assert.equal(shortStepLabel("Escolha a Borda"), "Borda");
+  assert.equal(shortStepLabel("Tamanho"), "Tamanho");
+});
+
+test("resumo: só etapas respondidas e fora a atual", () => {
+  const steps = [
+    { id: "1", name: "Escolha Primeiro Sabor", options: [{ id: "a", name: "Frango" }, { id: "b", name: "Atum" }] },
+    { id: "2", name: "Escolha Segundo Sabor", options: [{ id: "c", name: "Calabresa" }] },
+    { id: "3", name: "Borda", options: [{ id: "d", name: "Catupiry" }] },
+  ];
+  assert.deepEqual(chosenSummary(steps, { "1": "b" }, "step:2"), [{ key: "step:1", label: "Primeiro Sabor", value: "Atum" }]);
+  assert.deepEqual(chosenSummary(steps, { "1": "b", "2": "c" }, "step:2").map((i) => i.key), ["step:1"]);
+  assert.deepEqual(chosenSummary(steps, {}, "step:1"), []);
+  assert.deepEqual(chosenSummary(steps, { "1": "zzz" }, "extras"), []);
+});

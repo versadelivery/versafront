@@ -12,7 +12,8 @@ import { formatPrice } from "./format-price";
 import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
-import { wizardAction } from "@/lib/option-wizard";
+import { wizardAction, chosenSummary } from "@/lib/option-wizard";
+import { ChosenSummary } from "@/components/option-wizard-summary";
 import { useCart } from "./cart/cart-context";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
 
@@ -245,6 +246,11 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
   const wiz = useOptionWizard(pages, open ? product.id : null, "site-pg-");
   const pgClass = (key: string, base: string) => cn(base, wiz.wizard && wiz.pageKey !== key && "hidden");
   const showHeader = !(wiz.wizard && wiz.current > 0);
+  const summary = chosenSummary(
+    attributes.steps.data.map(st => ({ id: st.id, name: st.attributes.name, options: st.attributes.options.data.map(o => ({ id: o.id, name: o.attributes.name })) })),
+    selectedOptions,
+    wiz.pageKey ?? "",
+  );
   const currentStep = attributes.steps.data.find(st => "step:" + st.id === wiz.pageKey);
   const action = wizardAction({
     wizard: wiz.wizard,
@@ -347,7 +353,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
           {/* Etapas seguintes (celular): cabeçalho compacto com Voltar */}
           {!showHeader && (
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-[#E5E2DD] bg-white px-3 py-2.5">
+            <div className="sticky top-0 z-10 border-b border-[#E5E2DD] bg-white px-3 py-2.5">
+            <div className="flex items-center gap-2">
               <button type="button" onClick={wiz.back} aria-label="Voltar" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:bg-gray-50">
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -358,6 +365,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               <button type="button" onClick={() => handleOpenChange(false)} aria-label="Fechar" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-50">
                 <X className="h-5 w-5" />
               </button>
+            </div>
+            <ChosenSummary items={summary} onJump={wiz.goTo} className="mt-2" />
             </div>
           )}
 
