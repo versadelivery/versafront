@@ -1,6 +1,6 @@
 "use client";
 import { DiscountFields, DiscountType, convertDiscountValue, discountError, discountFinalPrice } from "./discount-fields";
-import { ReorderButtons, moveItem } from "./reorder-buttons";
+import { Step, StepsEditor, newStep, stepsFromApi } from "./steps-editor";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import Image from "next/image";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Camera, Loader2, Plus, Trash2, Egg, Copy } from "lucide-react";
+import { Camera, Loader2, Plus, Trash2, Egg } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCatalogGroup, useCatalogItem } from "@/hooks/useCatalogGroup";
@@ -46,19 +46,6 @@ interface Extra {
 interface PrepareMethod {
   id?: string;
   name: string;
-}
-
-interface StepOption {
-  id?: string;
-  name: string;
-  price: string;
-}
-
-interface Step {
-  id?: string;
-  name: string;
-  required: boolean;
-  options: StepOption[];
 }
 
 // =============================================================================
@@ -128,7 +115,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
   // Estados - Etapas
   const [hasSteps, setHasSteps] = useState(false);
   const [assemblyPricingMode, setAssemblyPricingMode] = useState<'sum' | 'highest'>('sum');
-  const [steps, setSteps] = useState<Step[]>([{ name: '', required: true, options: [{ name: '', price: '' }] }]);
+  const [steps, setSteps] = useState<Step[]>(() => [newStep()]);
 
   // Estados - Tags Visuais
   const [newTag, setNewTag] = useState(false);
@@ -270,19 +257,10 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
       // Etapas
       if (item.steps?.data?.length > 0) {
         setHasSteps(true);
-        setSteps(item.steps.data.map((step: any) => ({
-          id: step.id,
-          name: step.attributes.name,
-          required: step.attributes.required ?? true,
-          options: step.attributes.options?.data?.map((option: any) => ({
-            id: option.id,
-            name: option.attributes.name,
-            price: option.attributes.price ? parseFloat(option.attributes.price).toFixed(2).replace('.', ',') : '',
-          })) || [{ name: '', price: '' }],
-        })));
+        setSteps(stepsFromApi(item.steps.data));
       } else {
         setHasSteps(false);
-        setSteps([{ name: '', required: true, options: [{ name: '', price: '' }] }]);
+        setSteps([newStep()]);
       }
 
       // Complementos Compartilhados
@@ -524,87 +502,6 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
   // HANDLERS - ETAPAS
   // =============================================================================
 
-  const handleAddStep = () => {
-    setSteps([...steps, { name: '', required: true, options: [{ name: '', price: '' }] }]);
-    markDirty();
-  };
-
-  const handleRemoveStep = (index: number) => {
-    if (steps.length > 1) {
-      setSteps(steps.filter((_, i) => i !== index));
-      markDirty();
-    }
-  };
-
-  const handleDuplicateStep = (index: number) => {
-    const original = steps[index];
-    const duplicated: Step = {
-      name: original.name ? `${original.name} (cópia)` : '',
-      required: original.required,
-      options: original.options.map((option) => ({ name: option.name, price: option.price })),
-    };
-    const newSteps = [...steps];
-    newSteps.splice(index + 1, 0, duplicated);
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleStepNameChange = (index: number, value: string) => {
-    const newSteps = [...steps];
-    newSteps[index] = { ...newSteps[index], name: value };
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleStepRequiredChange = (index: number, required: boolean) => {
-    const newSteps = [...steps];
-    newSteps[index] = { ...newSteps[index], required };
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleMoveStep = (index: number, dir: -1 | 1) => {
-    setSteps(moveItem(steps, index, dir));
-    markDirty();
-  };
-
-  const handleMoveStepOption = (stepIndex: number, optionIndex: number, dir: -1 | 1) => {
-    const newSteps = [...steps];
-    newSteps[stepIndex] = { ...newSteps[stepIndex], options: moveItem(newSteps[stepIndex].options, optionIndex, dir) };
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleSortStepOptions = (stepIndex: number) => {
-    const newSteps = [...steps];
-    newSteps[stepIndex] = { ...newSteps[stepIndex], options: [...newSteps[stepIndex].options].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })) };
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleAddStepOption = (stepIndex: number) => {
-    const newSteps = [...steps];
-    newSteps[stepIndex].options.push({ name: '', price: '' });
-    setSteps(newSteps);
-    markDirty();
-  };
-
-  const handleRemoveStepOption = (stepIndex: number, optionIndex: number) => {
-    const newSteps = [...steps];
-    if (newSteps[stepIndex].options.length > 1) {
-      newSteps[stepIndex].options = newSteps[stepIndex].options.filter((_, i) => i !== optionIndex);
-      setSteps(newSteps);
-      markDirty();
-    }
-  };
-
-  const handleStepOptionChange = (stepIndex: number, optionIndex: number, field: 'name' | 'price', value: string) => {
-    const newSteps = [...steps];
-    newSteps[stepIndex].options[optionIndex] = { ...newSteps[stepIndex].options[optionIndex], [field]: value };
-    setSteps(newSteps);
-    markDirty();
-  };
-
   // =============================================================================
   // SUBMIT
   // =============================================================================
@@ -758,7 +655,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
 
       await updateCatalogItem(formData);
       queryClient.invalidateQueries({ queryKey: ['catalog'] });
-      queryClient.invalidateQueries({ queryKey: ['catalog-item', id] });
+      queryClient.removeQueries({ queryKey: ['catalog-item', id] }); // evita reabrir o modal com a ordem antiga em cache
       toast.success('Item atualizado com sucesso');
       formDirtyRef.current = false;
       onOpenChange(false);
@@ -848,7 +745,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-        <DialogContent className="w-[calc(100vw-1rem)] max-w-[640px] rounded-lg p-0 bg-white max-h-[calc(100dvh-1rem)] flex flex-col overflow-hidden">
+        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-[960px] rounded-lg p-0 bg-white max-h-[calc(100dvh-1rem)] flex flex-col overflow-hidden">
         {/* Header */}
         <DialogHeader className="px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-gray-100">
           <DialogTitle className="font-tomato text-lg font-semibold">Editar Item</DialogTitle>
@@ -1170,83 +1067,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
           </div>
 
           {hasSteps && (
-            <div className="space-y-3">
-              <div className="rounded-md border border-gray-200 bg-white p-3 space-y-2">
-                <label className="text-xs font-medium text-muted-foreground">Forma de cobrança da montagem</label>
-                <Select value={assemblyPricingMode} onValueChange={(value: 'sum' | 'highest') => setAssemblyPricingMode(value)}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="sum">Somar os valores das opções</SelectItem>
-                    <SelectItem value="highest">Maior valor × quantidade de etapas</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">Ex.: R$ 26 + R$ 22 ou R$ 26 × 2.</p>
-              </div>
-              <p className="text-xs text-muted-foreground">Etapas ou opções vazias serão ignoradas ao salvar</p>
-              {steps.map((step, stepIndex) => (
-                <div key={step.id || stepIndex} className="bg-muted/30 rounded-lg p-3 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <ReorderButtons onMove={(dir) => handleMoveStep(stepIndex, dir)} isFirst={stepIndex === 0} isLast={stepIndex === steps.length - 1} />
-                    <Input
-                      value={step.name}
-                      onChange={(e) => handleStepNameChange(stepIndex, e.target.value)}
-                      placeholder="Nome da etapa (ex: Escolha o pão)"
-                      className="flex-1"
-                    />
-                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => handleDuplicateStep(stepIndex)} title="Duplicar etapa">
-                      <Copy className="h-4 w-4 text-muted-foreground" />
-                    </Button>
-                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => handleRemoveStep(stepIndex)} disabled={steps.length <= 1}>
-                      <Trash2 className={`h-4 w-4 ${steps.length <= 1 ? 'text-muted-foreground/30' : 'text-destructive'}`} />
-                    </Button>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-md px-2.5 py-1.5 bg-white border border-gray-200">
-                    <span className="text-xs font-medium text-muted-foreground">Etapa obrigatória</span>
-                    <Switch checked={step.required} onCheckedChange={(v) => handleStepRequiredChange(stepIndex, v)} />
-                  </div>
-
-                  <div className="pl-3 border-l-2 border-gray-200 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-medium">Opções:</p>
-                      {step.options.length > 1 && (
-                        <button type="button" onClick={() => handleSortStepOptions(stepIndex)} className="text-xs text-primary hover:underline">Ordenar A–Z</button>
-                      )}
-                    </div>
-                    {step.options.map((option, optionIndex) => (
-                      <div key={option.id || optionIndex} className="flex items-center gap-2">
-                        <ReorderButtons onMove={(dir) => handleMoveStepOption(stepIndex, optionIndex, dir)} isFirst={optionIndex === 0} isLast={optionIndex === step.options.length - 1} />
-                        <Input
-                          value={option.name}
-                          onChange={(e) => handleStepOptionChange(stepIndex, optionIndex, 'name', e.target.value)}
-                          placeholder="Nome da opção"
-                          className="flex-1 h-8 text-sm"
-                        />
-                        <div className="relative w-24 shrink-0">
-                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
-                          <Input
-                            value={option.price}
-                            onChange={(e) => handleStepOptionChange(stepIndex, optionIndex, 'price', formatPrice(e.target.value))}
-                            placeholder="0,00"
-                            className="pl-7 h-8 text-sm"
-                          />
-                        </div>
-                        <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => handleRemoveStepOption(stepIndex, optionIndex)} disabled={step.options.length <= 1}>
-                          <Trash2 className={`h-3.5 w-3.5 ${step.options.length <= 1 ? 'text-muted-foreground/30' : 'text-destructive'}`} />
-                        </Button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => handleAddStepOption(stepIndex)} className="w-full border border-dashed border-gray-200 rounded-md py-1.5 flex items-center justify-center gap-1 text-xs text-primary hover:bg-white transition-colors">
-                      <Plus className="h-3 w-3" /> Nova opção
-                    </button>
-                  </div>
-                </div>
-              ))}
-              <button type="button" onClick={handleAddStep} className="w-full border border-dashed border-gray-300 rounded-lg py-2 flex items-center justify-center gap-1.5 text-sm text-primary hover:bg-muted/30 transition-colors">
-                <Plus className="h-4 w-4" /> Nova etapa
-              </button>
-              {errors.steps && <p className="text-xs text-destructive">{errors.steps}</p>}
-            </div>
+            <StepsEditor steps={steps} onChange={(next) => { setSteps(next); markDirty(); }} mode={assemblyPricingMode} onModeChange={(m) => { setAssemblyPricingMode(m); markDirty(); }} error={errors.steps} />
           )}
 
           <hr className="border-gray-100" />
