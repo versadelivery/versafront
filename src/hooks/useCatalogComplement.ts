@@ -18,8 +18,8 @@ export const useCatalogComplement = () => {
 
     const createComplementGroupMutation = useMutation({
         mutationFn: createCatalogComplementGroup,
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais criada com sucesso");
         },
         onError: () => {
@@ -29,8 +29,8 @@ export const useCatalogComplement = () => {
 
     const updateComplementGroupMutation = useMutation({
         mutationFn: ({ id, data }: { id: string; data: any }) => updateCatalogComplementGroup(id, data),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais atualizada com sucesso");
         },
         onError: () => {
@@ -40,8 +40,8 @@ export const useCatalogComplement = () => {
 
     const deleteComplementGroupMutation = useMutation({
         mutationFn: deleteCatalogComplementGroup,
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais deletada com sucesso");
         },
         onError: () => {
@@ -51,8 +51,8 @@ export const useCatalogComplement = () => {
 
     const duplicateComplementGroupMutation = useMutation({
         mutationFn: duplicateCatalogComplementGroup,
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista duplicada com sucesso");
         },
         onError: () => {
