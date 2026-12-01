@@ -93,6 +93,100 @@ function useListSensors() {
   );
 }
 
+interface OptionsEditorProps {
+  options: StepOption[];
+  onChange: (options: StepOption[]) => void;
+  // Quantas opções precisam sobrar (etapa: 1; lista de adicionais: 0)
+  minOptions?: number;
+  label?: string;
+  addLabel?: string;
+}
+
+// Lista de opções (nome + preço) arrastável, usada nas etapas de montagem e nas listas de adicionais
+export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opções", addLabel = "Nova opção" }: OptionsEditorProps) {
+  const sensors = useListSensors();
+  const canRemove = options.length > minOptions;
+  const patch = (optionUid: string, p: Partial<StepOption>) => onChange(options.map((o) => (o.uid === optionUid ? { ...o, ...p } : o)));
+
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    const from = options.findIndex((o) => o.uid === e.active.id);
+    const to = options.findIndex((o) => o.uid === e.over!.id);
+    if (from >= 0 && to >= 0) onChange(arrayMove(options, from, to));
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold">{label} ({options.length})</p>
+        {options.length > 1 && (
+          <button
+            type="button"
+            className="text-sm text-primary hover:underline"
+            onClick={() => onChange([...options].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })))}
+          >
+            Ordenar A–Z
+          </button>
+        )}
+      </div>
+
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={options.map((o) => o.uid)} strategy={verticalListSortingStrategy}>
+          <div className="space-y-2.5">
+            {options.map((option) => (
+              <SortableRow key={option.uid} id={option.uid} className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_8rem_auto] items-center gap-2 rounded-lg border border-gray-200 bg-white p-2">
+                {(handle) => (
+                  <>
+                    {handle}
+                    <Input
+                      value={option.name}
+                      onChange={(e) => patch(option.uid, { name: e.target.value })}
+                      placeholder="Nome da opção"
+                      aria-label="Nome da opção"
+                      className="h-10 min-w-0 col-start-2"
+                    />
+                    <div className="relative col-start-2 col-span-2 row-start-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">R$</span>
+                      <Input
+                        value={option.price}
+                        inputMode="numeric"
+                        onChange={(e) => patch(option.uid, { price: formatPrice(e.target.value) })}
+                        placeholder="0,00"
+                        aria-label="Preço da opção"
+                        className="h-10 pl-9"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-10 w-10 shrink-0 col-start-3 row-start-1 sm:col-start-4"
+                      title="Excluir opção"
+                      aria-label="Excluir opção"
+                      disabled={!canRemove}
+                      onClick={() => onChange(options.filter((o) => o.uid !== option.uid))}
+                    >
+                      <Trash2 className={cn("h-4 w-4", canRemove ? "text-destructive" : "text-muted-foreground/30")} />
+                    </Button>
+                  </>
+                )}
+              </SortableRow>
+            ))}
+          </div>
+        </SortableContext>
+      </DndContext>
+
+      <button
+        type="button"
+        onClick={() => onChange([...options, newOption()])}
+        className="w-full rounded-lg border border-dashed border-gray-300 bg-white py-2.5 flex items-center justify-center gap-1.5 text-sm text-primary hover:bg-gray-50 transition-colors"
+      >
+        <Plus className="h-4 w-4" /> {addLabel}
+      </button>
+    </div>
+  );
+}
+
 interface StepsEditorProps {
   steps: Step[];
   onChange: (steps: Step[]) => void;
@@ -106,9 +200,6 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
 
   const patchStep = (stepUid: string, patch: Partial<Step>) =>
     onChange(steps.map((s) => (s.uid === stepUid ? { ...s, ...patch } : s)));
-
-  const patchOptions = (stepUid: string, fn: (options: StepOption[]) => StepOption[]) =>
-    onChange(steps.map((s) => (s.uid === stepUid ? { ...s, options: fn(s.options) } : s)));
 
   const reorder = <T extends { uid: string }>(list: T[], e: DragEndEvent): T[] | null => {
     if (!e.over || e.active.id === e.over.id) return null;
@@ -180,81 +271,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                       <Switch checked={step.required} onCheckedChange={(v) => patchStep(step.uid, { required: v })} />
                     </div>
 
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-semibold">Opções ({step.options.length})</p>
-                        {step.options.length > 1 && (
-                          <button
-                            type="button"
-                            className="text-sm text-primary hover:underline"
-                            onClick={() => patchOptions(step.uid, (opts) => [...opts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })))}
-                          >
-                            Ordenar A–Z
-                          </button>
-                        )}
-                      </div>
-
-                      <DndContext
-                        sensors={sensors}
-                        collisionDetection={closestCenter}
-                        onDragEnd={(e) => {
-                          const next = reorder(step.options, e);
-                          if (next) patchStep(step.uid, { options: next });
-                        }}
-                      >
-                        <SortableContext items={step.options.map((o) => o.uid)} strategy={verticalListSortingStrategy}>
-                          <div className="space-y-2.5">
-                            {step.options.map((option) => (
-                              <SortableRow key={option.uid} id={option.uid} className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_8rem_auto] items-center gap-2 rounded-lg border border-gray-200 bg-white p-2">
-                                {(optionHandle) => (
-                                  <>
-                                    {optionHandle}
-                                    <Input
-                                      value={option.name}
-                                      onChange={(e) => patchOptions(step.uid, (opts) => opts.map((o) => (o.uid === option.uid ? { ...o, name: e.target.value } : o)))}
-                                      placeholder="Nome da opção"
-                                      aria-label="Nome da opção"
-                                      className="h-10 min-w-0 col-start-2"
-                                    />
-                                    <div className="relative col-start-2 col-span-2 row-start-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
-                                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">R$</span>
-                                      <Input
-                                        value={option.price}
-                                        inputMode="numeric"
-                                        onChange={(e) => patchOptions(step.uid, (opts) => opts.map((o) => (o.uid === option.uid ? { ...o, price: formatPrice(e.target.value) } : o)))}
-                                        placeholder="0,00"
-                                        aria-label="Preço da opção"
-                                        className="h-10 pl-9"
-                                      />
-                                    </div>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-10 w-10 shrink-0 col-start-3 row-start-1 sm:col-start-4"
-                                      title="Excluir opção"
-                                      aria-label="Excluir opção"
-                                      disabled={step.options.length <= 1}
-                                      onClick={() => patchOptions(step.uid, (opts) => opts.filter((o) => o.uid !== option.uid))}
-                                    >
-                                      <Trash2 className={cn("h-4 w-4", step.options.length <= 1 ? "text-muted-foreground/30" : "text-destructive")} />
-                                    </Button>
-                                  </>
-                                )}
-                              </SortableRow>
-                            ))}
-                          </div>
-                        </SortableContext>
-                      </DndContext>
-
-                      <button
-                        type="button"
-                        onClick={() => patchOptions(step.uid, (opts) => [...opts, newOption()])}
-                        className="w-full rounded-lg border border-dashed border-gray-300 bg-white py-2.5 flex items-center justify-center gap-1.5 text-sm text-primary hover:bg-gray-50 transition-colors"
-                      >
-                        <Plus className="h-4 w-4" /> Nova opção
-                      </button>
-                    </div>
+                    <OptionsEditor options={step.options} onChange={(options) => patchStep(step.uid, { options })} minOptions={1} />
                   </>
                 )}
               </SortableRow>

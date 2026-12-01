@@ -9,7 +9,11 @@ import {
 } from "@/components/ui/sheet";
 import { CatalogItem } from "./types";
 import { formatPrice } from "./format-price";
-import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronsUpDown, Truck } from "lucide-react";
+import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown, Truck } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useOptionWizard } from "@/hooks/use-option-wizard";
+import { wizardAction, chosenSummary } from "@/lib/option-wizard";
+import { ChosenSummary } from "@/components/option-wizard-summary";
 import { useCart } from "./cart/cart-context";
 import { useClient } from "./client-context";
 import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
@@ -234,6 +238,38 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
     step => step.attributes.required !== false && !selectedOptions[step.id],
   );
 
+  // Páginas do fluxo (celular: uma por tela): peso, cada etapa, preparo, adicionais
+  const pages = useMemo(() => {
+    const list: string[] = [];
+    if (isWeightBased) list.push("weight");
+    attributes.steps.data.forEach(st => {
+      if (st.attributes.options.data.length > 0) list.push("step:" + st.id);
+    });
+    if (hasMethods) list.push("methods");
+    if (hasExtras) list.push("extras");
+    if (attributes.shared_complements?.data?.some(g => g.attributes.options.length > 0)) list.push("shared");
+    return list;
+  }, [isWeightBased, attributes, hasMethods, hasExtras]);
+  const wiz = useOptionWizard(pages, open ? product.id : null, "site-pg-");
+  const pgClass = (key: string, base: string) => cn(base, wiz.wizard && wiz.pageKey !== key && "hidden");
+  const showHeader = !(wiz.wizard && wiz.current > 0);
+  const summary = chosenSummary(
+    attributes.steps.data.map(st => ({ id: st.id, name: st.attributes.name, options: st.attributes.options.data.map(o => ({ id: o.id, name: o.attributes.name })) })),
+    selectedOptions,
+    wiz.pageKey ?? "",
+  );
+  const currentStep = attributes.steps.data.find(st => "step:" + st.id === wiz.pageKey);
+  const action = wizardAction({
+    wizard: wiz.wizard,
+    isLast: wiz.isLast,
+    pageKey: wiz.pageKey ?? "",
+    stepRequired: currentStep?.attributes.required !== false,
+    stepAnswered: !!(currentStep && selectedOptions[currentStep.id]),
+  });
+  useEffect(() => {
+    scroller?.scrollTo({ top: 0 });
+  }, [wiz.current, scroller]);
+
   const calculatedPrice = useMemo(() => {
     const basePrice = hasDiscount ? attributes.price_with_discount! : attributes.price;
     let total = isWeightBased ? basePrice * weight : basePrice * quantity;
@@ -322,8 +358,27 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             </div>
           )}
 
+          {/* Etapas seguintes (celular): cabeçalho compacto com Voltar */}
+          {!showHeader && (
+            <div className="sticky top-0 z-10 border-b border-[#E5E2DD] bg-white px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={wiz.back} aria-label="Voltar" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:bg-gray-50">
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-tomato text-base font-bold text-gray-900">{attributes.name}</p>
+                <p className="text-xs text-gray-500">Etapa {wiz.current + 1} de {pages.length}</p>
+              </div>
+              <button type="button" onClick={() => handleOpenChange(false)} aria-label="Fechar" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-50">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ChosenSummary items={summary} onJump={wiz.goTo} className="mt-2" />
+            </div>
+          )}
+
           {/* Hero image */}
-          <div className="relative w-full aspect-[16/10] max-h-[26svh] sm:aspect-[4/3] sm:max-h-none bg-gray-100">
+          <div className={cn("relative w-full aspect-[16/10] max-h-[26svh] sm:aspect-[4/3] sm:max-h-none bg-gray-100", !showHeader && "hidden")}>
             {attributes.image_url ? (
               <img
                 src={attributes.image_url}
@@ -353,7 +408,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
           </div>
 
           {/* Item info */}
-          <div className="px-5 pt-4 pb-3 sm:pt-5 sm:pb-4">
+          <div className={cn("px-5 pt-4 pb-3 sm:pt-5 sm:pb-4", !showHeader && "hidden")}>
+            {wiz.wizard && <p className="mb-1 text-xs font-medium text-gray-500">Etapa {wiz.current + 1} de {pages.length}</p>}
             <h2 className="font-tomato text-[22px] font-bold text-gray-900 leading-tight">
               {attributes.name}
             </h2>
@@ -393,7 +449,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Weight picker */}
             {isWeightBased && (
-              <div className="border-t-4 sm:border-t-[6px] border-[#E5E2DD]">
+              <div id="site-pg-weight" className={pgClass("weight", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
                 <div className="px-5 py-3 sm:py-4">
                   <div className="flex items-center justify-between mb-2 sm:mb-3">
                     <h3 className="font-tomato text-base font-bold text-gray-900">
@@ -435,7 +491,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               attributes.steps.data.map(step => {
                 const isRequired = step.attributes.required !== false;
                 return (
-                  <div key={step.id} className="border-t-4 sm:border-t-[6px] border-[#E5E2DD]">
+                  <div key={step.id} id={"site-pg-step:" + step.id} className={pgClass("step:" + step.id, "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
                     <div className="px-5 py-3 sm:py-4">
                       <div className="flex items-center justify-between mb-1">
                         <h3 className="font-tomato text-base font-bold text-gray-900">{step.attributes.name}</h3>
@@ -450,14 +506,18 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                           return (
                             <label
                               key={option.id}
-                              onClick={() => setSelectedOptions(prev => {
-                                if (!isRequired && prev[step.id] === option.id) {
-                                  const next = { ...prev };
-                                  delete next[step.id];
-                                  return next;
-                                }
-                                return { ...prev, [step.id]: option.id };
-                              })}
+                              onClick={() => {
+                                const deselect = !isRequired && selectedOptions[step.id] === option.id;
+                                setSelectedOptions(prev => {
+                                  if (deselect) {
+                                    const next = { ...prev };
+                                    delete next[step.id];
+                                    return next;
+                                  }
+                                  return { ...prev, [step.id]: option.id };
+                                });
+                                if (!deselect) wiz.advanceFrom("step:" + step.id);
+                              }}
                               className={`flex items-center justify-between gap-3 py-3 sm:py-3.5 cursor-pointer ${
                                 idx < step.attributes.options.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                               }`}
@@ -483,7 +543,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Prepare Methods */}
             {hasMethods && (
-              <div className="border-t-4 sm:border-t-[6px] border-[#E5E2DD]">
+              <div id="site-pg-methods" className={pgClass("methods", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
                 <div className="px-5 py-3 sm:py-4">
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="font-tomato text-base font-bold text-gray-900">Modo de Preparo</h3>
@@ -514,7 +574,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Extras */}
             {hasExtras && (
-              <div className="border-t-4 sm:border-t-[6px] border-[#E5E2DD]">
+              <div id="site-pg-extras" className={pgClass("extras", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
                 <div className="px-5 py-3 sm:py-4">
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="font-tomato text-base font-bold text-gray-900">Adicionais</h3>
@@ -554,8 +614,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Shared Complements */}
             {attributes.shared_complements?.data?.length > 0 &&
-              attributes.shared_complements.data.map(group => (
-                <div key={group.id} className="border-t-4 sm:border-t-[6px] border-[#E5E2DD]">
+              attributes.shared_complements.data.map((group, groupIdx) => (
+                <div key={group.id} id={groupIdx === 0 ? "site-pg-shared" : undefined} className={pgClass("shared", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
                   <div className="px-5 py-3 sm:py-4">
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-tomato text-base font-bold text-gray-900">{group.attributes.name}</h3>
@@ -636,22 +696,32 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               </div>
             )}
 
-            {/* Add to cart button */}
-            <button
-              onClick={handleAddToCart}
-              disabled={isUnavailable || hasMissingRequiredStep}
-              className={`flex-1 h-12 font-bold text-base rounded-full transition-colors flex items-center justify-center gap-2 ${
-                isUnavailable || hasMissingRequiredStep
-                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                  : 'bg-primary hover:bg-primary/90 text-white cursor-pointer'
-              }`}
-            >
-              {isUnavailable
-                ? 'Indisponível'
-                : hasMissingRequiredStep
-                  ? 'Selecione as opções obrigatórias'
-                  : `Adicionar ${formatPrice(calculatedPrice)}`}
-            </button>
+            {/* Botão principal: adicionar, avançar ou aguardar a escolha */}
+            {action === "add" ? (
+              <button
+                onClick={handleAddToCart}
+                disabled={isUnavailable || hasMissingRequiredStep}
+                className={`flex-1 h-12 font-bold text-base rounded-full transition-colors flex items-center justify-center gap-2 ${
+                  isUnavailable || hasMissingRequiredStep
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                    : 'bg-primary hover:bg-primary/90 text-white cursor-pointer'
+                }`}
+              >
+                {isUnavailable
+                  ? 'Indisponível'
+                  : hasMissingRequiredStep
+                    ? 'Selecione as opções obrigatórias'
+                    : `Adicionar ${formatPrice(calculatedPrice)}`}
+              </button>
+            ) : action === "wait" ? (
+              <button disabled className="flex-1 h-12 rounded-full bg-gray-300 text-base font-bold text-gray-500 cursor-not-allowed">
+                Escolha uma opção
+              </button>
+            ) : (
+              <button onClick={wiz.next} className="flex-1 h-12 rounded-full bg-primary text-base font-bold text-white transition-colors hover:bg-primary/90 cursor-pointer">
+                {action === "skip" ? "Pular" : "Próximo"}
+              </button>
+            )}
           </div>
         </div>
       </SheetContent>

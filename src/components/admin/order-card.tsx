@@ -271,7 +271,7 @@ ${formatPayments(paymentsOf(order.socketData?.attributes)) || getPaymentMethodLa
         ? "border-red-400"
         : "border-[#E5E2DD]",
       isRecebido ? "bg-[#FFFBF5]"
-        : isEntregue ? "bg-[#7ED957]"
+        : isEntregue ? "bg-white"
         : isCancelled ? "bg-white opacity-50"
         : "bg-white"
     )}>

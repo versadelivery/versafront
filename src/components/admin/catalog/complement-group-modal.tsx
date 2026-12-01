@@ -4,8 +4,9 @@ import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Trash2, Plus, Loader2, ChevronUp, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { OptionsEditor, StepOption, newOption } from "./steps-editor";
 
 interface ComplementGroupModalProps {
   isOpen: boolean;
@@ -13,89 +14,65 @@ interface ComplementGroupModalProps {
   groupId?: string | null;
 }
 
-interface Option {
-  id?: string;
-  name: string;
-  price: string;
-  _destroy?: boolean;
-}
-
 export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: ComplementGroupModalProps) {
   const { complementGroups, createComplementGroupAsync, isCreating, updateComplementGroupAsync, isUpdating } = useCatalogComplement();
   const [name, setName] = useState("");
-  const [options, setOptions] = useState<Option[]>([{ name: "", price: "" }]);
+  const [options, setOptions] = useState<StepOption[]>(() => [newOption()]);
+  // Opções existentes que o usuário removeu: vão para a API com _destroy ao salvar
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  // Preenche uma vez por abertura: refetch em segundo plano não pode apagar o que a pessoa está editando
+  const populatedFor = useRef<string | null>(null);
 
   const isEditing = !!groupId;
   const isLoading = isCreating || isUpdating;
 
   useEffect(() => {
-    if (isOpen && groupId) {
-      const group = complementGroups.find((g: any) => g.id === groupId);
-      if (group) {
-        setName(group.attributes.name);
-        setOptions(group.attributes.options.map((o: any) => ({
-          id: o.id,
-          name: o.name,
-          price: o.price.toFixed(2).replace('.', ',')
-        })));
-      }
-    } else if (isOpen) {
-      setName("");
-      setOptions([{ name: "", price: "" }]);
+    if (!isOpen) {
+      populatedFor.current = null;
+      return;
     }
+    const key = groupId ?? "new";
+    if (populatedFor.current === key) return;
+
+    if (groupId) {
+      const group = complementGroups.find((g: any) => g.id === groupId);
+      if (!group) return; // espera a lista carregar
+      setName(group.attributes.name);
+      setOptions(
+        group.attributes.options.length
+          ? group.attributes.options.map((o: any) => newOption(o.name, Number(o.price).toFixed(2).replace(".", ","), o.id))
+          : [newOption()]
+      );
+    } else {
+      setName("");
+      setOptions([newOption()]);
+    }
+    setRemovedIds([]);
+    populatedFor.current = key;
   }, [isOpen, groupId, complementGroups]);
 
-  const handleAddOption = () => {
-    setOptions([...options, { name: "", price: "" }]);
-  };
-
-  // Move a opção uma posição (ignora as já marcadas para exclusão)
-  const handleMove = (index: number, dir: -1 | 1) => {
-    const newOptions = [...options];
-    let target = index + dir;
-    while (newOptions[target]?._destroy) target += dir;
-    if (target < 0 || target >= newOptions.length) return;
-    [newOptions[index], newOptions[target]] = [newOptions[target], newOptions[index]];
-    setOptions(newOptions);
-  };
-
-  const handleRemoveOption = (index: number) => {
-    const newOptions = [...options];
-    if (newOptions[index].id) {
-      newOptions[index]._destroy = true;
-    } else {
-      newOptions.splice(index, 1);
-    }
-    setOptions(newOptions);
-  };
-
-  const handleOptionChange = (index: number, field: "name" | "price", value: string) => {
-    const newOptions = [...options];
-    newOptions[index] = { ...newOptions[index], [field]: value };
-    setOptions(newOptions);
-  };
-
-  const formatPrice = (value: string) => {
-    const numValue = value.replace(/\D/g, '');
-    if (!numValue) return '';
-    const floatValue = parseFloat(numValue) / 100;
-    return floatValue.toFixed(2).replace('.', ',');
+  const handleOptionsChange = (next: StepOption[]) => {
+    const gone = options.filter((o) => o.id && !next.some((n) => n.uid === o.uid)).map((o) => o.id as string);
+    if (gone.length) setRemovedIds((prev) => [...prev, ...gone]);
+    setOptions(next);
   };
 
   const handleSubmit = async () => {
     // position = ordem em que aparece na tela (1..n), para a lista não embaralhar ao salvar/duplicar
     let position = 0;
-    const data = {
-      name,
-      catalog_complement_options_attributes: options
-        .filter(o => o.name.trim() !== '' || (o.id && o._destroy))
-        .map(o => ({
-          id: o.id,
-          name: o.name,
-          price: parseFloat(o.price.replace(',', '.')) || 0,
-          ...(o._destroy ? { _destroy: true } : { position: ++position })
-        }))
-    };
+    const kept = options
+      .filter((o) => o.name.trim() !== "")
+      .map((o) => ({
+        ...(o.id && { id: o.id }),
+        name: o.name.trim(),
+        price: parseFloat(o.price.replace(",", ".")) || 0,
+        position: ++position,
+      }));
+    // existente que ficou com o nome vazio também sai da lista
+    const emptied = options.filter((o) => o.id && o.name.trim() === "").map((o) => o.id as string);
+    const destroyed = [...removedIds, ...emptied].map((id) => ({ id, _destroy: true }));
+
+    const data = { name, catalog_complement_options_attributes: [...kept, ...destroyed] };
 
     try {
       if (isEditing) {
@@ -109,81 +86,31 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
     }
   };
 
-  const visibleOptions = options.filter(o => !o._destroy);
-
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px] p-0 overflow-hidden flex flex-col max-h-[90vh]">
-        <DialogHeader className="px-6 pt-6 pb-4 border-b">
+      <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-[720px] p-0 overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)]">
+        <DialogHeader className="min-w-0 px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b">
           <DialogTitle className="font-tomato">{isEditing ? "Editar Lista" : "Nova Lista de Adicionais"}</DialogTitle>
           <DialogDescription>
-            Configure o nome da lista e suas opções.
+            Configure o nome da lista e suas opções. Arraste pela alça para reordenar.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-4 space-y-5">
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Nome da Lista *</label>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: Adicionais de Hambúrguer"
+              className="h-11 text-base"
             />
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">Opções</label>
-              <Button type="button" variant="outline" size="sm" onClick={handleAddOption} className="h-8 gap-1">
-                <Plus className="h-3.5 w-3.5" /> Adicionar
-              </Button>
-            </div>
-
-            <div className="space-y-2">
-              {visibleOptions.map((option, idx) => {
-                const actualIdx = options.indexOf(option);
-                return (
-                  <div key={actualIdx} className="flex gap-1.5 items-center">
-                    <div className="flex flex-col shrink-0">
-                      <button type="button" aria-label="Mover para cima" disabled={idx === 0} onClick={() => handleMove(actualIdx, -1)} className="h-4 w-6 flex items-center justify-center text-muted-foreground disabled:opacity-25 hover:text-foreground"><ChevronUp className="h-4 w-4" /></button>
-                      <button type="button" aria-label="Mover para baixo" disabled={idx === visibleOptions.length - 1} onClick={() => handleMove(actualIdx, 1)} className="h-4 w-6 flex items-center justify-center text-muted-foreground disabled:opacity-25 hover:text-foreground"><ChevronDown className="h-4 w-4" /></button>
-                    </div>
-                    <Input
-                      autoFocus={!option.id && !option.name && idx === visibleOptions.length - 1 && visibleOptions.length > 1}
-                      value={option.name}
-                      onChange={(e) => handleOptionChange(actualIdx, "name", e.target.value)}
-                      placeholder="Nome"
-                      className="flex-[2] min-w-0"
-                    />
-                    <div className="relative w-24 shrink-0">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
-                      <Input
-                        value={option.price}
-                        onChange={(e) => handleOptionChange(actualIdx, "price", formatPrice(e.target.value))}
-                        placeholder="0,00"
-                        className="pl-8"
-                      />
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Remover opção"
-                      onClick={() => handleRemoveOption(actualIdx)}
-                      className="text-destructive h-9 w-9 shrink-0"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={handleAddOption} className="w-full gap-1">
-              <Plus className="h-3.5 w-3.5" /> Adicionar opção
-            </Button>
-          </div>
+          <OptionsEditor options={options} onChange={handleOptionsChange} minOptions={0} label="Opções" addLabel="Nova opção" />
         </div>
 
-        <div className="p-6 border-t flex justify-end gap-3">
+        <div className="px-4 sm:px-6 py-4 border-t flex justify-end gap-3">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button onClick={handleSubmit} disabled={isLoading || !name.trim()}>
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
