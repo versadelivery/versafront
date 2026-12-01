@@ -121,6 +121,10 @@ export interface CatalogItem {
     new_tag?: boolean;
     available_delivery?: boolean;
     available_dine_in?: boolean;
+    free_delivery_enabled?: boolean;
+    free_delivery_scope?: 'all_areas' | 'selected_neighborhoods' | 'max_distance';
+    free_delivery_max_distance_km?: number | null;
+    free_delivery_neighborhood_ids?: number[];
     extra: {
       data: CatalogItemExtra[];
     };

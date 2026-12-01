@@ -194,6 +194,7 @@ export default function OrderDetailsPage() {
       distance_km: orderData.attributes.address?.data?.attributes?.distance_km
         ? parseFloat(orderData.attributes.address.data.attributes.distance_km)
         : null,
+      delivery_fee_kind: (orderData.attributes.address?.data?.attributes as any)?.delivery_fee_kind ?? null,
     },
     discount_amount: parseFloat((orderData.attributes as any).discount_amount ?? '0'),
     payment_adjustment_amount: parseFloat((orderData.attributes as any).payment_adjustment_amount ?? '0'),
@@ -348,10 +349,12 @@ export default function OrderDetailsPage() {
                     <span>Subtotal</span>
                     <span>{formatCurrency(subtotal)}</span>
                   </div>
-                  {!order.withdrawal && deliveryFee > 0 && (
+                  {!order.withdrawal && (deliveryFee > 0 || order.address?.delivery_fee_kind !== 'to_be_agreed') && (
                     <div className="flex justify-between text-base text-muted-foreground">
                       <span>Taxa de entrega</span>
-                      <span>{formatCurrency(deliveryFee)}</span>
+                      <span className={deliveryFee === 0 ? 'text-green-600 font-medium' : ''}>
+                        {deliveryFee === 0 ? 'Grátis' : formatCurrency(deliveryFee)}
+                      </span>
                     </div>
                   )}
                   {order.coupon_code && discountAmount > 0 && (

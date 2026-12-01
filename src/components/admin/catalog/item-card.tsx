@@ -1,6 +1,6 @@
 "use client";
 
-import { Edit2, Scale, Plus, ChefHat, ListChecks, ImageOff, Copy, Loader2, Link } from "lucide-react";
+import { Edit2, Scale, Plus, ChefHat, ListChecks, ImageOff, Copy, Loader2, Link, Truck } from "lucide-react";
 import { useCatalogGroup } from "@/hooks/useCatalogGroup";
 import { useShop } from "@/hooks/use-shop";
 import Image from "next/image";
@@ -35,6 +35,7 @@ interface ItemCardProps {
     promotion_tag?: boolean;
     available_catalog?: boolean;
     available_pdv?: boolean;
+    free_delivery_enabled?: boolean;
     active: boolean;
     has_out_of_stock_ingredient?: boolean;
     catalog_item_extras_attributes?: any[];
@@ -151,6 +152,12 @@ export function ItemCard({ item, layout = 'grid' }: ItemCardProps) {
               {item.new_tag && <span className="bg-green-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">NOVO!</span>}
               {item.best_seller_tag && <span className="bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">+VENDIDO</span>}
               {item.promotion_tag && <span className="bg-primary text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">PROMOÇÃO</span>}
+              {item.free_delivery_enabled && (
+                <span className="inline-flex items-center gap-0.5 bg-emerald-50 text-[#009246] border border-[#009246]/30 text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">
+                  <Truck className="h-2.5 w-2.5" />
+                  FRETE GRÁTIS
+                </span>
+              )}
               {item.active && item.available_catalog === false && <span className="bg-gray-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">SÓ PDV</span>}
               {item.active && item.available_pdv === false && <span className="bg-gray-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0">SÓ CATÁLOGO</span>}
             </div>
@@ -337,7 +344,7 @@ export function ItemCard({ item, layout = 'grid' }: ItemCardProps) {
           )}
 
           {/* Tags visuais */}
-          {(item.new_tag || item.best_seller_tag || item.highlight || item.promotion_tag || (item.active && (item.available_catalog === false || item.available_pdv === false))) && (
+          {(item.new_tag || item.best_seller_tag || item.highlight || item.promotion_tag || item.free_delivery_enabled || (item.active && (item.available_catalog === false || item.available_pdv === false))) && (
             <div className="flex flex-wrap gap-1 mt-1">
               {item.new_tag && (
                 <span className="bg-green-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md">NOVO!</span>
@@ -347,6 +354,12 @@ export function ItemCard({ item, layout = 'grid' }: ItemCardProps) {
               )}
               {item.highlight && (
                 <span className="bg-blue-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md">DESTAQUE</span>
+              )}
+              {item.free_delivery_enabled && (
+                <span className="inline-flex items-center gap-0.5 bg-emerald-50 text-[#009246] border border-[#009246]/30 text-[9px] font-bold px-1.5 py-0.5 rounded-md">
+                  <Truck className="h-2.5 w-2.5" />
+                  FRETE GRÁTIS
+                </span>
               )}
               {item.active && item.available_catalog === false && <span className="bg-gray-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md">SÓ PDV</span>}
               {item.active && item.available_pdv === false && <span className="bg-gray-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md">SÓ CATÁLOGO</span>}

@@ -24,12 +24,13 @@ interface CatalogPanelProps {
   onSearchChange: (value: string) => void;
   scanner: ReturnType<typeof useBarcodeScanner>;
   onItemClick: (item: any) => void;
+  showFreeDeliveryBadge?: boolean;
 }
 
 const unitLabel = (attrs: any) =>
   attrs.item_type === "weight_per_kg" ? "/kg" : attrs.item_type === "weight_per_g" ? "/g" : "";
 
-function ItemTile({ item, onClick }: { item: any; onClick: () => void }) {
+function ItemTile({ item, onClick, showFreeDeliveryBadge }: { item: any; onClick: () => void; showFreeDeliveryBadge?: boolean }) {
   const attrs = item.attributes;
   const startingPrice = pdvStartingPrice(attrs);
   const hasDiscount = startingPrice === null && attrs.price_with_discount && attrs.price_with_discount !== attrs.price;
@@ -40,6 +41,11 @@ function ItemTile({ item, onClick }: { item: any; onClick: () => void }) {
       className="flex min-h-24 flex-col items-center justify-between gap-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-2 py-3 text-center transition-colors hover:border-primary/40 hover:bg-white active:bg-[#F0EFEB] cursor-pointer"
     >
       <span className="line-clamp-2 text-sm font-semibold leading-snug text-gray-900">{attrs.name}</span>
+      {showFreeDeliveryBadge && attrs.free_delivery_enabled && (
+        <span className="rounded bg-emerald-50 border border-[#009246]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#009246]">
+          Frete grátis
+        </span>
+      )}
       <span className="leading-tight">
         {hasDiscount && (
           <span className="block text-xs text-muted-foreground line-through">{formatPrice(parseFloat(attrs.price))}</span>
@@ -76,6 +82,7 @@ export function CatalogPanel({
   onSearchChange,
   scanner,
   onItemClick,
+  showFreeDeliveryBadge = false,
 }: CatalogPanelProps) {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const searching = searchTerm.trim() !== "";
@@ -224,7 +231,7 @@ export function CatalogPanel({
                 </h3>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                   {g.attributes.items.map((item: any) => (
-                    <ItemTile key={item.id} item={item} onClick={() => onItemClick(item)} />
+                    <ItemTile key={item.id} item={item} onClick={() => onItemClick(item)} showFreeDeliveryBadge={showFreeDeliveryBadge} />
                   ))}
                 </div>
               </section>

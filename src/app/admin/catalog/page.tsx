@@ -114,7 +114,7 @@ function CatalogPage() {
   const { reorderGroups, reorderItems, isReorderingGroups, isReorderingItems } = useCatalogReorder();
 
   const groups = catalog?.data || [];
-  const hasActiveFilters = filters.status !== "all" || filters.tags.length > 0 || filters.itemType !== "all" || filters.discountOnly || filters.outOfStockIngredientOnly;
+  const hasActiveFilters = filters.status !== "all" || filters.tags.length > 0 || filters.itemType !== "all" || filters.discountOnly || filters.freeDeliveryOnly || filters.outOfStockIngredientOnly;
   const isSearching = searchQuery.trim().length > 0;
   const isFiltering = isSearching || hasActiveFilters;
 
@@ -122,6 +122,7 @@ function CatalogPage() {
   const handleTagsChange = useCallback((tags: TagKey[]) => setFilters((f) => ({ ...f, tags })), []);
   const handleItemTypeChange = useCallback((value: ItemTypeFilter) => setFilters((f) => ({ ...f, itemType: value })), []);
   const handleDiscountOnlyChange = useCallback((value: boolean) => setFilters((f) => ({ ...f, discountOnly: value })), []);
+  const handleFreeDeliveryOnlyChange = useCallback((value: boolean) => setFilters((f) => ({ ...f, freeDeliveryOnly: value })), []);
   const handleOutOfStockIngredientOnlyChange = useCallback((value: boolean) => setFilters((f) => ({ ...f, outOfStockIngredientOnly: value })), []);
   const handleClearFilters = useCallback(() => setFilters(DEFAULT_FILTERS), []);
 
@@ -254,6 +255,7 @@ function CatalogPage() {
     promotion_tag: !!(node.attributes as any).promotion_tag,
     available_catalog: (node.attributes as any).available_catalog,
     available_pdv: (node.attributes as any).available_pdv,
+    free_delivery_enabled: !!(node.attributes as any).free_delivery_enabled,
     has_out_of_stock_ingredient: !!(node.attributes as any).has_out_of_stock_ingredient,
     catalog_item_extras_attributes: node.attributes.extra?.data as unknown as any[],
     catalog_item_prepare_methods_attributes: node.attributes.prepare_method?.data as unknown as any[],
@@ -273,6 +275,7 @@ function CatalogPage() {
     }
     if (filters.itemType !== "all" && attrs.item_type !== filters.itemType) return false;
     if (filters.discountOnly && !attrs.price_with_discount) return false;
+    if (filters.freeDeliveryOnly && !(attrs as any).free_delivery_enabled) return false;
     if (filters.outOfStockIngredientOnly && !(attrs as any).has_out_of_stock_ingredient) return false;
 
     return true;
@@ -447,6 +450,7 @@ function CatalogPage() {
                 onTagsChange={handleTagsChange}
                 onItemTypeChange={handleItemTypeChange}
                 onDiscountOnlyChange={handleDiscountOnlyChange}
+                onFreeDeliveryOnlyChange={handleFreeDeliveryOnlyChange}
                 onOutOfStockIngredientOnlyChange={handleOutOfStockIngredientOnlyChange}
                 onClearFilters={handleClearFilters}
               />

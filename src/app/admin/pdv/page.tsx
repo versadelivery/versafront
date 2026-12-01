@@ -57,6 +57,7 @@ import type { CatalogItemLike } from "@/lib/barcode/to-scan-item";
 import { tableService, Table, TableSession, CloseTableSessionPayload } from "@/app/admin/mesas/services/table-service";
 import CloseTableModal from "@/app/admin/mesas/components/close-table-modal";
 import { pdvLineUnitPrice } from "@/utils/pdv-price";
+import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from "@/lib/free-delivery";
 
 interface CartItem {
   id: string;
@@ -345,26 +346,61 @@ export default function PDVPage() {
   const isPerKm = deliveryConfig?.delivery_fee_kind === "per_km";
   const neighborhoods = deliveryConfig?.neighborhoods ?? [];
 
-  const calculateDeliveryFee = (): number => {
-    if (orderType !== "delivery") return 0;
-    // Valor apenas informativo: o backend recalcula a taxa ao criar o pedido.
-    if (isPerKm) return kmDelivery.quote?.amount ?? 0;
-    if (deliveryConfig?.delivery_fee_kind === "fixed") {
-      const minFree = deliveryConfig.min_value_free_delivery ?? 0;
-      if (minFree > 0 && cartTotal >= minFree) return 0;
-      return deliveryConfig.amount ?? 0;
-    }
-    if (isPerNeighborhood && selectedNeighborhoodId) {
-      const nb = neighborhoods.find((n) => n.id === selectedNeighborhoodId);
-      if (!nb) return 0;
-      const minFree = nb.min_value_free_delivery ?? 0;
-      if (minFree > 0 && cartTotal >= minFree) return 0;
-      return nb.amount ?? 0;
-    }
-    return 0;
-  };
+  const catalogItemsById = useMemo(() => {
+    const map = new Map<string, any>();
+    (catalog?.data ?? []).forEach((group: any) => {
+      const rawItems = group.attributes?.items;
+      const list = Array.isArray(rawItems) ? rawItems : rawItems?.data ?? [];
+      list.forEach((entry: any) => {
+        const node = entry?.data ?? entry;
+        if (node?.id) map.set(String(node.id), node.attributes ?? node);
+      });
+    });
+    return map;
+  }, [catalog]);
 
-  const deliveryFee = calculateDeliveryFee();
+  const normalizedDeliveryConfig = useMemo(
+    () => normalizeStorefrontDeliveryConfig(deliveryConfig),
+    [deliveryConfig]
+  );
+
+  const pdvCatalogItemIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          cart
+            .map((item) => item.catalogItemId || item.id.split("-")[0])
+            .filter(Boolean)
+            .map(String)
+        )
+      ),
+    [cart]
+  );
+
+  const pdvCartRules = useMemo(
+    () =>
+      cart.map((item) => {
+        const key = String(item.catalogItemId || item.id.split("-")[0]);
+        return catalogItemsById.get(key) ?? { name: item.name };
+      }),
+    [cart, catalogItemsById]
+  );
+
+  const deliveryResolution = useMemo(
+    () =>
+      resolveDeliveryFee({
+        config: normalizedDeliveryConfig,
+        items: pdvCartRules,
+        itemsTotal: cartTotal,
+        neighborhoodId: selectedNeighborhoodId,
+        quoteAmount: kmDelivery.quote?.amount ?? null,
+        quoteTierAmount: kmDelivery.quote?.tier?.amount ?? null,
+        quoteDistanceKm: kmDelivery.quote?.distance_km ?? null,
+      }),
+    [normalizedDeliveryConfig, pdvCartRules, cartTotal, selectedNeighborhoodId, kmDelivery.quote]
+  );
+
+  const deliveryFee = orderType === "delivery" ? deliveryResolution.fee : 0;
   const minimumOrderValue = deliveryConfig?.minimum_order_value ?? 0;
 
   const pdvPaymentMethodToApi = (m: PdvMethod) => (m === "pix" ? "manual_pix" : m);
@@ -1143,6 +1179,7 @@ export default function PDVPage() {
                       storeLatitude={deliveryConfig?.latitude ?? null}
                       storeLongitude={deliveryConfig?.longitude ?? null}
                       itemsTotal={cartTotal}
+                      catalogItemIds={pdvCatalogItemIds}
                       value={kmDelivery}
                       onChange={setKmDelivery}
                       fieldErrors={formErrors}
@@ -1317,7 +1354,7 @@ export default function PDVPage() {
           )}
         </div>
 
-        {/* O cálculo de frete por km precisa continuar vivo com o total do carrinho */}
+        {/* O cálculo de frete por km precisa continuar vivo com o total e os itens do carrinho */}
         {orderType === "delivery" && isPerKm && shopId && (
           <div className="hidden">
             <KmDeliveryAddress
@@ -1325,6 +1362,7 @@ export default function PDVPage() {
               storeLatitude={deliveryConfig?.latitude ?? null}
               storeLongitude={deliveryConfig?.longitude ?? null}
               itemsTotal={cartTotal}
+              catalogItemIds={pdvCatalogItemIds}
               value={kmDelivery}
               onChange={setKmDelivery}
               fieldErrors={formErrors}
@@ -1344,6 +1382,7 @@ export default function PDVPage() {
             onSearchChange={setSearchTerm}
             scanner={scanner}
             onItemClick={handleItemClick}
+            showFreeDeliveryBadge={orderType === "delivery"}
           />
         </div>
 
@@ -1537,16 +1576,21 @@ export default function PDVPage() {
                         <span className="font-medium">+ {formatPrice(deliveryFee)}</span>
                       </div>
                     )}
-                    {orderType === "delivery" && deliveryFee === 0 && selectedNeighborhoodId && isPerNeighborhood && (
-                      <div className="flex justify-between items-center text-sm text-green-600">
-                        <span>Taxa de entrega:</span>
-                        <span className="font-medium">Grátis</span>
-                      </div>
-                    )}
-                    {orderType === "delivery" && isPerKm && deliveryFee === 0 && kmDelivery.quote && (
-                      <div className="flex justify-between items-center text-sm text-green-600">
-                        <span>Taxa de entrega:</span>
-                        <span className="font-medium">Grátis</span>
+                    {orderType === "delivery" && deliveryFee === 0 && (
+                      (isPerNeighborhood && selectedNeighborhoodId) ||
+                      (isPerKm && kmDelivery.quote) ||
+                      deliveryConfig?.delivery_fee_kind === "fixed"
+                    ) && (
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between items-center text-sm text-green-600">
+                          <span>Taxa de entrega:</span>
+                          <span className="font-medium">Grátis</span>
+                        </div>
+                        {deliveryResolution.freeByItem && !deliveryResolution.freeByThreshold && (
+                          <p className="text-[11px] text-green-700 text-right">
+                            Garantido pelo item {deliveryResolution.qualifyingItemName}
+                          </p>
+                        )}
                       </div>
                     )}
                     {orderType === "delivery" && isPerKm && kmDelivery.isCalculating && (
