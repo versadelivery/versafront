@@ -142,6 +142,24 @@ interface ItemOptionsDialogProps {
   }) => void;
 }
 
+// Lista única com divisórias finas (sem espaço entre itens), neutra e chapada
+const LIST = "grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-md border border-neutral-200 divide-y divide-neutral-200 bg-white";
+const ROW = "flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-neutral-50";
+const ROW_ON = "bg-neutral-50 font-medium shadow-[inset_2px_0_0_0_#0a0a0a]";
+const NAME = "min-w-0 flex-1 text-sm text-neutral-950 [overflow-wrap:anywhere]";
+const PRICE = "shrink-0 whitespace-nowrap text-sm tabular-nums text-neutral-600";
+const RADIO = "border-neutral-300 data-[state=checked]:border-neutral-950 [&_svg]:fill-neutral-950 [&_svg]:text-neutral-950";
+const CHECK = "border-neutral-300 data-[state=checked]:border-neutral-950 data-[state=checked]:bg-neutral-950 data-[state=checked]:text-white";
+
+function SectionTitle({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <h3 className="min-w-0 text-sm font-semibold text-neutral-950 [overflow-wrap:anywhere]">{title}</h3>
+      {hint && <span className="shrink-0 rounded border border-neutral-200 px-1.5 py-0.5 text-[11px] leading-none text-neutral-500">{hint}</span>}
+    </div>
+  );
+}
+
 export function ItemOptionsDialog({
   item,
   open,
@@ -375,7 +393,7 @@ export function ItemOptionsDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        className="sm:max-w-[640px] p-0 gap-0 bg-white max-h-[90vh] max-h-[90dvh] flex flex-col overflow-hidden"
+        className="sm:max-w-[640px] p-0 gap-0 bg-white rounded-lg border-neutral-200 shadow-xl max-h-[90vh] max-h-[90dvh] flex flex-col overflow-hidden"
         onCloseAutoFocus={(event) => {
           if (!onCloseAutoFocus) return;
           event.preventDefault();
@@ -383,28 +401,35 @@ export function ItemOptionsDialog({
         }}
       >
         {/* Header com nome do produto */}
-        <DialogHeader className="min-w-0 px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-[#E5E2DD] flex-shrink-0">
-          <DialogTitle className="font-tomato text-lg font-bold text-gray-900 break-words line-clamp-2 pr-8">
+        <DialogHeader className="min-w-0 flex-shrink-0 gap-2 border-b border-neutral-200 px-5 pb-3 pt-4 text-left">
+          <DialogTitle className="font-tomato text-base font-semibold tracking-tight text-neutral-950 break-words line-clamp-2 pr-8">
             {attrs.name}
           </DialogTitle>
           {wizard && (
-            <p className="text-xs text-muted-foreground">
-              Etapa {current + 1} de {pages.length}
-            </p>
+            <div className="flex items-center gap-3">
+              <div className="flex flex-1 gap-1" aria-hidden>
+                {pages.map((key, i) => (
+                  <span key={key} className={cn("h-0.5 flex-1 rounded-full", i <= current ? "bg-neutral-950" : "bg-neutral-200")} />
+                ))}
+              </div>
+              <span className="shrink-0 text-xs tabular-nums text-neutral-500">
+                Etapa {current + 1} de {pages.length}
+              </span>
+            </div>
           )}
         </DialogHeader>
 
         {wizard && current > 0 && summary.length > 0 && (
-          <div className="max-h-24 flex-shrink-0 overflow-y-auto border-b border-[#E5E2DD] bg-white px-4 py-2">
+          <div className="max-h-24 flex-shrink-0 overflow-y-auto border-b border-neutral-200 bg-white px-5 py-2">
             <ChosenSummary items={summary} onJump={goTo} />
           </div>
         )}
 
         {/* Body scrollável */}
-        <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FAF9F7] [background:linear-gradient(#FAF9F7_30%,transparent),linear-gradient(transparent,#FAF9F7_70%)_bottom,radial-gradient(farthest-side_at_50%_0,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side_at_50%_100%,rgba(0,0,0,.18),transparent)_bottom] [background-repeat:no-repeat] [background-size:100%_24px,100%_24px,100%_8px,100%_8px] [background-attachment:local,local,scroll,scroll]">
+        <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-white">
           {/* Imagem do produto */}
           {wizard && current > 0 ? null : attrs.image_url ? (
-            <div className="relative w-full h-32 sm:h-48 bg-[#F0EFEB] [@media(max-height:700px)]:hidden">
+            <div className="relative h-32 w-full border-b border-neutral-200 bg-neutral-100 sm:h-48 [@media(max-height:700px)]:hidden">
               <Image
                 src={attrs.image_url}
                 alt={attrs.name}
@@ -420,34 +445,30 @@ export function ItemOptionsDialog({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="w-full h-20 sm:h-32 bg-[#F0EFEB] flex items-center justify-center [@media(max-height:700px)]:hidden">
-              <Package className="h-10 w-10 text-[#E5E2DD]" />
-            </div>
-          )}
+          ) : null}
 
-          <div className="px-4 sm:px-6 py-5 space-y-5">
+          <div className="space-y-6 px-5 py-5">
             {/* Info do produto */}
             <div className={cn("space-y-2", wizard && current > 0 && "hidden")}>
               {attrs.description && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-neutral-600">
                   {attrs.description}
                 </p>
               )}
               <div className="flex items-center gap-2">
                 {hasDiscount ? (
                   <>
-                    <span className="text-sm text-muted-foreground line-through">
+                    <span className="text-sm text-neutral-500 line-through">
                       {formatPrice(parseFloat(attrs.price))}{isWeightBased ? `/${weightUnit}` : ''}
                     </span>
-                    <span className="text-xl font-bold text-green-600">
+                    <span className="text-lg font-semibold text-neutral-950">
                       {formatPrice(parseFloat(attrs.price_with_discount))}{isWeightBased ? `/${weightUnit}` : ''}
                     </span>
                   </>
                 ) : startingPrice !== null ? (
-                  <span className="text-xl font-bold text-primary">A partir de {formatPrice(startingPrice)}</span>
+                  <span className="text-lg font-semibold text-neutral-950">A partir de {formatPrice(startingPrice)}</span>
                 ) : (
-                  <span className="text-xl font-bold text-primary">
+                  <span className="text-lg font-semibold text-neutral-950">
                     {formatPrice(basePrice)}{isWeightBased ? `/${weightUnit}` : ''}
                   </span>
                 )}
@@ -457,7 +478,6 @@ export function ItemOptionsDialog({
             {/* Peso (kg / g) */}
             {isWeightBased && (
               <div id="pdv-pg-weight" className={pageCls("weight")}>
-                <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
                     <Scale className="h-4 w-4 text-primary" />
@@ -517,13 +537,8 @@ export function ItemOptionsDialog({
               const isRequired = step.attributes?.required !== false;
               return (
                 <div key={step.id} id={"pdv-pg-step:" + step.id} className={pageCls("step:" + step.id)}>
-                  <hr className="border-[#E5E2DD] mb-5" />
-                  <section className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <ListChecks className="h-4 w-4 text-primary" />
-                      <h3 className="text-sm font-semibold text-gray-900">{step.attributes.name}</h3>
-                      <span className="text-xs text-muted-foreground">({isRequired ? 'obrigatório' : 'opcional'})</span>
-                    </div>
+                    <section className="space-y-3">
+                    <SectionTitle title={step.attributes.name} hint={isRequired ? "Obrigatório" : "Opcional"} />
                     <RadioGroup
                       value={selectedOptions[step.id] ?? ""}
                       onValueChange={(val) => {
@@ -533,7 +548,7 @@ export function ItemOptionsDialog({
                         }));
                         advanceFrom("step:" + step.id);
                       }}
-                      className="space-y-2 grid-cols-[minmax(0,1fr)]"
+                      className={LIST}
                     >
                       {opts.map((option: any) => {
                         const isSelected =
@@ -544,21 +559,18 @@ export function ItemOptionsDialog({
                             key={option.id}
                             htmlFor={`opt-${step.id}-${option.id}`}
                             onClick={() => { if (isSelected) advanceFrom("step:" + step.id); }}
-                            className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
-                              isSelected
-                                ? "border-primary bg-white"
-                                : "border-[#E5E2DD] bg-white hover:border-primary/40"
-                            }`}
+                            className={cn(ROW, "cursor-pointer", isSelected && ROW_ON)}
                           >
                             <RadioGroupItem
                               value={option.id}
                               id={`opt-${step.id}-${option.id}`}
+                              className={RADIO}
                             />
-                            <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
+                            <span className={NAME}>
                               {option.attributes.name}
                             </span>
                             {optionPrice > 0 && (
-                              <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
+                              <span className={PRICE}>
                                 +{formatPrice(optionPrice)}
                               </span>
                             )}
@@ -574,16 +586,9 @@ export function ItemOptionsDialog({
             {/* Modo de preparo */}
             {methods.length > 0 && (
               <div id="pdv-pg-methods" className={pageCls("methods")}>
-                <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <ChefHat className="h-4 w-4 text-primary" />
-                    <h3 className="text-sm font-semibold text-gray-900">Modo de preparo</h3>
-                    <span className="text-xs text-muted-foreground">
-                      ({prepareMethodsLimit ? `selecione até ${prepareMethodsLimit}` : 'selecione quantos quiser'})
-                    </span>
-                  </div>
-                  <div className="space-y-2">
+                  <SectionTitle title="Modo de preparo" hint={prepareMethodsLimit ? `Até ${prepareMethodsLimit}` : "Opcional"} />
+                  <div className={LIST}>
                     {methods.map((method: any) => {
                       const isSelected = selectedMethodIds.includes(method.id);
                       const limitReached = prepareMethodsLimit !== null && selectedMethodIds.length >= prepareMethodsLimit && !isSelected;
@@ -591,21 +596,16 @@ export function ItemOptionsDialog({
                         <label
                           key={method.id}
                           htmlFor={`method-${method.id}`}
-                          className={`flex items-center gap-3 p-3 rounded-md border transition-colors ${
-                            limitReached ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
-                          } ${
-                            isSelected
-                              ? "border-primary bg-white"
-                              : "border-[#E5E2DD] bg-white hover:border-primary/40"
-                          }`}
+                          className={cn(ROW, limitReached ? "cursor-not-allowed text-neutral-400" : "cursor-pointer", isSelected && ROW_ON)}
                         >
                           <Checkbox
                             id={`method-${method.id}`}
                             checked={isSelected}
                             disabled={limitReached}
                             onCheckedChange={() => toggleMethod(method.id)}
+                            className={CHECK}
                           />
-                          <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
+                          <span className={cn(NAME, limitReached && "text-neutral-400")}>
                             {method.attributes.name}
                           </span>
                         </label>
@@ -619,14 +619,9 @@ export function ItemOptionsDialog({
             {/* Extras */}
             {extras.length > 0 && (
               <div id="pdv-pg-extras" className={pageCls("extras")}>
-                <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Plus className="h-4 w-4 text-primary" />
-                    <h3 className="text-sm font-semibold text-gray-900">Adicionais</h3>
-                    <span className="text-xs text-muted-foreground">(selecione quantos quiser)</span>
-                  </div>
-                  <div className="space-y-2">
+                  <SectionTitle title="Adicionais" hint="Opcional" />
+                  <div className={LIST}>
                     {extras.map((extra: any) => {
                       const isSelected = selectedExtraIds.includes(extra.id);
                       const price = parseFloat(extra.attributes.price || "0");
@@ -634,22 +629,19 @@ export function ItemOptionsDialog({
                         <label
                           key={extra.id}
                           htmlFor={`extra-${extra.id}`}
-                          className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
-                            isSelected
-                              ? "border-primary bg-white"
-                              : "border-[#E5E2DD] bg-white hover:border-primary/40"
-                          }`}
+                          className={cn(ROW, "cursor-pointer", isSelected && ROW_ON)}
                         >
                           <Checkbox
                             id={`extra-${extra.id}`}
                             checked={isSelected}
                             onCheckedChange={() => toggleExtra(extra.id)}
+                            className={CHECK}
                           />
-                          <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
+                          <span className={NAME}>
                             {extra.attributes.name}
                           </span>
                           {price > 0 && (
-                            <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
+                            <span className={PRICE}>
                               +{formatPrice(price)}
                             </span>
                           )}
@@ -664,19 +656,14 @@ export function ItemOptionsDialog({
             {/* Complementos Compartilhados */}
             {sharedComplements.length > 0 && (
               <div id="pdv-pg-shared" className={pageCls("shared")}>
-                <hr className="border-[#E5E2DD] mb-5" />
                 <section className="space-y-4">
                   {sharedComplements.map((group: any) => {
                     const options: any[] = group.attributes?.options ?? [];
                     if (options.length === 0) return null;
                     return (
                       <div key={group.id} className="space-y-3">
-                        <div className="flex items-center gap-2">
-                          <Plus className="h-4 w-4 text-primary" />
-                          <h3 className="text-sm font-semibold text-gray-900">{group.attributes.name}</h3>
-                          <span className="text-xs text-muted-foreground">(selecione quantos quiser)</span>
-                        </div>
-                        <div className="space-y-2">
+                        <SectionTitle title={group.attributes.name} hint="Opcional" />
+                        <div className={LIST}>
                           {options.map((option: any) => {
                             const optId = option.id.toString();
                             const isSelected = selectedSharedComplementIds.includes(optId);
@@ -685,22 +672,19 @@ export function ItemOptionsDialog({
                               <label
                                 key={optId}
                                 htmlFor={`complement-${optId}`}
-                                className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
-                                  isSelected
-                                    ? "border-primary bg-white"
-                                    : "border-[#E5E2DD] bg-white hover:border-primary/40"
-                                }`}
+                                className={cn(ROW, "cursor-pointer", isSelected && ROW_ON)}
                               >
                                 <Checkbox
                                   id={`complement-${optId}`}
                                   checked={isSelected}
                                   onCheckedChange={() => toggleSharedComplement(optId)}
+                                  className={CHECK}
                                 />
-                                <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-gray-900">
+                                <span className={NAME}>
                                   {option.name}
                                 </span>
                                 {price > 0 && (
-                                  <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-green-600">
+                                  <span className={PRICE}>
                                     +{formatPrice(price)}
                                   </span>
                                 )}
@@ -719,21 +703,21 @@ export function ItemOptionsDialog({
         </div>
 
         {/* Footer fixo */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#E5E2DD] bg-white flex-shrink-0">
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-neutral-200 bg-white px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <div className="flex items-center gap-2 w-full sm:w-auto sm:mr-auto">
             {hasMissingRequiredStep && startingPrice !== null ? (
               <>
-                <span className="text-sm text-muted-foreground">A partir de</span>
-                <span className="text-xl font-bold text-primary">{formatPrice(startingPrice)}</span>
+                <span className="text-sm text-neutral-500">A partir de</span>
+                <span className="text-lg font-semibold tabular-nums text-neutral-950">{formatPrice(startingPrice)}</span>
               </>
             ) : (
               <>
-                <span className="text-sm text-muted-foreground">Total:</span>
-                <span className="text-xl font-bold text-primary">
+                <span className="text-sm text-neutral-500">Total</span>
+                <span className="text-lg font-semibold tabular-nums text-neutral-950">
                   {formatPrice(totalPrice)}
                 </span>
                 {(extrasTotal > 0 || complementsTotal > 0 || stepsTotal > 0) && (
-                  <span className="text-xs text-green-600">
+                  <span className="text-xs tabular-nums text-neutral-500">
                     (+{formatPrice(extrasTotal + complementsTotal + stepsTotal)})
                   </span>
                 )}
@@ -743,7 +727,7 @@ export function ItemOptionsDialog({
           <Button
             variant="outline"
             onClick={() => (wizard && current > 0 ? back() : onClose())}
-            className="flex-1 sm:flex-none border border-gray-300 cursor-pointer"
+            className="h-10 flex-1 cursor-pointer rounded-md border-neutral-200 bg-white text-neutral-950 hover:bg-neutral-50 sm:flex-none"
           >
             {wizard && current > 0 ? "Voltar" : "Cancelar"}
           </Button>
@@ -751,17 +735,17 @@ export function ItemOptionsDialog({
             <Button
               onClick={handleAddToCart}
               disabled={hasMissingRequiredStep}
-              className="gap-2 flex-[2] sm:flex-none border border-gray-300 cursor-pointer"
+              className="h-10 flex-[2] cursor-pointer gap-2 rounded-md sm:flex-none disabled:border disabled:border-neutral-200 disabled:bg-neutral-100 disabled:text-neutral-400 disabled:opacity-100"
             >
               <ShoppingCart className="h-4 w-4" />
               {hasMissingRequiredStep ? "Escolha as opções" : "Adicionar"}
             </Button>
           ) : action === "wait" ? (
-            <Button disabled className="flex-[2] border border-gray-300">
+            <Button disabled className="h-10 flex-[2] rounded-md border border-neutral-200 bg-neutral-100 text-neutral-400 disabled:opacity-100">
               Escolha uma opção
             </Button>
           ) : (
-            <Button onClick={next} className="gap-2 flex-[2] border border-gray-300 cursor-pointer">
+            <Button onClick={next} className="h-10 flex-[2] cursor-pointer gap-2 rounded-md">
               {action === "skip" ? "Pular" : "Próximo"}
               <ChevronRight className="h-4 w-4" />
             </Button>

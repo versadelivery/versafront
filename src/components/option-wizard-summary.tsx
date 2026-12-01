@@ -18,11 +18,11 @@ export function ChosenSummary({ items, onJump, className }: ChosenSummaryProps) 
           type="button"
           onClick={() => onJump(item.key)}
           title={`${item.label}: ${item.value} (tocar para alterar)`}
-          className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-full border border-[#E5E2DD] bg-[#FAF9F7] px-2.5 py-1 text-xs text-gray-700 hover:border-primary/40"
+          className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-950"
         >
-          <Check className="h-3 w-3 shrink-0 text-primary" aria-hidden />
-          <span className="shrink-0 text-gray-500">{item.label}:</span>
-          <span className="truncate font-medium text-gray-900">{item.value}</span>
+          <Check className="h-3 w-3 shrink-0 text-neutral-950" aria-hidden />
+          <span className="shrink-0 text-neutral-500">{item.label}:</span>
+          <span className="truncate font-medium text-neutral-950">{item.value}</span>
         </button>
       ))}
     </div>
