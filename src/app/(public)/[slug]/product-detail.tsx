@@ -13,7 +13,8 @@ import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDow
 import { cn } from "@/lib/utils";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
 import { wizardAction, chosenSummary } from "@/lib/option-wizard";
-import { ChosenSummary } from "@/components/option-wizard-summary";
+import { ChosenSummary, StepProgress } from "@/components/option-wizard-summary";
+import { lineTotal } from "@/utils/pdv-price";
 import { useCart } from "./cart/cart-context";
 import { useClient } from "./client-context";
 import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
@@ -250,7 +251,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
     if (attributes.shared_complements?.data?.some(g => g.attributes.options.length > 0)) list.push("shared");
     return list;
   }, [isWeightBased, attributes, hasMethods, hasExtras]);
-  const wiz = useOptionWizard(pages, open ? product.id : null, "site-pg-");
+  // Item com montagem: uma etapa por tela em qualquer largura (o painel é estreito e a lista fica longa demais)
+  const wiz = useOptionWizard(pages, open ? product.id : null, "site-pg-", hasSteps);
   const pgClass = (key: string, base: string) => cn(base, wiz.wizard && wiz.pageKey !== key && "hidden");
   const showHeader = !(wiz.wizard && wiz.current > 0);
   const summary = chosenSummary(
@@ -272,13 +274,14 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
   const calculatedPrice = useMemo(() => {
     const basePrice = hasDiscount ? attributes.price_with_discount! : attributes.price;
-    let total = isWeightBased ? basePrice * weight : basePrice * quantity;
+    let extras = 0;
+    let complements = 0;
 
     selectedExtras.forEach(extraId => {
       const extra = attributes.extra.data.find(e => e.id === extraId);
       if (extra) {
         const extraPrice = parseFloat(extra.attributes.price);
-        if (!isNaN(extraPrice)) total += extraPrice;
+        if (!isNaN(extraPrice)) extras += extraPrice;
       }
     });
 
@@ -287,14 +290,15 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
         const option = group.attributes.options.find(o => o.id.toString() === optionId.toString());
         if (option) {
           const price = Number(option.price);
-          if (!isNaN(price)) total += price;
+          if (!isNaN(price)) complements += price;
         }
       });
     });
 
-    total += calculateAssemblyPrice(attributes.steps.data, selectedOptions, attributes.assembly_pricing_mode || 'sum');
+    const steps = calculateAssemblyPrice(attributes.steps.data, selectedOptions, attributes.assembly_pricing_mode || 'sum');
 
-    return total;
+    // Mesma conta da API: (base + adicionais + complementos + etapas) × quantidade
+    return lineTotal({ basePrice, weight: isWeightBased ? weight : undefined, extras, complements, steps, quantity: isWeightBased ? 1 : quantity });
   }, [hasDiscount, attributes, isWeightBased, weight, quantity, selectedExtras, selectedSharedComplements, selectedOptions]);
 
   const resetState = () => {
@@ -343,6 +347,11 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
         className="p-0 w-full sm:max-w-[520px] flex flex-col h-dvh [&>button:first-of-type]:hidden bg-white"
       >
         <SheetTitle className="sr-only">{attributes.name}</SheetTitle>
+        {wiz.wizard && (
+          <span className="sr-only" aria-live="polite">
+            Etapa {wiz.current + 1} de {pages.length}: {currentStep ? currentStep.attributes.name : "Adicionais"}
+          </span>
+        )}
 
         {/* ── Scrollable area (image + info + options) ── */}
         <div className="relative flex-1 min-h-0 flex flex-col">
@@ -373,12 +382,29 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                 <X className="h-5 w-5" />
               </button>
             </div>
+            <StepProgress count={pages.length} current={wiz.current} className="mt-2" />
             <ChosenSummary items={summary} onJump={wiz.goTo} className="mt-2" />
             </div>
           )}
 
+          {/* Sem foto: só a barra com o fechar (o bloco cinza vazio gastava um quarto da tela) */}
+          {!attributes.image_url && showHeader && (
+            <div className="flex items-center justify-between px-3 pt-3">
+              <button
+                onClick={() => handleOpenChange(false)}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-gray-300 text-gray-700 transition-colors hover:bg-gray-50"
+                aria-label="Fechar"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              {hasDiscount && (
+                <span className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white">-{discountPercent}%</span>
+              )}
+            </div>
+          )}
+
           {/* Hero image */}
-          <div className={cn("relative w-full aspect-[16/10] max-h-[26svh] sm:aspect-[4/3] sm:max-h-none bg-gray-100", !showHeader && "hidden")}>
+          <div className={cn("relative w-full bg-gray-100", hasSteps ? "aspect-[16/9] max-h-[26svh] sm:max-h-[30svh]" : "aspect-[16/10] max-h-[26svh] sm:aspect-[4/3] sm:max-h-none", (!showHeader || !attributes.image_url) && "hidden")}>
             {attributes.image_url ? (
               <img
                 src={attributes.image_url}
@@ -409,7 +435,12 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
           {/* Item info */}
           <div className={cn("px-5 pt-4 pb-3 sm:pt-5 sm:pb-4", !showHeader && "hidden")}>
-            {wiz.wizard && <p className="mb-1 text-xs font-medium text-gray-500">Etapa {wiz.current + 1} de {pages.length}</p>}
+            {wiz.wizard && (
+              <div className="mb-2">
+                <StepProgress count={pages.length} current={wiz.current} className="mb-1.5" />
+                <p className="text-xs font-medium text-gray-500">Etapa {wiz.current + 1} de {pages.length}</p>
+              </div>
+            )}
             <h2 className="font-tomato text-[22px] font-bold text-gray-900 leading-tight">
               {attributes.name}
             </h2>
@@ -675,6 +706,12 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
         {/* ── Footer: quantity + add to cart ── */}
         <div className="flex-shrink-0 border-t border-[#E5E2DD] bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {wiz.wizard && action !== "add" && Object.keys(selectedOptions).length > 0 && (
+            <div className="mb-2 flex items-baseline justify-between text-xs text-gray-500" aria-live="polite">
+              <span>Seu pedido até agora</span>
+              <span className="text-sm font-semibold tabular-nums text-gray-900">{formatPrice(calculatedPrice)}</span>
+            </div>
+          )}
           <div className="flex items-center gap-4">
             {/* Quantity selector */}
             {!isWeightBased && (

@@ -15,10 +15,10 @@ export function useIsPhone() {
 }
 
 // `resetKey` muda (ou vira null ao fechar) => volta para a primeira página
-export function useOptionWizard(pages: string[], resetKey: unknown, idPrefix: string) {
+export function useOptionWizard(pages: string[], resetKey: unknown, idPrefix: string, force = false) {
   const isPhone = useIsPhone();
   const [page, setPage] = useState(0);
-  const wizard = isPhone && pages.length > 1;
+  const wizard = (isPhone || force) && pages.length > 1;
   const current = Math.min(page, Math.max(pages.length - 1, 0));
 
   useEffect(() => setPage(0), [resetKey]);

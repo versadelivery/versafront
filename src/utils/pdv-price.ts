@@ -12,6 +12,12 @@ export function pdvLineUnitPrice(input: {
   return Math.round(total * 100) / 100;
 }
 
+// Total da linha como a API (CalculateTotal): (base + adicionais + complementos + etapas) × quantidade.
+// Item por peso não tem seletor de quantidade (quantidade 1), então o peso já entra na unidade.
+export function lineTotal(input: { basePrice: number; weight?: number; extras?: number; complements?: number; steps?: number; quantity?: number }): number {
+  return Math.round(pdvLineUnitPrice(input) * (input.quantity ?? 1) * 100) / 100;
+}
+
 // Item de montagem tem preço base 0: o catálogo mostra "A partir de" (starting_price, vindo da API).
 // Devolve o valor quando deve ser exibido assim, ou null para mostrar o preço normal.
 export function pdvStartingPrice(attrs: {
