@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Package } from "lucide-react";
 import { formatPrice } from "@/utils/format-price";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
+import { pdvStartingPrice } from "@/utils/pdv-price";
 import { Input } from "@/components/ui/input";
 import { parseWeightInput } from "@/utils/weight-input";
 import { formatWeight } from "@/utils/order-item-quantity";
@@ -129,6 +130,7 @@ interface ItemOptionsDialogProps {
   onAddToCart: (options: {
     extrasPrice: number;
     complementsPrice: number;
+    stepsPrice: number;
     selectedExtras: { id: string; name: string; price: number }[];
     selectedMethods: { id: string; name: string }[];
     selectedOptions: Record<string, { optionId: string; optionName: string }>;
@@ -256,6 +258,8 @@ export function ItemOptionsDialog({
       : parseFloat(item.attributes.price);
   }, [item, hasDiscount]);
 
+  const startingPrice = item ? pdvStartingPrice(item.attributes) : null;
+
   const extrasTotal = useMemo(() => {
     return selectedExtraIds.reduce((sum, id) => {
       const extra = extras.find((e: any) => e.id === id);
@@ -353,6 +357,7 @@ export function ItemOptionsDialog({
     onAddToCart({
       extrasPrice: extrasTotal,
       complementsPrice: complementsTotal,
+      stepsPrice: stepsTotal,
       selectedExtras: selectedExtrasData,
       selectedMethods: selectedMethodsData,
       selectedOptions: selectedOptionsData,
@@ -431,6 +436,8 @@ export function ItemOptionsDialog({
                       {formatPrice(parseFloat(attrs.price_with_discount))}{isWeightBased ? `/${weightUnit}` : ''}
                     </span>
                   </>
+                ) : startingPrice !== null ? (
+                  <span className="text-xl font-bold text-primary">A partir de {formatPrice(startingPrice)}</span>
                 ) : (
                   <span className="text-xl font-bold text-primary">
                     {formatPrice(basePrice)}{isWeightBased ? `/${weightUnit}` : ''}

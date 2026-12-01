@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useBarcodeScanner } from "@/hooks/useBarcodeScanner";
 import { BarcodeScannerStatus } from "@/components/admin/barcode-scanner-status";
 import { formatPrice } from "@/utils/format-price";
+import { pdvStartingPrice } from "@/utils/pdv-price";
 import { cn } from "@/lib/utils";
 import { todayDayKey } from "@/app/(public)/[slug]/category-availability";
 
@@ -30,7 +31,8 @@ const unitLabel = (attrs: any) =>
 
 function ItemTile({ item, onClick }: { item: any; onClick: () => void }) {
   const attrs = item.attributes;
-  const hasDiscount = attrs.price_with_discount && attrs.price_with_discount !== attrs.price;
+  const startingPrice = pdvStartingPrice(attrs);
+  const hasDiscount = startingPrice === null && attrs.price_with_discount && attrs.price_with_discount !== attrs.price;
   return (
     <button
       type="button"
@@ -43,7 +45,9 @@ function ItemTile({ item, onClick }: { item: any; onClick: () => void }) {
           <span className="block text-xs text-muted-foreground line-through">{formatPrice(parseFloat(attrs.price))}</span>
         )}
         <span className={cn("text-sm font-bold", hasDiscount ? "text-green-600" : "text-primary")}>
-          {formatPrice(parseFloat(hasDiscount ? attrs.price_with_discount : attrs.price))}
+          {startingPrice !== null
+            ? `A partir de ${formatPrice(startingPrice)}`
+            : formatPrice(parseFloat(hasDiscount ? attrs.price_with_discount : attrs.price))}
           <span className="text-xs font-medium text-muted-foreground">{unitLabel(attrs)}</span>
         </span>
       </span>

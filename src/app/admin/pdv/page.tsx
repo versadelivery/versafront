@@ -56,6 +56,7 @@ import type { QuickCreateRequest } from "@/components/admin/pdv/quick-create-ite
 import type { CatalogItemLike } from "@/lib/barcode/to-scan-item";
 import { tableService, Table, TableSession, CloseTableSessionPayload } from "@/app/admin/mesas/services/table-service";
 import CloseTableModal from "@/app/admin/mesas/components/close-table-modal";
+import { pdvLineUnitPrice } from "@/utils/pdv-price";
 
 interface CartItem {
   id: string;
@@ -409,6 +410,7 @@ export default function PDVPage() {
     options?: {
       extrasPrice?: number;
       complementsPrice?: number;
+      stepsPrice?: number;
       selectedExtras?: { id: string; name: string; price: number }[];
       selectedMethods?: { id: string; name: string }[];
       selectedOptions?: Record<string, { optionId: string; optionName: string }>;
@@ -427,11 +429,16 @@ export default function PDVPage() {
     const complementsPrice = options?.complementsPrice ?? 0;
     const isWeightBased = attrs.item_type === 'weight_per_kg' || attrs.item_type === 'weight_per_g';
     const itemWeight = options?.weight;
-    const unitPrice = isWeightBased && itemWeight
-      ? basePrice * itemWeight + extrasPrice + complementsPrice
-      : basePrice + extrasPrice + complementsPrice;
+    // Etapas de montagem entram no preço da linha (a API também soma): sem isso a pizza de 2 sabores fica R$ 0,00
+    const unitPrice = pdvLineUnitPrice({
+      basePrice,
+      weight: isWeightBased ? itemWeight : undefined,
+      extras: extrasPrice,
+      complements: complementsPrice,
+      steps: options?.stepsPrice,
+    });
     // A API grava o total da linha com 2 casas; o carrinho arredonda igual para o total bater
-    const finalTotal = Math.round(unitPrice * 100) / 100;
+    const finalTotal = unitPrice;
 
     const cartItem: CartItem = {
       id: `${item.id}-${cartIdCounter}`,
