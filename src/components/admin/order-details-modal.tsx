@@ -241,7 +241,7 @@ export default function OrderDetailsModal({
   const [isSavingDelivery, setIsSavingDelivery] = useState(false);
   const [isEditingMode, setIsEditingMode] = useState(false);
   // Saiu para entrega ou entregue: peso, quantidade, valor e itens travados; só o pagamento (e a baixa) pode mudar
-  const itemsLocked = !!order.itemsLocked || order.status === 'delivered';
+  const itemsLocked = !!order.itemsLocked || order.status === 'delivered' || order.status === 'ready';
   const editingItems = isEditingMode && !itemsLocked;
   const [editedOrder, setEditedOrder] = useState(order);
   const { paymentMethodsData } = usePayment();
@@ -1514,7 +1514,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
               </div>
               {isEditingMode && itemsLocked && (
                 <p data-testid="items-locked-note" className="mx-4 mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                  Este pedido já saiu para entrega: peso, quantidade e valor dos itens não podem mais ser alterados. Só o pagamento pode ser editado.
+                  Este pedido já está pronto (ou saiu para entrega / foi entregue): peso, quantidade e valor dos itens não podem mais ser alterados. Só o pagamento pode ser editado.
                 </p>
               )}
               {editingItems && (
