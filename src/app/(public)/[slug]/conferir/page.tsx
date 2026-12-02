@@ -1545,7 +1545,7 @@ export default function CheckoutPage() {
                             id="neighborhood"
                             value={selectedNeighborhood}
                             onChange={(e) => { setSelectedNeighborhood(e.target.value); setFieldErrors(prev => ({ ...prev, neighborhood: '' })) }}
-                            className={`w-full rounded-md border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-1 ${fieldErrors.neighborhood ? 'border-red-400 focus:border-red-400 focus:ring-red-200' : 'border-[#E5E2DD] focus:border-primary/40 focus:ring-primary/20'}`}
+                            className={`w-full rounded-md border bg-secondary px-3 py-2 text-sm focus:outline-none focus:ring-1 ${fieldErrors.neighborhood ? 'border-red-400 focus:border-red-400 focus:ring-red-200' : 'border-[#E5E2DD] focus:border-primary/40 focus:ring-primary/20'}`}
                           >
                             <option value="">Selecione o bairro</option>
                             {shopDeliveryConfig?.shop_delivery_neighborhoods.data.map((nb: any) => (

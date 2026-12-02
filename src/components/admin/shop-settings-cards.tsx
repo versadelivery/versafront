@@ -92,7 +92,7 @@ export function DefaultDelivererCard() {
       <div className="max-w-md space-y-1.5">
         <Label className="text-sm font-medium">Entregador</Label>
         <Select value={value} onValueChange={(v) => set({ default_delivery_person_id: v === "none" ? null : v })} disabled={loading}>
-          <SelectTrigger className="h-10 w-full text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+          <SelectTrigger className="h-10 w-full text-sm border-input rounded-md bg-secondary cursor-pointer">
             <SelectValue placeholder="Nenhum (selecionar manualmente)" />
           </SelectTrigger>
           <SelectContent className="rounded-md border-[#E5E2DD]">

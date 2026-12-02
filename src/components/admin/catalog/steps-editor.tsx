@@ -231,7 +231,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
       <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-2">
         <label className="text-sm font-medium text-muted-foreground">Forma de cobrança da montagem</label>
         <Select value={mode} onValueChange={(v: AssemblyMode) => onModeChange(v)}>
-          <SelectTrigger className="h-11 w-full cursor-pointer border-gray-300 bg-gray-100 hover:bg-gray-200/70 hover:border-primary/60"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-11 w-full cursor-pointer border-input bg-gray-100 hover:bg-gray-200/70 hover:border-primary/60"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="sum">Somar os valores das opções</SelectItem>
             <SelectItem value="highest">Maior valor × quantidade de etapas</SelectItem>

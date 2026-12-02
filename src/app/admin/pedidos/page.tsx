@@ -1004,7 +1004,7 @@ export default function OrderManagement() {
               <div className="flex-1">
                 <label className="text-sm font-medium text-gray-700 mb-1 block">Tipo</label>
                 <Select value={filterDeliveryType} onValueChange={(v) => setFilterDeliveryType(v as any)}>
-                  <SelectTrigger className="rounded-md border-[#E5E2DD] cursor-pointer">
+                  <SelectTrigger className="rounded-md border-input cursor-pointer">
                     <SelectValue placeholder="Todos" />
                   </SelectTrigger>
                   <SelectContent className="rounded-md">
@@ -1018,7 +1018,7 @@ export default function OrderManagement() {
               <div className="flex-1">
                 <label className="text-sm font-medium text-gray-700 mb-1 block">Pagamento</label>
                 <Select value={filterPaymentMethod} onValueChange={(v) => setFilterPaymentMethod(v as any)}>
-                  <SelectTrigger className="rounded-md border-[#E5E2DD] cursor-pointer">
+                  <SelectTrigger className="rounded-md border-input cursor-pointer">
                     <SelectValue placeholder="Todos" />
                   </SelectTrigger>
                   <SelectContent className="rounded-md">
@@ -1034,7 +1034,7 @@ export default function OrderManagement() {
               <div className="flex-1">
                 <label className="text-sm font-medium text-gray-700 mb-1 block">Status</label>
                 <Select value={filterStatus} onValueChange={(v) => setFilterStatus(v as any)}>
-                  <SelectTrigger className="rounded-md border-[#E5E2DD] cursor-pointer">
+                  <SelectTrigger className="rounded-md border-input cursor-pointer">
                     <SelectValue placeholder="Todos" />
                   </SelectTrigger>
                   <SelectContent className="rounded-md">

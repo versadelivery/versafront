@@ -536,7 +536,7 @@ export default function DeliverySettingsPage() {
             <div className="max-w-md">
               <Label className="text-sm font-medium mb-1.5 block">Tipo de Taxa</Label>
               <Select value={deliveryType} onValueChange={setDeliveryType}>
-                <SelectTrigger className="w-full h-10 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+                <SelectTrigger className="w-full h-10 text-sm border-input rounded-md bg-secondary cursor-pointer">
                   <SelectValue placeholder="Selecione o tipo de taxa" />
                 </SelectTrigger>
                 <SelectContent className="rounded-md border-[#E5E2DD]">

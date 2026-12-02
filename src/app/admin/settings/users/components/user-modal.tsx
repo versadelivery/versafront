@@ -311,7 +311,7 @@ export default function UserModal({
                   onValueChange={(value) => handleChange("role", value)}
                   disabled={isSubmitting}
                 >
-                  <SelectTrigger className={`h-10 rounded-md border-[#E5E2DD] cursor-pointer ${errors.role ? "border-red-400" : ""}`}>
+                  <SelectTrigger className={`h-10 rounded-md border-input cursor-pointer ${errors.role ? "border-red-400" : ""}`}>
                     <div className="flex items-center gap-2">
                       <Shield className="h-4 w-4 text-muted-foreground" />
                       <SelectValue placeholder="Selecione a função" />

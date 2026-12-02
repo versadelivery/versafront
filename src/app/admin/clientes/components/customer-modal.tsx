@@ -258,16 +258,16 @@ export default function CustomerModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="neighborhood" className="text-sm font-medium">Bairro/Condomínio</Label>
-                  <Input id="neighborhood" value={addr.neighborhood} onChange={(e) => setAddr((p) => ({ ...p, neighborhood: e.target.value }))} placeholder="Bairro" className="h-10 rounded-md border-[#E5E2DD] bg-white" />
+                  <Input id="neighborhood" value={addr.neighborhood} onChange={(e) => setAddr((p) => ({ ...p, neighborhood: e.target.value }))} placeholder="Bairro" className="h-10 rounded-md border-input bg-white" />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="complement" className="text-sm font-medium">Complemento</Label>
-                  <Input id="complement" value={addr.complement} onChange={(e) => setAddr((p) => ({ ...p, complement: e.target.value }))} placeholder="Apt, bloco" className="h-10 rounded-md border-[#E5E2DD] bg-white" />
+                  <Input id="complement" value={addr.complement} onChange={(e) => setAddr((p) => ({ ...p, complement: e.target.value }))} placeholder="Apt, bloco" className="h-10 rounded-md border-input bg-white" />
                 </div>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="reference" className="text-sm font-medium">Referência</Label>
-                <Input id="reference" value={addr.reference} onChange={(e) => setAddr((p) => ({ ...p, reference: e.target.value }))} placeholder="Ponto de referência" className="h-10 rounded-md border-[#E5E2DD] bg-white" />
+                <Input id="reference" value={addr.reference} onChange={(e) => setAddr((p) => ({ ...p, reference: e.target.value }))} placeholder="Ponto de referência" className="h-10 rounded-md border-input bg-white" />
               </div>
             </div>
 

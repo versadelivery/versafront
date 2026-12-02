@@ -55,7 +55,7 @@ export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, rul
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-muted-foreground">Metodo</span>
           <Select value={draft.method} onValueChange={(value) => onChange({ ...draft, method: value })}>
-            <SelectTrigger data-testid="payment-method-select" className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+            <SelectTrigger data-testid="payment-method-select" className="h-8 w-48 text-sm border-input rounded-md bg-secondary cursor-pointer">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="rounded-md border-[#E5E2DD]">
@@ -73,7 +73,7 @@ export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, rul
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-muted-foreground w-5">{index + 1}ª</span>
                   <Select value={part.method} onValueChange={(value) => setPart(index, { method: value })}>
-                    <SelectTrigger data-testid={`payment-part-${index + 1}-method`} className="h-8 flex-1 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+                    <SelectTrigger data-testid={`payment-part-${index + 1}-method`} className="h-8 flex-1 text-sm border-input rounded-md bg-secondary cursor-pointer">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-md border-[#E5E2DD]">

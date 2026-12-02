@@ -461,7 +461,7 @@ ${formatPayments(paymentsOf(order.socketData?.attributes)) || getPaymentMethodLa
                     onValueChange={handleDeliveryPersonChange}
                     disabled={loadingUsers}
                   >
-                    <SelectTrigger className="h-7 text-xs max-w-[180px] rounded-md cursor-pointer border-[#E5E2DD] bg-white">
+                    <SelectTrigger className="h-7 text-xs max-w-[180px] rounded-md cursor-pointer border-input bg-secondary">
                       <SelectValue placeholder="Selecione entregador" />
                     </SelectTrigger>
                     <SelectContent className="rounded-md border-[#E5E2DD]">

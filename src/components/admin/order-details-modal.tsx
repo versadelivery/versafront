@@ -1046,7 +1046,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                 value={editedOrder.withdrawal ? 'withdrawal' : 'delivery'}
                 onValueChange={(value) => setEditedOrder(prev => ({ ...prev, withdrawal: value === 'withdrawal' }))}
               >
-                <SelectTrigger className="h-8 w-36 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+                <SelectTrigger className="h-8 w-36 text-sm border-input rounded-md bg-secondary cursor-pointer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="rounded-md border-[#E5E2DD]">
@@ -1377,7 +1377,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                         onValueChange={handleDeliveryPersonChange}
                         disabled={isSavingDelivery || loadingUsers}
                       >
-                        <SelectTrigger className="h-9 text-sm border-[#E5E2DD] rounded-md bg-white max-w-[180px] cursor-pointer">
+                        <SelectTrigger className="h-9 text-sm border-input rounded-md bg-secondary max-w-[180px] cursor-pointer">
                           <SelectValue placeholder="Selecione" />
                         </SelectTrigger>
                         <SelectContent className="rounded-md border-[#E5E2DD]">

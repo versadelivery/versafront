@@ -35,7 +35,7 @@ export function PriceInput({ control, name, label, placeholder = "0,00", disable
                 placeholder={placeholder}
                 value={formatPrice(field.value)}
                 onChange={(e) => field.onChange(handlePriceChange(e.target.value))}
-                className="pl-10 h-12 border border-black/30"
+                className="pl-10 h-12 border border-input"
                 disabled={disabled}
                 required
               />

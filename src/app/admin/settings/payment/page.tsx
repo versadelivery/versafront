@@ -533,7 +533,7 @@ export default function PaymentSettingsPage() {
                         onValueChange={(value) => handleAdjustmentTypeChange(method.id, value as AdjustmentType)}
                         disabled={isUpdating}
                       >
-                        <SelectTrigger className="w-full sm:w-[160px] rounded-md border-[#E5E2DD] bg-white cursor-pointer">
+                        <SelectTrigger className="w-full sm:w-[160px] rounded-md border-input bg-secondary cursor-pointer">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="rounded-md border border-[#E5E2DD]">
@@ -811,7 +811,7 @@ export default function PaymentSettingsPage() {
                         }))}
                         disabled={isUpdating}
                       >
-                        <SelectTrigger className="w-full sm:w-[160px] rounded-md border-[#E5E2DD] bg-white cursor-pointer">
+                        <SelectTrigger className="w-full sm:w-[160px] rounded-md border-input bg-secondary cursor-pointer">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="rounded-md border border-[#E5E2DD]">

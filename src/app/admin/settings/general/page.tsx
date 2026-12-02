@@ -351,7 +351,7 @@ export default function GeneralSettingsPage() {
                       value={formData.business_category || "other"}
                       onValueChange={(value) => setFormData(prev => ({ ...prev, business_category: value }))}
                     >
-                      <SelectTrigger className="h-10 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+                      <SelectTrigger className="h-10 text-sm border-input rounded-md bg-secondary cursor-pointer">
                         <SelectValue placeholder="Selecione a categoria" />
                       </SelectTrigger>
                       <SelectContent className="rounded-md border-[#E5E2DD]">

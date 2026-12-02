@@ -26,7 +26,7 @@ function Time24Select({ label, value, onChange }: { label: string; value: string
   ];
   return <div className="grid gap-1.5 text-sm font-medium"><span>{label}</span><div className="flex items-center gap-1">
     {parts.map(part => <Select key={part.label} value={part.value} onValueChange={part.set}>
-      <SelectTrigger aria-label={`${label}: ${part.label}`} className="h-10 data-[size=default]:h-10 w-[76px] rounded-md border-slate-500 bg-background px-2 font-mono hover:border-slate-600"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={`${label}: ${part.label}`} className="h-10 data-[size=default]:h-10 w-[76px] rounded-md border-input bg-secondary px-2 font-mono hover:border-slate-400"><SelectValue /></SelectTrigger>
       <SelectContent className="max-h-60">{part.values.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
     </Select>)}
     </div></div>;
@@ -89,16 +89,16 @@ export default function StatementTab({ footer }: { footer?: (ctx: StatementFoote
     <style>{`@media print{body *{visibility:hidden!important}#extrato-print,#extrato-print *{visibility:visible!important}#extrato-print{position:absolute;left:0;top:0;width:100%;padding:0 8px}@page{margin:12mm}}`}</style>
     <Card className="print:hidden"><CardContent className="flex flex-wrap items-end gap-4 pt-6">
       <label className="grid gap-1.5 text-sm font-medium">Período de datas
-        <select className="h-10 rounded-md border border-slate-500 bg-background px-3 shadow-xs hover:border-slate-600" value={preset} onChange={e=>updatePreset(e.target.value)}>
+        <select className="h-10 rounded-md border border-input bg-secondary px-3 shadow-xs hover:border-slate-400" value={preset} onChange={e=>updatePreset(e.target.value)}>
           <option value="today">Hoje</option><option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="custom">Personalizado</option>
         </select>
       </label>
       {preset === "custom" && <>
-        <label className="grid gap-1.5 text-sm font-medium">De<input className="h-10 rounded-md border border-slate-500 bg-background px-3 shadow-xs hover:border-slate-600" type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} /></label>
-        <label className="grid gap-1.5 text-sm font-medium">Até<input className="h-10 rounded-md border border-slate-500 bg-background px-3 shadow-xs hover:border-slate-600" type="date" value={endDate} min={startDate} onChange={e=>setEndDate(e.target.value)} /></label>
+        <label className="grid gap-1.5 text-sm font-medium">De<input className="h-10 rounded-md border border-input bg-background px-3 shadow-xs hover:border-slate-400" type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} /></label>
+        <label className="grid gap-1.5 text-sm font-medium">Até<input className="h-10 rounded-md border border-input bg-background px-3 shadow-xs hover:border-slate-400" type="date" value={endDate} min={startDate} onChange={e=>setEndDate(e.target.value)} /></label>
       </>}
       <label className="grid gap-1.5 text-sm font-medium">Turno
-        <select className="h-10 min-w-44 rounded-md border border-slate-500 bg-background px-3 shadow-xs hover:border-slate-600" value={selected} onChange={e=>setSelected(e.target.value)}>
+        <select className="h-10 min-w-44 rounded-md border border-input bg-secondary px-3 shadow-xs hover:border-slate-400" value={selected} onChange={e=>setSelected(e.target.value)}>
           <option value="all">Dia completo</option>{periods.map(p=><option key={p.id} value={p.id}>{p.name} ({p.start_time}–{p.end_time})</option>)}<option value="custom">Horário personalizado…</option>
         </select>
       </label>
@@ -110,13 +110,13 @@ export default function StatementTab({ footer }: { footer?: (ctx: StatementFoote
     </CardContent>
     {manage && <CardContent className="border-t pt-4"><CardTitle className="mb-3 text-base">Turnos salvos nesta loja</CardTitle>
       <div className="mb-4 space-y-2">{periods.length===0 && <p className="text-sm text-muted-foreground">Nenhum turno cadastrado.</p>}{periods.map(p=><div key={p.id} className="flex items-center justify-between border-b py-2 text-sm"><span>{p.name} · {p.start_time}–{p.end_time}</span><Button variant="ghost" size="sm" disabled={saving} aria-label={`Remover ${p.name}`} onClick={()=>savePeriods(periods.filter(x=>x.id!==p.id))}><Trash2 className="h-4 w-4"/></Button></div>)}</div>
-      <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">Nome<input className="h-10 rounded-md border border-slate-500 bg-background px-3 shadow-xs hover:border-slate-600" value={draftName} maxLength={40} placeholder="Almoço" onChange={e=>setDraftName(e.target.value)}/></label><Time24Select label="Início" value={draftStart} onChange={setDraftStart}/><Time24Select label="Fim" value={draftEnd} onChange={setDraftEnd}/><Button variant="outline" onClick={addPeriod} disabled={saving || !draftName.trim() || draftStart===draftEnd}><Plus className="mr-2 h-4 w-4"/>Adicionar turno</Button></div>
+      <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">Nome<input className="h-10 rounded-md border border-input bg-background px-3 shadow-xs hover:border-slate-400" value={draftName} maxLength={40} placeholder="Almoço" onChange={e=>setDraftName(e.target.value)}/></label><Time24Select label="Início" value={draftStart} onChange={setDraftStart}/><Time24Select label="Fim" value={draftEnd} onChange={setDraftEnd}/><Button variant="outline" onClick={addPeriod} disabled={saving || !draftName.trim() || draftStart===draftEnd}><Plus className="mr-2 h-4 w-4"/>Adicionar turno</Button></div>
     </CardContent>}
     </Card>
     {error && <p role="alert" className="text-sm text-red-600 print:hidden">{error}</p>}
     {invalidCustom && <p role="alert" className="text-sm text-red-600 print:hidden">O horário inicial e o final precisam ser diferentes.</p>}
     <div className="flex flex-wrap gap-2 print:hidden" role="radiogroup" aria-label="Forma de pagamento">
-      {METHOD_FILTERS.map(([value,label])=>{ const active = method===value; const count = data?.payment_methods.find(m=>m.method===value)?.order_count; return <button key={value} type="button" role="radio" aria-checked={active} onClick={()=>setMethod(value)} className={cn("h-9 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors", active ? "border-primary bg-primary text-white" : "border-slate-500 bg-background text-muted-foreground hover:bg-muted")}>{label}{count!==undefined && <span className={cn("ml-1.5 text-xs", active ? "text-white/80" : "text-muted-foreground")}>{count}</span>}</button>; })}
+      {METHOD_FILTERS.map(([value,label])=>{ const active = method===value; const count = data?.payment_methods.find(m=>m.method===value)?.order_count; return <button key={value} type="button" role="radio" aria-checked={active} onClick={()=>setMethod(value)} className={cn("h-9 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors", active ? "border-primary bg-primary text-white" : "border-input bg-background text-muted-foreground hover:bg-muted")}>{label}{count!==undefined && <span className={cn("ml-1.5 text-xs", active ? "text-white/80" : "text-muted-foreground")}>{count}</span>}</button>; })}
     </div>
     {data && <div id="extrato-print" className={cn("mx-auto w-full max-w-3xl overflow-hidden rounded-lg border border-slate-300 bg-white text-slate-900 shadow-sm print:max-w-none print:rounded-none print:border-0 print:shadow-none", loading && "opacity-60")}>
       <header className="border-b-2 border-slate-800 px-4 pb-4 pt-5 sm:px-6">

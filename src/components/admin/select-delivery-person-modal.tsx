@@ -58,7 +58,7 @@ export default function SelectDeliveryPersonModal({
             value={selected || "none"}
             onValueChange={(value) => setSelected(value === "none" ? "" : value)}
           >
-            <SelectTrigger className="w-full h-10 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+            <SelectTrigger className="w-full h-10 text-sm border-input rounded-md bg-secondary cursor-pointer">
               <SelectValue placeholder="Selecione um entregador" />
             </SelectTrigger>
             <SelectContent className="rounded-md border-[#E5E2DD]">

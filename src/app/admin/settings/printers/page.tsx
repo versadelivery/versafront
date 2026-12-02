@@ -68,7 +68,7 @@ export default function PrinterSettingsPage() {
           <div className="sm:col-span-2">
             <label className="mb-2 block text-sm font-medium text-gray-800" htmlFor={`${key}-trigger`}>Imprimir quando</label>
             <Select value={String(draft[triggerKey] || 'received')} onValueChange={value => setField(triggerKey, value as PrintTrigger)} disabled={!enabled}>
-              <SelectTrigger id={`${key}-trigger`} className="h-10 w-full border-gray-300 bg-white sm:max-w-sm"><SelectValue /></SelectTrigger>
+              <SelectTrigger id={`${key}-trigger`} className="h-10 w-full border-input bg-secondary sm:max-w-sm"><SelectValue /></SelectTrigger>
               <SelectContent>{availableStatuses.map(status => <SelectItem key={status} value={status}>{statusLabels[status] || status}</SelectItem>)}</SelectContent>
             </Select>
           </div>
