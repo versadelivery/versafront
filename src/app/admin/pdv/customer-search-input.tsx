@@ -56,7 +56,7 @@ export function CustomerSearchInput({
 
   const query = mode === "phone" ? value.replace(/\D/g, "") : value.trim();
 
-  const runSearch = async (term: string) => {
+  const runSearch = async (term: string, silent = false) => {
     const requestId = ++requestRef.current;
     setLoading(true);
     try {
@@ -64,6 +64,7 @@ export function CustomerSearchInput({
       if (requestId !== requestRef.current) return;
       setResults(response.data);
       setActive(-1);
+      if (silent) return;
       const exact = response.data.filter((c) => c.attributes.cellphone.replace(/\D/g, "") === term);
       if (autoSelectExact && term.length >= 10 && exact.length === 1) {
         onSelectRef.current(exact[0]);
@@ -78,6 +79,12 @@ export function CustomerSearchInput({
       if (requestId === requestRef.current) setLoading(false);
     }
   };
+
+  // Já deixa a lista inicial carregada ao montar: ao focar o campo vazio ela aparece na hora
+  useEffect(() => {
+    if (!value) void runSearch("", true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
