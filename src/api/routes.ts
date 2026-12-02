@@ -92,6 +92,8 @@ export const API_ENDPOINTS = {
     SALES_BY_DELIVERY_PERSON: "/reports/sales_by_delivery_person",
     ITEM_MODIFICATIONS: "/reports/item_modifications",
     PAYMENT_MODIFICATIONS: "/reports/payment_modifications",
+    CANCELLED_ORDERS: "/reports/cancelled_orders",
+    PRICE_MODIFICATIONS: "/reports/price_modifications",
     CASH_REGISTER_STATEMENT: "/reports/cash_register_statement",
     STATEMENT: "/reports/statement",
     STATEMENT_PERIODS: "/reports/statement_periods",
