@@ -7,6 +7,7 @@ import {
     duplicateCatalogComplementGroup
 } from "@/api/requests/catalog_complement/requests";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/utils/api-error";
 
 export const useCatalogComplement = () => {
     const queryClient = useQueryClient();
@@ -22,8 +23,8 @@ export const useCatalogComplement = () => {
             await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais criada com sucesso");
         },
-        onError: () => {
-            toast.error("Erro ao criar lista de adicionais");
+        onError: (error) => {
+            toast.error(getApiErrorMessage(error, "Erro ao criar lista de adicionais"), { duration: 8000 });
         },
     });
 
@@ -33,8 +34,8 @@ export const useCatalogComplement = () => {
             await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais atualizada com sucesso");
         },
-        onError: () => {
-            toast.error("Erro ao atualizar lista de adicionais");
+        onError: (error) => {
+            toast.error(getApiErrorMessage(error, "Erro ao atualizar lista de adicionais"), { duration: 8000 });
         },
     });
 
@@ -44,8 +45,8 @@ export const useCatalogComplement = () => {
             await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista de adicionais deletada com sucesso");
         },
-        onError: () => {
-            toast.error("Erro ao deletar lista de adicionais");
+        onError: (error) => {
+            toast.error(getApiErrorMessage(error, "Erro ao deletar lista de adicionais"), { duration: 8000 });
         },
     });
 
@@ -55,8 +56,8 @@ export const useCatalogComplement = () => {
             await queryClient.invalidateQueries({ queryKey: ["catalog-complement-groups"] });
             toast.success("Lista duplicada com sucesso");
         },
-        onError: () => {
-            toast.error("Erro ao duplicar lista de adicionais");
+        onError: (error) => {
+            toast.error(getApiErrorMessage(error, "Erro ao duplicar lista de adicionais"), { duration: 8000 });
         },
     });
 
@@ -70,6 +71,7 @@ export const useCatalogComplement = () => {
         createComplementGroupAsync: createComplementGroupMutation.mutateAsync,
         duplicateComplementGroup: duplicateComplementGroupMutation.mutate,
         isDuplicating: duplicateComplementGroupMutation.isPending,
+        duplicatingId: duplicateComplementGroupMutation.isPending ? duplicateComplementGroupMutation.variables : null,
         isUpdating: updateComplementGroupMutation.isPending,
         deleteComplementGroup: deleteComplementGroupMutation.mutate,
         isDeleting: deleteComplementGroupMutation.isPending,

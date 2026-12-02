@@ -16,7 +16,7 @@ export async function createCatalogItem(formData: FormData) {
 }
 
 export async function duplicateCatalogItem(id: string): Promise<CatalogItemResponse> {
-  const response = await api.post(`/catalog_items/${id}/duplicate`);
+  const response = await api.post(`/catalog_items/${id}/duplicate`, {});
   return response.data;
 }
 

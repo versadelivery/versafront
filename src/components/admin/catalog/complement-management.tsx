@@ -8,7 +8,7 @@ import { DeleteConfirmation } from "@/components/ui/delete-confirmation";
 import { ComplementGroupModal } from "./complement-group-modal";
 
 export function ComplementManagement() {
-  const { complementGroups, isLoading, deleteComplementGroup, isDeleting, duplicateComplementGroup, isDuplicating } = useCatalogComplement();
+  const { complementGroups, isLoading, deleteComplementGroup, isDeleting, duplicateComplementGroup, isDuplicating, duplicatingId } = useCatalogComplement();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -75,37 +75,44 @@ export function ComplementManagement() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {complementGroups.map((group: any) => (
-            <div key={group.id} className="bg-white p-4 rounded-md border border-[#E5E2DD] hover:border-primary/40 transition-colors">
-              <div className="flex justify-between items-start mb-3">
-                <h3 className="font-tomato font-semibold text-base truncate pr-2">{group.attributes.name}</h3>
-                <div className="flex gap-1">
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => handleEdit(group.id)}>
-                    <Edit2 className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Duplicar lista" title="Duplicar lista (com todas as opções)" disabled={isDuplicating} onClick={() => duplicateComplementGroup(group.id)}>
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDeleteClick(group.id)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+          {complementGroups.map((group: any) => {
+            const options = Array.isArray(group.attributes?.options) ? group.attributes.options : [];
+            const isDuplicatingThis = duplicatingId === group.id;
+            return (
+              <div key={group.id} className="bg-white p-4 rounded-md border border-[#E5E2DD] hover:border-primary/40 transition-colors">
+                <div className="flex justify-between items-start gap-2 mb-3">
+                  <h3 className="font-tomato font-semibold text-base truncate min-w-0 flex-1">{group.attributes.name}</h3>
+                  <div className="flex gap-1 shrink-0">
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground cursor-pointer" aria-label="Editar lista" title="Editar lista" onClick={() => handleEdit(group.id)}>
+                      <Edit2 className="h-4 w-4" />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground cursor-pointer" aria-label="Duplicar lista" title="Duplicar lista (com todas as opções)" disabled={isDuplicating} onClick={() => duplicateComplementGroup(group.id)}>
+                      {isDuplicatingThis ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive cursor-pointer" aria-label="Excluir lista" title="Excluir lista" onClick={() => handleDeleteClick(group.id)}>
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {options.slice(0, 3).map((option: any) => {
+                    const price = Number(option.price) || 0;
+                    return (
+                      <div key={option.id} className="text-xs text-muted-foreground flex justify-between gap-2">
+                        <span className="truncate">• {option.name}</span>
+                        {price > 0 && <span className="shrink-0">+ R$ {price.toFixed(2).replace('.', ',')}</span>}
+                      </div>
+                    );
+                  })}
+                  {options.length > 3 && (
+                    <p className="text-[10px] text-primary font-medium mt-1">
+                      + {options.length - 3} outras opções
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="space-y-1">
-                {group.attributes.options.slice(0, 3).map((option: any) => (
-                  <div key={option.id} className="text-xs text-muted-foreground flex justify-between">
-                    <span>• {option.name}</span>
-                    {option.price > 0 && <span>+ R$ {option.price.toFixed(2).replace('.', ',')}</span>}
-                  </div>
-                ))}
-                {group.attributes.options.length > 3 && (
-                  <p className="text-[10px] text-primary font-medium mt-1">
-                    + {group.attributes.options.length - 3} outras opções
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
