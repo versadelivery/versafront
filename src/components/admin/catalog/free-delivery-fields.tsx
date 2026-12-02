@@ -122,7 +122,7 @@ export function FreeDeliveryFields({
         <div className="flex items-start gap-3">
           <div
             className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-              enabled && !isToBeAgreed ? "bg-[#009246]/15 text-[#009246]" : "bg-white text-muted-foreground border border-[#E5E2DD]"
+              enabled && !isToBeAgreed ? "bg-black text-white" : "bg-white text-muted-foreground border border-[#E5E2DD]"
             }`}
           >
             <Truck className="h-5 w-5" />
@@ -351,8 +351,8 @@ export function FreeDeliveryFields({
             {error && <p className="text-xs font-medium text-destructive">{error}</p>}
 
             {summaryText && (
-              <div className="flex items-start gap-2.5 rounded-md bg-[#009246]/10 px-3 py-2.5 text-xs text-[#006B33]">
-                <Info className="h-4 w-4 shrink-0 mt-0.5 text-[#009246]" />
+              <div className="flex items-start gap-2.5 rounded-md bg-black px-3 py-2.5 text-xs text-white">
+                <Info className="h-4 w-4 shrink-0 mt-0.5 text-white" />
                 <span>{summaryText}</span>
               </div>
             )}
