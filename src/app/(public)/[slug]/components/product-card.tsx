@@ -1,7 +1,8 @@
 "use client"
 
 import React, { memo, useMemo } from 'react';
-import { Utensils, Truck } from 'lucide-react';
+import { Utensils } from 'lucide-react';
+import { useKnownNeighborhood } from '@/hooks/use-known-neighborhood';
 import { formatPrice } from '../format-price';
 import { CatalogItem } from '../types';
 import { getTextColors } from '../theme-utils';
@@ -73,9 +74,10 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
     () => normalizeStorefrontDeliveryConfig(shop?.data?.attributes?.shop_delivery_config?.data?.attributes),
     [shop]
   );
+  const knownNeighborhood = useKnownNeighborhood(shop?.data?.id);
   const freeDeliveryBadge = useMemo(
-    () => getStorefrontFreeDeliveryBadge(attributes, deliveryConfig),
-    [attributes, deliveryConfig]
+    () => getStorefrontFreeDeliveryBadge(attributes, deliveryConfig, knownNeighborhood),
+    [attributes, deliveryConfig, knownNeighborhood]
   );
 
   const hasDiscount = attributes.price_with_discount !== null &&
@@ -131,12 +133,7 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
               )}
 
               {freeDeliveryBadge && (
-                <div className="mb-2">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-[#009246]/25 px-2 py-0.5 text-[11px] font-semibold text-[#009246]">
-                    <Truck className="h-3 w-3 shrink-0" />
-                    {freeDeliveryBadge}
-                  </span>
-                </div>
+                <p className="mb-2 text-[11px] sm:text-xs font-medium text-[#006B33]">{freeDeliveryBadge}</p>
               )}
 
               <div>
@@ -245,12 +242,7 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
             )}
 
             {freeDeliveryBadge && (
-              <div className="mb-1.5">
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-[#009246]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#009246]">
-                  <Truck className="h-2.5 w-2.5 shrink-0" />
-                  {freeDeliveryBadge}
-                </span>
-              </div>
+              <p className="mb-1.5 text-[10px] sm:text-[11px] font-medium text-[#006B33]">{freeDeliveryBadge}</p>
             )}
 
             <div className="mt-auto">
