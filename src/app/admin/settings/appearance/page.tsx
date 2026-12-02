@@ -27,10 +27,10 @@ import {
 const COLOR_PRESETS = [
   { label: "Padrão", header: "#FFFFFF", background: "#FAF9F7", group: "#FFFFFF", accent: "#16A34A" },
   { label: "Escuro", header: "#1F2937", background: "#111827", group: "#1F2937", accent: "#3B82F6" },
-  { label: "Azul", header: "#1E40AF", background: "#EFF6FF", group: "#DBEAFE", accent: "#1E40AF" },
-  { label: "Verde", header: "#166534", background: "#F0FDF4", group: "#DCFCE7", accent: "#166534" },
-  { label: "Vermelho", header: "#991B1B", background: "#FEF2F2", group: "#FEE2E2", accent: "#991B1B" },
-  { label: "Roxo", header: "#6B21A8", background: "#FAF5FF", group: "#F3E8FF", accent: "#6B21A8" },
+  { label: "Azul", header: "#1E40AF", background: "#EFF6FF", group: "#FFFFFF", accent: "#1E40AF" },
+  { label: "Verde", header: "#166534", background: "#F0FDF4", group: "#FFFFFF", accent: "#166534" },
+  { label: "Vermelho", header: "#991B1B", background: "#FEF2F2", group: "#FFFFFF", accent: "#991B1B" },
+  { label: "Roxo", header: "#6B21A8", background: "#FAF5FF", group: "#FFFFFF", accent: "#6B21A8" },
 ];
 
 type CatalogFormData = Pick<
