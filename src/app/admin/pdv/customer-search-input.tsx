@@ -22,8 +22,8 @@ interface CustomerSearchInputProps {
   autoSelectExact?: boolean;
 }
 
-// Lista já com o começo do que foi digitado (DDD "85", primeira letra do nome); a API devolve no máximo 20
-const MIN_CHARS = { phone: 2, name: 1 } as const;
+// Lista os primeiros clientes já ao focar o campo vazio e filtra conforme digita; a API devolve no máximo 20
+const MIN_CHARS = { phone: 0, name: 0 } as const;
 const MAX_RESULTS = 20;
 
 const formatCellphone = (digits: string) =>
@@ -96,7 +96,7 @@ export function CustomerSearchInput({
     }
     // Abre já com "Buscando…" enquanto a resposta não chega
     setOpen(true);
-    timerRef.current = setTimeout(() => runSearch(term), 250);
+    timerRef.current = setTimeout(() => runSearch(term), 300);
   };
 
   useEffect(() => {
