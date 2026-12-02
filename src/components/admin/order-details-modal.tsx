@@ -135,7 +135,8 @@ interface OrderDetailsModalProps {
 const getStatusInfo = (status: string) => {
   const statusMap = {
     delivered: { label: 'Entregue', border: 'border-green-400', text: 'text-green-700', dot: 'bg-green-400' },
-    in_transit: { label: 'Em transito', border: 'border-blue-400', text: 'text-blue-700', dot: 'bg-blue-400' },
+    awaiting_pickup: { label: 'Aguardando coleta', border: 'border-emerald-400', text: 'text-emerald-700', dot: 'bg-emerald-400' },
+    in_transit: { label: 'Em trânsito', border: 'border-blue-400', text: 'text-blue-700', dot: 'bg-blue-400' },
     processing: { label: 'Processando', border: 'border-amber-400', text: 'text-amber-700', dot: 'bg-amber-400' },
     preparing: { label: 'Em preparo', border: 'border-orange-400', text: 'text-orange-700', dot: 'bg-orange-400' },
     cancelled: { label: 'Cancelado', border: 'border-red-400', text: 'text-red-700', dot: 'bg-red-400' },

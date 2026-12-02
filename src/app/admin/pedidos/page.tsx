@@ -144,7 +144,7 @@ const statusConfig = {
     icon: <ChefHat className="w-4 h-4" />
   },
   prontos: { 
-    title: 'ENTREGA', 
+    title: 'PRONTO', 
     color: 'bg-primary', 
     textColor: 'text-white',
     bgColor: 'bg-primary',
@@ -179,7 +179,7 @@ const mapOrderStatus = (status: Order['status']) => {
     aceitos: 'processing',
     em_analise: 'processing',
     em_preparo: 'preparing',
-    prontos: 'in_transit',
+    prontos: 'awaiting_pickup',
     saiu: 'in_transit',
     entregue: 'delivered',
     cancelled: 'cancelled'
