@@ -65,6 +65,7 @@ export interface ShopData {
             store_credit: boolean;
             asaas_pix: boolean;
             allow_split_payment?: boolean;
+            payment_methods_order?: string[];
           };
         };
       } | null;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { sortByPaymentOrder } from "@/lib/payment-order";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -624,7 +625,7 @@ export default function PDVPage() {
     if (attrs.manual_pix_pdv ?? attrs.manual_pix) methods.push({ value: "pix", label: "PIX" });
     if (attrs.store_credit_pdv ?? attrs.store_credit) methods.push({ value: "store_credit", label: "Fiado (a receber)" });
     if (attrs.food_voucher_pdv ?? attrs.food_voucher) methods.push({ value: "food_voucher", label: "Vale alimentação / refeição" });
-    return methods;
+    return sortByPaymentOrder(methods, attrs.payment_methods_order, (m) => m.value);
   })();
 
   // Formas que entram na divisão (fiado e PIX automático ficam de fora)
@@ -637,9 +638,10 @@ export default function PDVPage() {
   );
   const canSplit = !!paymentMethodsData?.data?.attributes?.allow_split_payment && !isTableOrder && orderTotal > 0;
 
-  // Garantir que o método de pagamento selecionado está disponível
+  // Garantir que o método de pagamento selecionado está disponível; sem escolha do operador, vale o primeiro da ordem do lojista
+  const paymentChosenByUser = useRef(false);
   useEffect(() => {
-    if (availablePaymentMethods.length > 0 && !availablePaymentMethods.some(m => m.value === paymentMethod)) {
+    if (availablePaymentMethods.length > 0 && (!paymentChosenByUser.current || !availablePaymentMethods.some(m => m.value === paymentMethod))) {
       setPaymentMethod(availablePaymentMethods[0].value);
     }
   }, [paymentMethodsData]);
@@ -1721,7 +1723,7 @@ export default function PDVPage() {
                 <Label className="text-sm">Método de Pagamento</Label>
                 <Select
                   value={paymentMethod}
-                  onValueChange={(v: PdvMethod) => setPaymentMethod(v)}
+                  onValueChange={(v: PdvMethod) => { paymentChosenByUser.current = true; setPaymentMethod(v); }}
                 >
                   <SelectTrigger>
                     <SelectValue />

@@ -74,6 +74,7 @@ export interface ShopResponse {
             store_credit: boolean
             asaas_pix: boolean
             allow_split_payment?: boolean
+            payment_methods_order?: string[]
             cash_adjustment_type: string
             cash_adjustment_value: string
             cash_value_type: string

@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { sortByPaymentOrder } from "@/lib/payment-order";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Loader2, CreditCard, Wallet, QrCode, ArrowLeft, Percent, Zap, Eye, EyeOff, Info, KeyRound, Truck, ShoppingBag, Split } from "lucide-react";
+import { Loader2, CreditCard, Wallet, QrCode, ArrowLeft, Percent, Zap, Eye, EyeOff, Info, KeyRound, Truck, ShoppingBag, Split, GripVertical } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { usePayment } from "./usePayment";
@@ -56,6 +60,37 @@ const idToAttributeKey = {
   store_credit: 'store_credit',
 } as const;
 
+// Card arrastável: entrega a alça para quem renderiza (mesmo padrão da lista de itens do catálogo)
+function SortableCard({ id, children }: { id: string; children: (handle: ReactNode) => ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: CSSProperties = {
+    transform: CSS.Transform.toString(transform ? { ...transform, x: 0, scaleX: 1, scaleY: 1 } : null),
+    transition,
+    zIndex: isDragging ? 10 : undefined,
+  };
+  const handle = (
+    <button
+      type="button"
+      ref={setActivatorNodeRef}
+      aria-label="Arrastar para reordenar"
+      data-testid={`drag-${id}`}
+      className="touch-none shrink-0 cursor-grab active:cursor-grabbing rounded-md p-1.5 text-muted-foreground/60 hover:text-foreground hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary"
+      {...attributes}
+      {...listeners}
+    >
+      <GripVertical className="h-5 w-5" />
+    </button>
+  );
+  return (
+    <div ref={setNodeRef} style={style} className={`bg-white rounded-md border border-[#E5E2DD] overflow-hidden ${isDragging ? "shadow-lg ring-2 ring-primary/30" : ""}`}>
+      {children(handle)}
+    </div>
+  );
+}
+
+// Sem ordem salva, as telas já usam esta ordem (crédito, débito, dinheiro, PIX...)
+const DEFAULT_ORDER = ["credit", "debit", "cash", "manual_pix", "store_credit", "food_voucher"];
+
 const adjustmentTypeLabels: Record<AdjustmentType, string> = {
   none: "Nenhum",
   discount: "Desconto",
@@ -66,6 +101,10 @@ export default function PaymentSettingsPage() {
   const { paymentMethodsData, isLoading, updatePaymentMethodsMutation, isUpdating } = usePayment();
   const { shop } = useShop();
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
   const [serviceFee, setServiceFee] = useState({ enabled: false, percentage: "10" });
   const [allowSplit, setAllowSplit] = useState(false);
   const [asaasPix, setAsaasPix] = useState<AsaasPixConfig>({
@@ -94,7 +133,7 @@ export default function PaymentSettingsPage() {
   useEffect(() => {
     if (paymentMethodsData) {
       const attrs = paymentMethodsData.data.attributes;
-      setPaymentMethods([
+      setPaymentMethods(sortByPaymentOrder<PaymentMethod>([
         {
           id: "cash",
           name: "Dinheiro",
@@ -164,7 +203,7 @@ export default function PaymentSettingsPage() {
           adjustmentValue: attrs.manual_pix_adjustment_value || "0",
           valueType: attrs.manual_pix_value_type || "fixed"
         }
-      ]);
+      ], attrs.payment_methods_order?.length ? attrs.payment_methods_order : DEFAULT_ORDER, (m) => m.id));
       setManualPixConfig({
         paymentMoment: attrs.manual_pix_payment_moment || 'on_delivery',
         pixKey: attrs.pix_key || '',
@@ -193,6 +232,16 @@ export default function PaymentSettingsPage() {
         method.id === id ? { ...method, enabled: !method.enabled } : method
       )
     );
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setPaymentMethods(prev => {
+      const from = prev.findIndex(m => m.id === active.id);
+      const to = prev.findIndex(m => m.id === over.id);
+      return from < 0 || to < 0 ? prev : arrayMove(prev, from, to);
+    });
   };
 
   const handleTogglePdv = (id: string) => {
@@ -295,6 +344,9 @@ export default function PaymentSettingsPage() {
     const pix = getMethod("pix");
     const foodVoucher = getMethod("food_voucher");
     const storeCredit = getMethod("store_credit");
+    const savedAttrs = paymentMethodsData.data.attributes;
+    const savedIds = sortByPaymentOrder(paymentMethods, savedAttrs.payment_methods_order?.length ? savedAttrs.payment_methods_order : DEFAULT_ORDER, (m) => m.id).map(m => m.id);
+    const orderChanged = paymentMethods.map(m => m.id).join() !== savedIds.join();
 
     await updatePaymentMethodsMutation.mutateAsync({
       data: {
@@ -302,6 +354,8 @@ export default function PaymentSettingsPage() {
         type: "shop_payment_config",
         attributes: {
           allow_split_payment: allowSplit,
+          // só grava a ordem quando o lojista mexeu nela: sem isso cada tela segue o padrão dela
+          ...(orderChanged ? { payment_methods_order: paymentMethods.map(m => idToAttributeKey[m.id as keyof typeof idToAttributeKey]) } : {}),
           cash_pdv: cash?.pdv ?? true,
           debit_pdv: debit?.pdv ?? true,
           credit_pdv: credit?.pdv ?? true,
@@ -355,6 +409,8 @@ export default function PaymentSettingsPage() {
     if (manualPixConfig.paymentMoment !== (attrs.manual_pix_payment_moment || 'on_delivery')) return true;
 
     if (allowSplit !== (attrs.allow_split_payment ?? false)) return true;
+    const savedOrder = sortByPaymentOrder(paymentMethods, attrs.payment_methods_order?.length ? attrs.payment_methods_order : DEFAULT_ORDER, (m) => m.id).map(m => m.id);
+    if (paymentMethods.map(m => m.id).join() !== savedOrder.join()) return true;
     if (serviceFee.enabled !== (attrs.service_fee_enabled ?? false)) return true;
     if (String(serviceFee.percentage) !== String(attrs.service_fee_percentage ?? "10")) return true;
 
@@ -483,13 +539,16 @@ export default function PaymentSettingsPage() {
             </div>
 
             {/* Metodos padrao */}
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={paymentMethods.map(m => m.id)} strategy={verticalListSortingStrategy}>
+            <p className="text-xs text-muted-foreground">Arraste pela alça para ordenar. A primeira forma ativa da lista já vem selecionada no site, no PDV e no app.</p>
             {paymentMethods.map((method) => (
-              <div
-                key={method.id}
-                className="bg-white rounded-md border border-[#E5E2DD] overflow-hidden"
-              >
+              <SortableCard key={method.id} id={method.id}>
+              {(handle) => (
+              <>
                 <div className="px-5 py-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
+                    {handle}
                     {method.icon}
                     <div>
                       <h3 className="font-tomato text-base font-semibold text-gray-900">{method.name}</h3>
@@ -663,8 +722,12 @@ export default function PaymentSettingsPage() {
                     )}
                   </div>
                 )}
-              </div>
+              </>
+              )}
+              </SortableCard>
             ))}
+            </SortableContext>
+            </DndContext>
 
             {/* PIX Automatico (ASAAS) */}
             <div className="bg-white rounded-md border border-[#E5E2DD] overflow-hidden">

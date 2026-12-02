@@ -10,6 +10,8 @@ export type ShopPaymentConfig = {
     type: "shop_payment_config";
     attributes: {
       allow_split_payment: boolean;
+      /** ordem das formas escolhida pelo lojista (chaves: cash, credit, debit, food_voucher, store_credit, manual_pix); vazio = padrão */
+      payment_methods_order?: string[];
       cash_pdv: boolean;
       debit_pdv: boolean;
       credit_pdv: boolean;
