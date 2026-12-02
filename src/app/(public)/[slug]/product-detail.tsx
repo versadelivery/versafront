@@ -9,13 +9,15 @@ import {
 } from "@/components/ui/sheet";
 import { CatalogItem } from "./types";
 import { formatPrice } from "./format-price";
-import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
+import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
 import { wizardAction, chosenSummary } from "@/lib/option-wizard";
 import { ChosenSummary, StepProgress } from "@/components/option-wizard-summary";
 import { lineTotal } from "@/utils/pdv-price";
 import { useCart } from "./cart/cart-context";
+import { useClient } from "./client-context";
+import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
 
 // Altura do item vem da CSS var --item-h (48px no celular, 44px no desktop) e o número de linhas visíveis
@@ -166,6 +168,7 @@ interface ProductModalProps {
 
 export default function ProductModal({ product, trigger, externalOpen, onExternalOpenChange }: ProductModalProps) {
   const { addItem } = useCart();
+  const { shop } = useClient();
 
   // Aviso de "tem mais embaixo": aparece enquanto houver conteúdo escondido abaixo da área visível
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -204,6 +207,10 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
   const [selectedSharedComplements, setSelectedSharedComplements] = useState<string[]>([]);
 
   const { attributes } = product;
+  const deliveryConfig = normalizeStorefrontDeliveryConfig(
+    shop?.data?.attributes?.shop_delivery_config?.data?.attributes
+  );
+  const freeDeliveryDetail = getStorefrontFreeDeliveryDetail(attributes, deliveryConfig);
   const isUnavailable = !!attributes.has_out_of_stock_ingredient;
   const isWeightBased = attributes.item_type === "weight_per_kg" || attributes.item_type === "weight_per_g";
   const isGrams = attributes.item_type === "weight_per_g";
@@ -458,6 +465,13 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               <p className="mt-2 sm:mt-3 text-sm text-gray-500 leading-relaxed line-clamp-3 [@media(max-height:700px)]:line-clamp-2 sm:line-clamp-none">
                 {attributes.description}
               </p>
+            )}
+
+            {freeDeliveryDetail && (
+              <div className="mt-3 flex items-start gap-2.5 rounded-md border border-[#009246]/25 bg-emerald-50/80 px-3 py-2.5 text-xs text-[#006B33]">
+                <Truck className="h-4 w-4 shrink-0 text-[#009246] mt-0.5" />
+                <span>{freeDeliveryDetail}</span>
+              </div>
             )}
           </div>
 

@@ -38,6 +38,7 @@ import { AddressNumberField } from '@/components/address-number-field'
 import { hasAddressNumber, normalizeAddressNumber, splitStreetNumber } from '@/utils/address-number'
 import { SplitPaymentPicker, type SplitValue } from '@/components/payments/split-payment-picker'
 import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
+import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
 
 type DeliveryOption = 'delivery' | 'pickup'
 
@@ -662,24 +663,60 @@ export default function CheckoutPage() {
 
 
 
+  const freshCatalogItemsById = useMemo(() => {
+    const map = new Map<string, any>()
+    if (!shopData) return map
+    const groups = shopData.data?.attributes?.catalog_groups
+    const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
+    groupList.forEach((g: any) => {
+      const gItems = Array.isArray(g.attributes?.items) ? g.attributes.items : (g.attributes?.items?.data ?? [])
+      gItems.forEach((i: any) => {
+        const node = i.data ?? i
+        if (node?.id) map.set(String(node.id), node.attributes ?? node)
+      })
+    })
+    return map
+  }, [shopData])
+
+  const normalizedDeliveryConfig = useMemo(
+    () => normalizeStorefrontDeliveryConfig(shopDeliveryConfig),
+    [shopDeliveryConfig]
+  )
+
+  const cartCatalogItemIds = useMemo(
+    () => Array.from(new Set(cartItems.map((i) => String(i.id)))),
+    [cartItems]
+  )
+
+  const cartFreeDeliveryRules = useMemo(
+    () =>
+      cartItems.map((i) => {
+        const fresh = freshCatalogItemsById.get(String(i.id))
+        if (fresh) return fresh
+        const raw = (items as any[]).find((entry) => String(entry.id) === String(i.id))
+        return raw?.attributes ?? { name: i.name }
+      }),
+    [cartItems, freshCatalogItemsById, items]
+  )
+
+  const deliveryResolution = useMemo(
+    () =>
+      resolveDeliveryFee({
+        config: normalizedDeliveryConfig,
+        items: cartFreeDeliveryRules,
+        itemsTotal: totalPrice,
+        neighborhoodId: selectedNeighborhood,
+        quoteAmount: kmDelivery.quote?.amount ?? null,
+        quoteTierAmount: kmDelivery.quote?.tier?.amount ?? null,
+        quoteDistanceKm: kmDelivery.quote?.distance_km ?? null,
+      }),
+    [normalizedDeliveryConfig, cartFreeDeliveryRules, totalPrice, selectedNeighborhood, kmDelivery.quote]
+  )
+
   const calculateDeliveryFee = () => {
     if (deliveryOption !== 'delivery') return 0
     // Valor apenas informativo: o backend recalcula a taxa na criação do pedido.
-    if (isKmDelivery) return kmDelivery.quote?.amount ?? 0
-    if (!selectedNeighborhood) return 0
-    if (shopDeliveryConfig?.delivery_fee_kind === 'fixed') {
-      const minFree = Number(shopDeliveryConfig.min_value_free_delivery) || 0
-      if (minFree > 0 && totalPrice >= minFree) return 0
-      return shopDeliveryConfig.amount
-    }
-    if (shopDeliveryConfig?.delivery_fee_kind === 'per_neighborhood') {
-      const nb = shopDeliveryConfig.shop_delivery_neighborhoods.data.find((n: any) => n.id === selectedNeighborhood)
-      if (!nb) return 0
-      const minFree = Number(nb.attributes.min_value_free_delivery) || 0
-      if (minFree > 0 && totalPrice >= minFree) return 0
-      return nb.attributes.amount || 0
-    }
-    return 0
+    return deliveryResolution.fee
   }
 
   const handleApplyCoupon = async () => {
@@ -1047,12 +1084,13 @@ export default function CheckoutPage() {
     if (isKmDelivery) {
       if (kmDelivery.isCalculating) return 'Calculando...'
       if (!kmDelivery.quote) return null
-      return kmDelivery.quote.amount === 0
+      return deliveryResolution.fee === 0
         ? 'Grátis'
-        : `R$ ${kmDelivery.quote.amount.toFixed(2).replace('.', ',')}`
+        : `R$ ${deliveryResolution.fee.toFixed(2).replace('.', ',')}`
     }
+    if (shopDeliveryConfig?.delivery_fee_kind === 'per_neighborhood' && !selectedNeighborhood) return null
     const fee = calculateDeliveryFee()
-    if (fee === 0 && selectedNeighborhood) return 'Grátis'
+    if (fee === 0) return 'Grátis'
     if (fee > 0) return `R$ ${fee.toFixed(2).replace('.', ',')}`
     return null
   }
@@ -1465,6 +1503,7 @@ export default function CheckoutPage() {
                     storeLatitude={shopDeliveryConfig?.latitude != null ? Number(shopDeliveryConfig.latitude) : null}
                     storeLongitude={shopDeliveryConfig?.longitude != null ? Number(shopDeliveryConfig.longitude) : null}
                     itemsTotal={totalPrice}
+                    catalogItemIds={cartCatalogItemIds}
                     value={kmDelivery}
                     onChange={setKmDelivery}
                     fieldErrors={fieldErrors}
@@ -1516,13 +1555,20 @@ export default function CheckoutPage() {
                             ))}
                           </select>
                           {fieldErrors.neighborhood && <p className="text-sm text-red-500 mt-1">{fieldErrors.neighborhood}</p>}
-                          {selectedMinFree > 0 && selectedNeighborhoodFee > 0 && (
+                          {selectedNeighborhood && deliveryResolution.freeByItem ? (
+                            <p className="text-xs mt-1.5 text-green-600 font-medium flex items-center gap-1">
+                              <Truck className="h-3.5 w-3.5 shrink-0" />
+                              {deliveryResolution.freeByThreshold
+                                ? 'Você ganhou frete grátis neste bairro!'
+                                : `Frete grátis garantido pelo item ${deliveryResolution.qualifyingItemName || 'do pedido'}!`}
+                            </p>
+                          ) : selectedMinFree > 0 && selectedNeighborhoodFee > 0 ? (
                             <p className={`text-xs mt-1.5 ${freeDeliveryRemaining <= 0 ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
                               {freeDeliveryRemaining <= 0
                                 ? 'Você ganhou frete grátis neste bairro!'
                                 : `Frete grátis neste bairro a partir de ${formatPrice(selectedMinFree)}, faltam ${formatPrice(freeDeliveryRemaining)}`}
                             </p>
-                          )}
+                          ) : null}
                         </>
                       ) : (
                         <>
@@ -1534,6 +1580,14 @@ export default function CheckoutPage() {
                             className={`text-sm ${fieldErrors.neighborhood ? 'border-red-400 focus:border-red-400' : 'border-[#E5E2DD] focus:border-primary/40'}`}
                           />
                           {fieldErrors.neighborhood && <p className="text-sm text-red-500 mt-1">{fieldErrors.neighborhood}</p>}
+                          {shopDeliveryConfig?.delivery_fee_kind === 'fixed' && (deliveryResolution.freeByItem || deliveryResolution.freeByThreshold) && (
+                            <p className="text-xs mt-1.5 text-green-600 font-medium flex items-center gap-1">
+                              <Truck className="h-3.5 w-3.5 shrink-0" />
+                              {deliveryResolution.freeByItem && !deliveryResolution.freeByThreshold
+                                ? `Frete grátis garantido pelo item ${deliveryResolution.qualifyingItemName || 'do pedido'}!`
+                                : 'Você ganhou frete grátis!'}
+                            </p>
+                          )}
                         </>
                       )}
                     </div>

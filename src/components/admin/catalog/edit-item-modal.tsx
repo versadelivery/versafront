@@ -1,5 +1,6 @@
 "use client";
 import { DiscountFields, DiscountType, convertDiscountValue, discountError, discountFinalPrice } from "./discount-fields";
+import { FreeDeliveryFields } from "./free-delivery-fields";
 import { Step, StepsEditor, newStep, stepsFromApi } from "./steps-editor";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -20,6 +21,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { BarcodeFields } from "@/components/admin/catalog/barcode-fields";
 import { ItemWeekdays } from "@/components/admin/catalog/item-weekdays";
 import type { WeekdayState } from "@/components/admin/catalog/weekday-picker";
+import { useDelivery } from "@/hooks/use-delivery";
+import { validateFreeDeliveryFields, type FreeDeliveryScope } from "@/lib/free-delivery";
 
 import { updateCatalogItem } from "@/api/requests/catalog_item/requests";
 import { DeleteConfirmation } from "@/components/ui/delete-confirmation";
@@ -102,6 +105,13 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
   const [hasDiscount, setHasDiscount] = useState(false);
   const [discountType, setDiscountType] = useState<DiscountType>('final');
   const [discountValue, setDiscountValue] = useState('');
+
+  // Estados - Frete Grátis
+  const { deliveryConfig } = useDelivery();
+  const [freeDeliveryEnabled, setFreeDeliveryEnabled] = useState(false);
+  const [freeDeliveryScope, setFreeDeliveryScope] = useState<FreeDeliveryScope>('all_areas');
+  const [freeDeliveryMaxDistanceKm, setFreeDeliveryMaxDistanceKm] = useState('');
+  const [freeDeliveryNeighborhoodIds, setFreeDeliveryNeighborhoodIds] = useState<string[]>([]);
 
   // Estados - Extras/Adicionais
   const [hasExtras, setHasExtras] = useState(false);
@@ -215,6 +225,20 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
       setBestSellerTag(!!(item as any).best_seller_tag);
       setHighlight(!!(item as any).highlight);
       setPromotionTag(!!(item as any).promotion_tag);
+
+      // Frete Grátis
+      setFreeDeliveryEnabled(Boolean(item.free_delivery_enabled));
+      setFreeDeliveryScope((item.free_delivery_scope as FreeDeliveryScope) || 'all_areas');
+      setFreeDeliveryMaxDistanceKm(
+        item.free_delivery_max_distance_km != null
+          ? String(item.free_delivery_max_distance_km).replace('.', ',')
+          : ''
+      );
+      setFreeDeliveryNeighborhoodIds(
+        Array.isArray(item.free_delivery_neighborhood_ids)
+          ? item.free_delivery_neighborhood_ids.map(String)
+          : []
+      );
 
       // Dias da semana
       setActiveDays({
@@ -369,6 +393,18 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
     if (hasDiscount) {
       const message = discountError(priceNumber, discountType, discountValue);
       if (message) newErrors.discount = message;
+    }
+
+    // Validação de frete grátis
+    const freeDeliveryError = validateFreeDeliveryFields({
+      enabled: freeDeliveryEnabled,
+      scope: freeDeliveryScope,
+      maxDistanceKm: freeDeliveryMaxDistanceKm,
+      neighborhoodIds: freeDeliveryNeighborhoodIds,
+      deliveryFeeKind: deliveryConfig?.delivery_fee_kind,
+    });
+    if (freeDeliveryError) {
+      newErrors.freeDelivery = freeDeliveryError;
     }
 
     // Validação de campos de peso
@@ -558,6 +594,33 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
       formData.append('available_pdv', availablePdv.toString());
       formData.append('shared_code', sharedCode.toString());
 
+      // Frete Grátis
+      const deliveryKind = deliveryConfig?.delivery_fee_kind;
+      const effectiveFreeDeliveryScope: FreeDeliveryScope =
+        deliveryKind === 'fixed'
+          ? 'all_areas'
+          : deliveryKind === 'per_neighborhood' && freeDeliveryScope === 'max_distance'
+            ? 'all_areas'
+            : deliveryKind === 'per_km' && freeDeliveryScope === 'selected_neighborhoods'
+              ? 'all_areas'
+              : freeDeliveryScope;
+
+      formData.append('free_delivery_enabled', freeDeliveryEnabled.toString());
+      formData.append('free_delivery_scope', freeDeliveryEnabled ? effectiveFreeDeliveryScope : 'all_areas');
+      formData.append(
+        'free_delivery_max_distance_km',
+        freeDeliveryEnabled && effectiveFreeDeliveryScope === 'max_distance' && freeDeliveryMaxDistanceKm
+          ? freeDeliveryMaxDistanceKm.replace(',', '.')
+          : ''
+      );
+      if (freeDeliveryEnabled && effectiveFreeDeliveryScope === 'selected_neighborhoods' && freeDeliveryNeighborhoodIds.length > 0) {
+        freeDeliveryNeighborhoodIds.forEach((nbId) => {
+          formData.append('free_delivery_neighborhood_ids[]', nbId);
+        });
+      } else {
+        formData.append('free_delivery_neighborhood_ids[]', '');
+      }
+
       // Complementos Compartilhados
       selectedComplements.forEach((id) => {
         formData.append('catalog_complement_group_ids[]', id);
@@ -667,6 +730,8 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
         price: 'price', price_with_discount: 'discount', promotion_tag: 'promotionTag',
         min_weight: 'minWeight', max_weight: 'maxWeight', measure_interval: 'measureInterval',
         prepare_methods_limit: 'prepareMethods', barcode: 'barcode', scale_code: 'scaleCode',
+        free_delivery_enabled: 'freeDelivery', free_delivery_scope: 'freeDelivery',
+        free_delivery_max_distance_km: 'freeDelivery', free_delivery_neighborhood_ids: 'freeDelivery',
       };
       const serverErrors = Object.fromEntries(
         Object.entries(getApiFieldErrors(error)).filter(([field]) => fieldMap[field]).map(([field, msgs]) => [fieldMap[field], msgs.join(' ')]),
@@ -934,6 +999,21 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
               )}
             </button>
           </div>
+
+          <hr className="border-gray-100" />
+
+          {/* Frete Grátis */}
+          <FreeDeliveryFields
+            enabled={freeDeliveryEnabled}
+            scope={freeDeliveryScope}
+            maxDistanceKm={freeDeliveryMaxDistanceKm}
+            neighborhoodIds={freeDeliveryNeighborhoodIds}
+            error={errors.freeDelivery}
+            onEnabledChange={(checked) => { setFreeDeliveryEnabled(checked); clearError('freeDelivery'); markDirty(); }}
+            onScopeChange={(next) => { setFreeDeliveryScope(next); clearError('freeDelivery'); markDirty(); }}
+            onMaxDistanceKmChange={(next) => { setFreeDeliveryMaxDistanceKm(next); clearError('freeDelivery'); markDirty(); }}
+            onNeighborhoodIdsChange={(next) => { setFreeDeliveryNeighborhoodIds(next); clearError('freeDelivery'); markDirty(); }}
+          />
 
           <hr className="border-gray-100" />
 

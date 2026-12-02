@@ -9,6 +9,7 @@ export interface CatalogFiltersState {
   tags: TagKey[];
   itemType: ItemTypeFilter;
   discountOnly: boolean;
+  freeDeliveryOnly: boolean;
   outOfStockIngredientOnly: boolean;
 }
 
@@ -17,5 +18,6 @@ export const DEFAULT_FILTERS: CatalogFiltersState = {
   tags: [],
   itemType: "all",
   discountOnly: false,
+  freeDeliveryOnly: false,
   outOfStockIngredientOnly: false,
 };

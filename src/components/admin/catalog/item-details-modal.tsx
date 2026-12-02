@@ -1,6 +1,6 @@
 "use client";
 
-import { Package, Scale, Plus, ChefHat, ListChecks, Loader2, CalendarDays, Boxes } from "lucide-react";
+import { Package, Scale, Plus, ChefHat, ListChecks, Loader2, CalendarDays, Boxes, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import {
@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCatalogItem } from "@/hooks/useCatalogGroup";
+import { useDelivery } from "@/hooks/use-delivery";
+import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
 import { fixImageUrl } from "@/utils/image-url";
 
 // =============================================================================
@@ -42,6 +44,7 @@ const DAYS_OF_WEEK = [
 
 export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps) {
   const { catalogItem, isLoadingCatalogItem } = useCatalogItem(id.toString());
+  const { deliveryConfig } = useDelivery();
 
   // =============================================================================
   // FUNÇÕES AUXILIARES
@@ -189,6 +192,20 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
                 {(attrs as any).promotion_tag && (
                   <span className="bg-primary text-white text-xs font-bold px-2.5 py-1 rounded-md">PROMOÇÃO</span>
                 )}
+              </div>
+            )}
+
+            {/* Frete Grátis */}
+            {attrs.free_delivery_enabled && (
+              <div className="rounded-md p-4 border border-[#009246]/30 bg-emerald-50/70">
+                <div className="flex items-center gap-2 mb-1">
+                  <Truck className="h-4 w-4 text-[#009246]" />
+                  <span className="text-sm font-semibold text-[#006B33]">Frete Grátis Ativo</span>
+                </div>
+                <p className="text-xs text-[#006B33]">
+                  {getStorefrontFreeDeliveryDetail(attrs, normalizeStorefrontDeliveryConfig(deliveryConfig)) ||
+                    "Benefício configurado neste produto (configure a taxa de entrega da loja para ativar)."}
+                </p>
               </div>
             )}
 

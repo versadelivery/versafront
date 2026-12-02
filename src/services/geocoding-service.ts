@@ -18,6 +18,8 @@ export interface DeliveryQuote {
   distance_km: number;
   duration_minutes: number | null;
   amount: number;
+  free_delivery_reason?: "item" | "threshold" | null;
+  free_delivery_item_name?: string | null;
   tier: {
     min_km: number;
     max_km: number | null;
@@ -67,12 +69,16 @@ export async function getDeliveryQuote(input: {
   latitude: number;
   longitude: number;
   itemsTotal?: number;
+  catalogItemIds?: Array<string | number>;
 }): Promise<DeliveryQuote> {
   const response = await api.post<{ data: DeliveryQuote }>(API_ENDPOINTS.DELIVERY_QUOTES, {
     shop_id: input.shopId,
     latitude: input.latitude,
     longitude: input.longitude,
     items_total: input.itemsTotal,
+    ...(input.catalogItemIds && input.catalogItemIds.length > 0
+      ? { catalog_item_ids: input.catalogItemIds }
+      : {}),
   });
   return response.data.data;
 }

@@ -23,6 +23,7 @@ interface ActionBarProps {
   onTagsChange: (tags: TagKey[]) => void;
   onItemTypeChange: (value: ItemTypeFilter) => void;
   onDiscountOnlyChange: (value: boolean) => void;
+  onFreeDeliveryOnlyChange: (value: boolean) => void;
   onOutOfStockIngredientOnlyChange: (value: boolean) => void;
   onClearFilters: () => void;
   // Leitor de código de barras ligado ao campo de busca
@@ -41,6 +42,7 @@ export function ActionBar({
   onTagsChange,
   onItemTypeChange,
   onDiscountOnlyChange,
+  onFreeDeliveryOnlyChange,
   onOutOfStockIngredientOnlyChange,
   onClearFilters,
   scanner,
@@ -103,6 +105,7 @@ export function ActionBar({
         onTagsChange={onTagsChange}
         onItemTypeChange={onItemTypeChange}
         onDiscountOnlyChange={onDiscountOnlyChange}
+        onFreeDeliveryOnlyChange={onFreeDeliveryOnlyChange}
         onOutOfStockIngredientOnlyChange={onOutOfStockIngredientOnlyChange}
         onClearFilters={onClearFilters}
       />

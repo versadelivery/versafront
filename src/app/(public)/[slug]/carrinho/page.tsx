@@ -2,9 +2,14 @@
 
 import { useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, Clock, Utensils, ShoppingCart, ChevronDown } from "lucide-react"
+import { ArrowLeft, Clock, Utensils, ShoppingCart, ChevronDown, Truck } from "lucide-react"
 import { useCart } from "../cart/cart-context"
 import { useClient } from "../client-context"
+import {
+  getStorefrontFreeDeliveryBadge,
+  isItemFreeDeliveryApplicableToShop,
+  normalizeStorefrontDeliveryConfig,
+} from "@/lib/free-delivery"
 import { useShopStatusContext } from "@/contexts/ShopStatusContext"
 import { formatPrice } from "../format-price"
 import { CatalogItem } from "../types"
@@ -46,6 +51,41 @@ export default function CartPage() {
   const minimumOrderValue = Number(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes?.minimum_order_value) || 0
   const acceptsDelivery = getAvailability(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes).delivery
   const isBelowMinOrder = minimumOrderValue > 0 && totalPrice < minimumOrderValue
+  const normalizedDeliveryConfig = useMemo(
+    () => normalizeStorefrontDeliveryConfig(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes),
+    [contextShop]
+  )
+
+  const freshCatalogItemsById = useMemo(() => {
+    const map = new Map<string, any>()
+    if (!contextShop) return map
+    const groups = contextShop.data?.attributes?.catalog_groups
+    const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
+    groupList.forEach((g: any) => {
+      const gItems = Array.isArray(g.attributes?.items) ? g.attributes.items : (g.attributes?.items?.data ?? [])
+      gItems.forEach((i: any) => {
+        const node = i.data ?? i
+        if (node?.id) map.set(String(node.id), node.attributes ?? node)
+      })
+    })
+    return map
+  }, [contextShop])
+
+  const cartFreeDeliveryInfo = useMemo(() => {
+    if (!acceptsDelivery || !normalizedDeliveryConfig) return { hasAny: false, guaranteedAll: false }
+    let hasAny = false
+    let guaranteedAll = false
+    items.forEach((item) => {
+      const freshAttrs = freshCatalogItemsById.get(String(item.id)) ?? item.attributes
+      if (isItemFreeDeliveryApplicableToShop(freshAttrs, normalizedDeliveryConfig)) {
+        hasAny = true
+        if ((freshAttrs.free_delivery_scope || 'all_areas') === 'all_areas') {
+          guaranteedAll = true
+        }
+      }
+    })
+    return { hasAny, guaranteedAll }
+  }, [acceptsDelivery, normalizedDeliveryConfig, items, freshCatalogItemsById])
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const toggleExpand = (id: string) =>
@@ -268,6 +308,17 @@ export default function CartPage() {
                                     <span className="ml-1.5 text-gray-400 line-through">{formatPrice(Number(attrs.price))}</span>
                                   )}
                                 </p>
+                                {(() => {
+                                  const freshAttrs = freshCatalogItemsById.get(String(item.id)) ?? attrs
+                                  const badge = acceptsDelivery ? getStorefrontFreeDeliveryBadge(freshAttrs, normalizedDeliveryConfig) : null
+                                  if (!badge) return null
+                                  return (
+                                    <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-[#009246]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#009246]">
+                                      <Truck className="h-2.5 w-2.5 shrink-0" />
+                                      {badge}
+                                    </span>
+                                  )
+                                })()}
                               </div>
                               <span className="text-sm font-bold text-gray-900 flex-shrink-0">
                                 {formatPrice(item.totalPrice)}
@@ -392,6 +443,17 @@ export default function CartPage() {
                   <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-amber-800">
                     Loja fechada no momento. Você pode adicionar itens ao carrinho, mas não pode finalizar a compra.
+                  </p>
+                </div>
+              )}
+
+              {cartFreeDeliveryInfo.hasAny && (
+                <div className="bg-emerald-50 border border-[#009246]/30 rounded-md px-4 py-3 flex items-start gap-2.5 mb-4">
+                  <Truck className="w-4 h-4 text-[#009246] flex-shrink-0 mt-0.5" />
+                  <p className="text-xs text-[#006B33] font-medium">
+                    {cartFreeDeliveryInfo.guaranteedAll
+                      ? 'Frete grátis garantido para todo o pedido!'
+                      : 'Seu carrinho tem produto elegível a frete grátis. Confirme seu endereço no checkout!'}
                   </p>
                 </div>
               )}

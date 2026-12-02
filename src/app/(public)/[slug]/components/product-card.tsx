@@ -1,10 +1,12 @@
 "use client"
 
 import React, { memo, useMemo } from 'react';
-import { Utensils } from 'lucide-react';
+import { Utensils, Truck } from 'lucide-react';
 import { formatPrice } from '../format-price';
 import { CatalogItem } from '../types';
 import { getTextColors } from '../theme-utils';
+import { useClient } from '../client-context';
+import { getStorefrontFreeDeliveryBadge, normalizeStorefrontDeliveryConfig } from '@/lib/free-delivery';
 import ProductModal from '../product-detail';
 
 interface ProductCardProps {
@@ -64,8 +66,17 @@ function DiscountBadge({ attributes, hasDiscount }: { attributes: any; hasDiscou
 
 const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', groupColor }: ProductCardProps) {
   const { attributes } = item;
+  const { shop } = useClient();
 
   const theme = useMemo(() => getTextColors(groupColor), [groupColor]);
+  const deliveryConfig = useMemo(
+    () => normalizeStorefrontDeliveryConfig(shop?.data?.attributes?.shop_delivery_config?.data?.attributes),
+    [shop]
+  );
+  const freeDeliveryBadge = useMemo(
+    () => getStorefrontFreeDeliveryBadge(attributes, deliveryConfig),
+    [attributes, deliveryConfig]
+  );
 
   const hasDiscount = attributes.price_with_discount !== null &&
     attributes.price_with_discount !== undefined &&
@@ -117,6 +128,15 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
 
               {hasCustomization && (
                 <p className="text-[11px] sm:text-xs text-primary font-medium mb-2">Personalizável</p>
+              )}
+
+              {freeDeliveryBadge && (
+                <div className="mb-2">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-[#009246]/25 px-2 py-0.5 text-[11px] font-semibold text-[#009246]">
+                    <Truck className="h-3 w-3 shrink-0" />
+                    {freeDeliveryBadge}
+                  </span>
+                </div>
               )}
 
               <div>
@@ -222,6 +242,15 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
 
             {hasCustomization && (
               <p className="text-[10px] sm:text-[11px] text-primary font-medium mb-1.5">Personalizavel</p>
+            )}
+
+            {freeDeliveryBadge && (
+              <div className="mb-1.5">
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-[#009246]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#009246]">
+                  <Truck className="h-2.5 w-2.5 shrink-0" />
+                  {freeDeliveryBadge}
+                </span>
+              </div>
             )}
 
             <div className="mt-auto">

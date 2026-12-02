@@ -1404,7 +1404,14 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                   <InfoRow label="Subtotal dos itens" value={formatCurrency(editedSubtotal)} />
 
                   {!editedOrder.withdrawal && (
-                    <InfoRow label="Taxa de entrega" value={formatCurrency(deliveryFee)} />
+                    <InfoRow
+                      label="Taxa de entrega"
+                      value={
+                        deliveryFee === 0 && editedOrder.address?.delivery_fee_kind !== 'to_be_agreed'
+                          ? <span className="text-green-600 font-medium">Grátis</span>
+                          : formatCurrency(deliveryFee)
+                      }
+                    />
                   )}
 
                   {order.coupon_code && order.discount_amount && order.discount_amount > 0 && (

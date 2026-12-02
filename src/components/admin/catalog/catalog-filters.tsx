@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Filter, X, Percent, AlertCircle } from "lucide-react";
+import { Filter, X, Percent, AlertCircle, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -18,6 +18,7 @@ interface CatalogFiltersProps {
   onTagsChange: (tags: TagKey[]) => void;
   onItemTypeChange: (value: ItemTypeFilter) => void;
   onDiscountOnlyChange: (value: boolean) => void;
+  onFreeDeliveryOnlyChange: (value: boolean) => void;
   onOutOfStockIngredientOnlyChange: (value: boolean) => void;
   onClearFilters: () => void;
 }
@@ -48,6 +49,7 @@ function hasActiveFilters(filters: CatalogFiltersState): boolean {
     filters.tags.length > 0 ||
     filters.itemType !== DEFAULT_FILTERS.itemType ||
     filters.discountOnly !== DEFAULT_FILTERS.discountOnly ||
+    filters.freeDeliveryOnly !== DEFAULT_FILTERS.freeDeliveryOnly ||
     filters.outOfStockIngredientOnly !== DEFAULT_FILTERS.outOfStockIngredientOnly
   );
 }
@@ -58,6 +60,7 @@ function countActiveFilters(filters: CatalogFiltersState): number {
   if (filters.tags.length > 0) count++;
   if (filters.itemType !== DEFAULT_FILTERS.itemType) count++;
   if (filters.discountOnly) count++;
+  if (filters.freeDeliveryOnly) count++;
   if (filters.outOfStockIngredientOnly) count++;
   return count;
 }
@@ -68,6 +71,7 @@ export function CatalogFilters({
   onTagsChange,
   onItemTypeChange,
   onDiscountOnlyChange,
+  onFreeDeliveryOnlyChange,
   onOutOfStockIngredientOnlyChange,
   onClearFilters,
 }: CatalogFiltersProps) {
@@ -149,6 +153,15 @@ export function CatalogFilters({
       >
         <Percent className="h-3.5 w-3.5" />
         Com desconto
+      </button>
+
+      {/* Com Frete Grátis */}
+      <button
+        onClick={() => onFreeDeliveryOnlyChange(!filters.freeDeliveryOnly)}
+        className={`inline-flex items-center gap-1.5 ${pillClass(filters.freeDeliveryOnly)}`}
+      >
+        <Truck className="h-3.5 w-3.5" />
+        Com frete grátis
       </button>
 
       {/* Sem Ingrediente */}

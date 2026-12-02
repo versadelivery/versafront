@@ -59,6 +59,7 @@ interface KmDeliveryAddressProps {
   storeLatitude: number | null;
   storeLongitude: number | null;
   itemsTotal: number;
+  catalogItemIds?: Array<string | number>;
   value: KmDeliveryState;
   onChange: (updater: (previous: KmDeliveryState) => KmDeliveryState) => void;
   fieldErrors: Record<string, string>;
@@ -75,6 +76,7 @@ export function KmDeliveryAddress({
   storeLatitude,
   storeLongitude,
   itemsTotal,
+  catalogItemIds,
   value,
   onChange,
   fieldErrors,
@@ -107,16 +109,30 @@ export function KmDeliveryAddress({
     setStep("done");
   }, [step, value.latitude, value.longitude, value.address]);
 
+  const normalizedCatalogIdsKey = (catalogItemIds ?? [])
+    .map(String)
+    .filter(Boolean)
+    .sort()
+    .filter((id, index, arr) => index === 0 || id !== arr[index - 1])
+    .join(",");
+
   const requestQuote = useCallback(
-    async (latitude: number, longitude: number, total: number) => {
-      const key = `${latitude},${longitude},${total}`;
+    async (latitude: number, longitude: number, total: number, idsKey: string) => {
+      const key = `${latitude},${longitude},${total},${idsKey}`;
       if (quotedKeyRef.current === key) return;
       quotedKeyRef.current = key;
 
       onChange(previous => ({ ...previous, isCalculating: true, error: null }));
 
       try {
-        const quote = await getDeliveryQuote({ shopId, latitude, longitude, itemsTotal: total });
+        const ids = idsKey ? idsKey.split(",") : undefined;
+        const quote = await getDeliveryQuote({
+          shopId,
+          latitude,
+          longitude,
+          itemsTotal: total,
+          catalogItemIds: ids,
+        });
         onChange(previous => ({ ...previous, quote, error: null, isCalculating: false }));
       } catch (error) {
         // Libera a chave para que confirmar a mesma posição de novo tente outra vez,
@@ -129,12 +145,12 @@ export function KmDeliveryAddress({
     [onChange, shopId]
   );
 
-  // O total muda quando o cliente edita o carrinho nesta mesma tela: a faixa
-  // pode continuar igual, mas a regra de frete grátis depende do valor.
+  // O total ou os itens mudam quando o cliente edita o carrinho nesta mesma tela: a faixa
+  // pode continuar igual, mas a regra de frete grátis depende do valor ou dos produtos.
   useEffect(() => {
     if (step !== "done" || value.latitude === null || value.longitude === null) return;
-    requestQuote(value.latitude, value.longitude, itemsTotal);
-  }, [step, value.latitude, value.longitude, itemsTotal, requestQuote]);
+    requestQuote(value.latitude, value.longitude, itemsTotal, normalizedCatalogIdsKey);
+  }, [step, value.latitude, value.longitude, itemsTotal, normalizedCatalogIdsKey, requestQuote]);
 
   const handleSelectSuggestion = (place: GeoPlace) => {
     onChange(previous => ({
@@ -183,7 +199,7 @@ export function KmDeliveryAddress({
   const confirmLocation = () => {
     if (value.latitude === null || value.longitude === null) return;
     setStep("done");
-    requestQuote(value.latitude, value.longitude, itemsTotal);
+    requestQuote(value.latitude, value.longitude, itemsTotal, normalizedCatalogIdsKey);
   };
 
   const currentStepIndex = STEP_LABELS.findIndex(item => item.key === step);
@@ -347,6 +363,11 @@ export function KmDeliveryAddress({
                 <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
                   <Truck className="h-3.5 w-3.5" />
                   Cerca de {value.quote.duration_minutes} min de trajeto
+                </p>
+              )}
+              {value.quote.amount === 0 && value.quote.free_delivery_reason === "item" && (
+                <p className="mt-1.5 text-xs font-medium text-[#009246]">
+                  Frete grátis garantido pelo item{value.quote.free_delivery_item_name ? ` ${value.quote.free_delivery_item_name}` : ""}!
                 </p>
               )}
             </div>
