@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,8 @@ import ItemProfitabilityTab from "./components/item-profitability-tab";
 import SalesByUserTab from "./components/sales-by-user-tab";
 import ItemModificationsTab from "./components/item-modifications-tab";
 import PaymentModificationsTab from "./components/payment-modifications-tab";
+import CancelledOrdersTab from "./components/cancelled-orders-tab";
+import PriceModificationsTab from "./components/price-modifications-tab";
 import CashRegisterStatementTab from "./components/cash-register-statement-tab";
 import VisitorsTab from "./components/visitors-tab";
 import DeliveryFeesTab from "./components/delivery-fees-tab";
@@ -84,6 +87,8 @@ const CATEGORIES = [
     tabs: [
       { key: "itens-alterados", label: "Itens Alterados" },
       { key: "pagamento-alterado", label: "Pagamento Alterado" },
+      { key: "pedidos-cancelados", label: "Pedidos Cancelados" },
+      { key: "preco-alterado", label: "Preço Alterado" },
     ],
   },
 ] as const;
@@ -109,6 +114,8 @@ const TAB_COMPONENTS: Record<string, React.ComponentType> = {
   "por-atendente": SalesByUserTab,
   "itens-alterados": ItemModificationsTab,
   "pagamento-alterado": PaymentModificationsTab,
+  "pedidos-cancelados": CancelledOrdersTab,
+  "preco-alterado": PriceModificationsTab,
   "extrato-caixa": CashRegisterStatementTab,
   extrato: StatementTab,
   "cupons-utilizados": CouponUsageTab,
@@ -125,6 +132,11 @@ export default function RelatoriosPage() {
   const router = useRouter();
 
   const currentTab = searchParams.get("tab") || "resumo-semanal";
+  // Em tela pequena a barra de abas rola: mantém a aba ativa visível
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsListRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [currentTab]);
   const activeCategory = findCategory(currentTab) || CATEGORIES[0];
 
   const updateParams = (cat: string, tab: string) => {
@@ -181,7 +193,7 @@ export default function RelatoriosPage() {
         </div>
 
         <Tabs value={currentTab} onValueChange={handleTabChange}>
-          <TabsList className="w-full justify-start overflow-x-auto flex-nowrap [&::-webkit-scrollbar]:hidden">
+          <TabsList ref={tabsListRef} className="w-full justify-start overflow-x-auto flex-nowrap [&::-webkit-scrollbar]:hidden">
             {activeCategory.tabs.map((tab) => (
               <TabsTrigger key={tab.key} value={tab.key} className="shrink-0">
                 {tab.label}

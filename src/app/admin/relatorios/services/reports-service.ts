@@ -443,6 +443,51 @@ export interface PaymentModificationsResponse {
   summary: PaymentModificationsSummary;
 }
 
+// Cancelled Orders
+export interface CancelledOrderEntry {
+  order_id: number;
+  date_label: string;
+  customer_name: string | null;
+  total_price: number;
+  payment_method: string;
+  paid: boolean;
+  reason_type: string;
+  reason: string | null;
+  user_name: string;
+}
+
+export interface CancelledOrdersSummary {
+  total_cancelled: number;
+  total_value: number;
+  paid_cancelled: number;
+}
+
+export interface CancelledOrdersResponse {
+  cancellations: CancelledOrderEntry[];
+  summary: CancelledOrdersSummary;
+}
+
+// Catalog price modifications
+export interface PriceModificationEntry {
+  item_id: number;
+  date_label: string;
+  item_name: string;
+  field: string;
+  old_price: number | null;
+  new_price: number | null;
+  user_name: string;
+}
+
+export interface PriceModificationsSummary {
+  total_modifications: number;
+  total_items_affected: number;
+}
+
+export interface PriceModificationsResponse {
+  modifications: PriceModificationEntry[];
+  summary: PriceModificationsSummary;
+}
+
 // Cash Register Statement
 export interface CashRegisterTransactionEntry {
   id: number;
@@ -804,6 +849,26 @@ export const reportsService = {
         params: { start_date: startDate, end_date: endDate },
       }
     );
+    return response.data;
+  },
+
+  getCancelledOrders: async (
+    startDate: string,
+    endDate: string
+  ): Promise<CancelledOrdersResponse> => {
+    const response = await api.get(API_ENDPOINTS.REPORTS.CANCELLED_ORDERS, {
+      params: { start_date: startDate, end_date: endDate },
+    });
+    return response.data;
+  },
+
+  getPriceModifications: async (
+    startDate: string,
+    endDate: string
+  ): Promise<PriceModificationsResponse> => {
+    const response = await api.get(API_ENDPOINTS.REPORTS.PRICE_MODIFICATIONS, {
+      params: { start_date: startDate, end_date: endDate },
+    });
     return response.data;
   },
 
