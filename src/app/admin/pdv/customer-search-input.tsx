@@ -22,7 +22,9 @@ interface CustomerSearchInputProps {
   autoSelectExact?: boolean;
 }
 
-const MIN_CHARS = { phone: 4, name: 2 } as const;
+// Lista já com o começo do que foi digitado (DDD "85", primeira letra do nome); a API devolve no máximo 20
+const MIN_CHARS = { phone: 2, name: 1 } as const;
+const MAX_RESULTS = 20;
 
 const formatCellphone = (digits: string) =>
   digits.length > 10
@@ -45,6 +47,7 @@ export function CustomerSearchInput({
   const [results, setResults] = useState<Customer[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const requestRef = useRef(0);
   // A busca é assíncrona: usa sempre o callback mais recente, não o do momento da digitação
   const onSelectRef = useRef(onSelect);
@@ -60,6 +63,7 @@ export function CustomerSearchInput({
       const response = await customerService.searchCustomers(term);
       if (requestId !== requestRef.current) return;
       setResults(response.data);
+      setActive(-1);
       const exact = response.data.filter((c) => c.attributes.cellphone.replace(/\D/g, "") === term);
       if (autoSelectExact && term.length >= 10 && exact.length === 1) {
         onSelectRef.current(exact[0]);
@@ -90,7 +94,9 @@ export function CustomerSearchInput({
       setLoading(false);
       return;
     }
-    timerRef.current = setTimeout(() => runSearch(term), 300);
+    // Abre já com "Buscando…" enquanto a resposta não chega
+    setOpen(true);
+    timerRef.current = setTimeout(() => runSearch(term), 250);
   };
 
   useEffect(() => {
@@ -114,13 +120,29 @@ export function CustomerSearchInput({
           id={id}
           value={value}
           onChange={(e) => handleChange(e.target.value)}
-          onFocus={() => results && setOpen(true)}
+          onFocus={() => {
+            if (results) setOpen(true);
+            else if (query.length >= MIN_CHARS[mode]) runSearch(query);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            const list = results ?? [];
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              if (!open || list.length === 0) return;
               e.preventDefault();
-              if (query.length >= MIN_CHARS[mode]) runSearch(query);
+              setActive((i) => (e.key === "ArrowDown" ? (i + 1) % list.length : (i <= 0 ? list.length - 1 : i - 1)));
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              if (open && active >= 0 && list[active]) handleSelect(list[active]);
+              else if (query.length >= MIN_CHARS[mode]) runSearch(query);
             }
           }}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={`${id}-listbox`}
+          aria-autocomplete="list"
+          aria-activedescendant={open && active >= 0 ? `${id}-opt-${active}` : undefined}
           placeholder={placeholder}
           inputMode={inputMode}
           maxLength={maxLength}
@@ -134,28 +156,33 @@ export function CustomerSearchInput({
           aria-label={mode === "phone" ? "Buscar cliente pelo telefone" : "Buscar cliente pelo nome"}
           disabled={query.length < MIN_CHARS[mode] || loading}
           onClick={() => runSearch(query)}
-          className="h-11 w-11 shrink-0 cursor-pointer border-[#E5E2DD] p-0"
+          className="h-11 w-11 shrink-0 cursor-pointer border-input p-0"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
         </Button>
       </div>
 
-      {open && results && (
+      {open && (loading || results) && (
         <ul
+          id={`${id}-listbox`}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-md border border-[#E5E2DD] bg-white shadow-lg"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-[min(16rem,40svh)] overflow-y-auto overscroll-contain rounded-md border border-input bg-white shadow-lg"
         >
-          {results.length === 0 ? (
+          {loading && !results ? (
+            <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Buscando…</li>
+          ) : results && results.length === 0 ? (
             <li className="px-3 py-3 text-sm text-muted-foreground" data-testid="customer-no-results">
               Nenhum cliente encontrado. Preencha os dados: o cliente é cadastrado ao finalizar o pedido.
             </li>
           ) : (
-            results.map((customer) => (
-              <li key={customer.id} role="option" aria-selected={false}>
+            results!.map((customer, idx) => (
+              <li key={customer.id} id={`${id}-opt-${idx}`} role="option" aria-selected={idx === active}>
                 <button
                   type="button"
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleSelect(customer)}
-                  className="flex w-full cursor-pointer flex-col items-start px-3 py-2 text-left hover:bg-[#FAF9F7]"
+                  className={cn("flex min-h-12 w-full cursor-pointer flex-col items-start justify-center px-3 py-2 text-left hover:bg-secondary", idx === active && "bg-secondary")}
                 >
                   <span className="text-sm font-medium text-gray-900">{customer.attributes.name}</span>
                   <span className="text-xs text-muted-foreground">
@@ -166,6 +193,9 @@ export function CustomerSearchInput({
                 </button>
               </li>
             ))
+          )}
+          {results && results.length >= MAX_RESULTS && (
+            <li className="border-t border-input px-3 py-2 text-xs text-muted-foreground">Mostrando {MAX_RESULTS} resultados. Continue digitando para refinar.</li>
           )}
         </ul>
       )}
