@@ -3,12 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Download, Laptop, Printer } from 'lucide-react';
+import { ArrowLeft, Download, Laptop, LayoutTemplate, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SaveActions, useSaveBar } from '@/components/admin/save-bar';
 import { Switch } from '@/components/ui/switch';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { DEFAULT_PRINTER_CONFIG, PrinterConfig, PrintTrigger, updatePrinterConfig } from '@/services/printer-config';
@@ -72,17 +71,6 @@ export default function PrinterSettingsPage() {
               <SelectContent>{availableStatuses.map(status => <SelectItem key={status} value={status}>{statusLabels[status] || status}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          {key === 'complete' && <div className="border-t border-[#E5E2DD] pt-5 sm:col-span-2">
-            <p className="text-sm font-medium text-gray-800">Campos visíveis no cupom</p>
-            <p className="mb-3 text-xs text-muted-foreground">Escolha quais dados aparecem na impressão completa.</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {([['complete_show_cnpj', 'CNPJ da loja'], ['complete_show_address', 'Endereço completo'], ['complete_show_phone', 'Telefone do cliente']] as const).map(([field, label]) => (
-                <label key={field} className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 text-sm transition-colors', draft[field] ? 'border-primary/40 bg-primary/5 text-gray-900' : 'border-[#E5E2DD] text-gray-600')}>
-                  <Checkbox checked={draft[field]} onCheckedChange={value => setField(field, value === true)} />{label}
-                </label>
-              ))}
-            </div>
-          </div>}
         </fieldset>
       </section>
     );
@@ -128,6 +116,10 @@ export default function PrinterSettingsPage() {
       </section>
       {receiptSection('summary', 'Impressão resumida', 'Itens, peso, preparo, montagem, adicionais e observações para separação.')}
       {receiptSection('complete', 'Impressão completa', 'Dados da loja e do cliente, itens, valores, entrega e pagamento.')}
+      <Link href="/admin/settings/printers/template" className="flex items-center justify-between border-b border-gray-200 py-4 text-sm text-gray-900 hover:text-emerald-700">
+        <span className="flex items-center gap-3"><LayoutTemplate className="h-5 w-5"/><span><strong className="block font-medium">Personalizar modelos de impressão</strong><span className="mt-1 block text-gray-500">Escolha os campos e arraste para definir a ordem dos cupons.</span></span></span>
+        <span aria-hidden="true">→</span>
+      </Link>
     </div>
   </div>;
 }

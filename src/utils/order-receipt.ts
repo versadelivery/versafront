@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { formatPayments, paymentsOf } from '@/lib/split-payment'
-import { PrinterConfig, PrintFontSize } from '@/services/printer-config';
+import { formatPayments } from '@/lib/split-payment';
+import { DEFAULT_PRINTER_CONFIG, PrinterConfig, PrintFontSize } from '@/services/printer-config';
+import { ReceiptTemplate } from '@/utils/receipt-template';
 import { isWeightItem, orderItemPrintLabel, orderItemQuantityLabel, orderItemTotalWeightLabel } from '@/utils/order-item-quantity';
 
 export type ReceiptMode = 'summary' | 'complete';
@@ -33,33 +34,8 @@ const paymentLabels: Record<string, string> = {
   food_voucher: 'VALE ALIMENTAÇÃO / REFEIÇÃO', store_credit: 'FIADO (A RECEBER)',
 };
 
-function itemDetails(item: any, detailed: boolean) {
-  const attrs = item.attributes || {};
-  const catalog = attrs.catalog_item?.data?.attributes || {};
-  const name = escapeHtml(catalog.name || attrs.name || 'Item removido');
-  // Via resumida e completa mostram a quantidade e o peso total (etiqueta): "2 un. · 2,406 kg"
-  const weight = attrs.weight && isWeightItem(attrs) ? orderItemPrintLabel(attrs, detailed ? number : (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 })) : orderItemQuantityLabel(attrs);
-  // Via resumida com várias unidades por peso: quantidade e peso total em linhas separadas (cabem melhor no papel)
-  const splitLines = !!attrs.weight && isWeightItem(attrs) && Number(attrs.quantity) > 1;
-  const methods = (attrs.selected_prepare_methods || []).map((entry: any) => entry.name).filter(Boolean).join(', ');
-  const steps = (attrs.selected_steps || []).map((entry: any) => `${entry.step_name}: ${entry.option_name}`).join('<br>');
-  const extras = [...(attrs.selected_extras || []), ...(attrs.complements || [])].map((entry: any) => entry.name).filter(Boolean).join(', ');
-  const price = Number(attrs.price_with_discount || attrs.price || 0);
-  return `<div class="item emphasis">
-    <strong>${name}</strong>
-    ${detailed || !splitLines ? `<div>${detailed ? `${weight} x ${money(price)}${attrs.weight ? '/kg' : ''}` : `Quantidade/Peso: ${escapeHtml(weight)}`}</div>`
-      : `<div>Quantidade: ${escapeHtml(attrs.quantity)} un.</div><div>Peso total: ${escapeHtml(orderItemTotalWeightLabel(attrs, (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 })))}</div>`}
-    ${detailed ? '' : `<div>Valor: ${money(attrs.total_price)}</div>`}
-    ${methods ? `<div>Preparo: ${escapeHtml(methods)}</div>` : ''}
-    ${steps ? `<div>Montagem:<br>${steps}</div>` : ''}
-    ${extras ? `<div>Adicionais: ${escapeHtml(extras)}</div>` : ''}
-    ${attrs.observation ? `<div>Obs: ${escapeHtml(attrs.observation)}</div>` : ''}
-    ${detailed ? `<div>Subtotal: ${money(attrs.total_price)}</div>` : ''}
-  </div>`;
-}
-
-type ReceiptVisibility = Pick<PrinterConfig, 'complete_show_cnpj' | 'complete_show_address' | 'complete_show_phone'>;
-const DEFAULT_VISIBILITY: ReceiptVisibility = { complete_show_cnpj: true, complete_show_address: true, complete_show_phone: true };
+type ReceiptVisibility = Pick<PrinterConfig, 'complete_show_cnpj' | 'complete_show_address' | 'complete_show_phone' | 'summary_template' | 'complete_template'>;
+const DEFAULT_VISIBILITY: ReceiptVisibility = { ...DEFAULT_PRINTER_CONFIG };
 
 export function buildOrderReceipt(order: ReceiptOrder, mode: ReceiptMode, fontSize: PrintFontSize, visibility: ReceiptVisibility = DEFAULT_VISIBILITY) {
   const attrs = order.socketData?.attributes || order.attributes || {};
@@ -72,36 +48,74 @@ export function buildOrderReceipt(order: ReceiptOrder, mode: ReceiptMode, fontSi
   const time = createdAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const type = attrs.withdrawal ? 'RETIRADA' : 'DELIVERY';
   const large = fontSize === 'large';
-  const details = items.map((item: any) => itemDetails(item, mode === 'complete')).join('');
-  const subtotal = Number(attrs.total_items_price || 0);
   const total = Number(attrs.total_price || order.amount || 0);
-  const deliveryFee = Number(attrs.delivery_fee || 0);
   const payment = formatPayments(attrs.payments) || paymentLabels[attrs.payment_method] || String(attrs.payment_method || 'NÃO INFORMADO').toUpperCase();
   const changeFor = Number(attrs.change_for || attrs.cash_change_for || 0);
   const change = changeFor > 0 ? Math.max(0, changeFor - total) : 0;
-
-  const completeHeader = mode === 'complete' ? `
-    <section><strong>${escapeHtml(shop.name || 'VersaDelivery')}</strong><br>
-    ${visibility.complete_show_address && shop.address ? `${escapeHtml(shop.address)}<br>` : ''}${visibility.complete_show_cnpj && shop.document ? `CNPJ: ${escapeHtml(shop.document)}` : ''}</section>
-    <section><strong>PEDIDO #${escapeHtml(order.id)}</strong><br>Data/Hora: ${date} - ${time}<br>
-    ${attrs.delivery_person ? `Entregador: ${escapeHtml(attrs.delivery_person)}` : ''}</section>
-    <section><strong>CLIENTE:</strong><br>${escapeHtml(customer.name || order.customerName || 'Cliente')}<br>
-    ${visibility.complete_show_address && !attrs.withdrawal && address.address ? `${escapeHtml(address.address)}${address.number ? `, ${escapeHtml(address.number)}` : ''}<br>` : attrs.withdrawal ? 'Retirada na loja<br>' : ''}
-    ${visibility.complete_show_address && address.neighborhood ? `Bairro: ${escapeHtml(address.neighborhood)}<br>` : ''}${visibility.complete_show_phone && customer.cellphone ? `Fone: ${escapeHtml(customer.cellphone)}` : ''}</section>
-    <h2>DETALHAMENTO DO PEDIDO:</h2>` : `
-    <header><strong>PEDIDO #${escapeHtml(order.id)}</strong><br>[ ${type} ] &nbsp; ${date.slice(0, 5)} - ${time}<br>Cliente: ${escapeHtml(customer.name || order.customerName || 'Cliente')}</header>
-    <h2>ITENS PARA SEPARAÇÃO:</h2>`;
-
-  const orderNote = attrs.observation ? `<section><strong>OBSERVAÇÕES:</strong><br>${escapeHtml(attrs.observation)}</section>` : '';
-
-  const financial = mode === 'complete' ? `
-    <section><strong>RESUMO FINANCEIRO:</strong><br><br>
-    Subtotal dos produtos: ${money(subtotal)}<br>Taxa de Entrega: ${money(deliveryFee)}<br>
-    ${Number(attrs.discount_amount || 0) ? `Desconto: -${money(attrs.discount_amount)}<br>` : ''}
-    ${adjustmentLines(attrs, money).map((line) => `${line}<br>`).join('')}
-    <strong>TOTAL A PAGAR: ${money(total)}</strong></section>
-    <section><strong>FORMA DE PAGAMENTO:</strong><br><br>Pagamento: ${escapeHtml(payment)}<br>
-    ${changeFor ? `Troco para: ${money(changeFor)}<br>Levar de troco: ${money(change)}` : ''}</section>` : '';
+  const template: ReceiptTemplate = mode === 'summary' ? visibility.summary_template : visibility.complete_template;
+  const textValue = (value: unknown) => {
+    const result = String(value ?? '').trim();
+    return /^(null|undefined)$/i.test(result) ? '' : result;
+  };
+  const addressLine = [address.address, address.number].map(textValue).filter(Boolean).join(', ');
+  const beforeFields: Record<string, string> = {
+    shop_name: `<section><strong>${escapeHtml(textValue(shop.name || 'VersaDelivery'))}</strong></section>`,
+    shop_address: textValue(shop.address) ? `<section>${escapeHtml(textValue(shop.address))}</section>` : '',
+    shop_document: textValue(shop.document) ? `<section>CNPJ: ${escapeHtml(textValue(shop.document))}</section>` : '',
+    order_number: `<section><strong>PEDIDO #${escapeHtml(order.id)}</strong></section>`,
+    order_datetime: `<section>Data/Hora: ${date} - ${time}</section>`,
+    order_type: `<section>[ ${type} ]</section>`,
+    delivery_person: textValue(attrs.delivery_person) ? `<section>Entregador: ${escapeHtml(textValue(attrs.delivery_person))}</section>` : '',
+    customer_name: `<section>Cliente: ${escapeHtml(textValue(customer.name || order.customerName || 'Cliente'))}</section>`,
+    customer_phone: textValue(customer.cellphone) ? `<section>Fone: ${escapeHtml(textValue(customer.cellphone))}</section>` : '',
+    delivery_address: attrs.withdrawal ? '<section>Retirada na loja</section>' : addressLine ? `<section>${escapeHtml(addressLine)}</section>` : '',
+    delivery_neighborhood: textValue(address.neighborhood) ? `<section>Bairro: ${escapeHtml(textValue(address.neighborhood))}</section>` : '',
+    delivery_complement: textValue(address.complement) ? `<section>Complemento: ${escapeHtml(textValue(address.complement))}</section>` : '',
+    delivery_reference: textValue(address.reference) ? `<section>Referência: ${escapeHtml(textValue(address.reference))}</section>` : '',
+    items_title: `<h2>${mode === 'summary' ? 'ITENS PARA SEPARAÇÃO' : 'DETALHAMENTO DO PEDIDO'}</h2>`,
+  };
+  const renderItem = (item: any) => {
+    const itemAttrs = item.attributes || {};
+    const catalog = itemAttrs.catalog_item?.data?.attributes || {};
+    const itemName = textValue(catalog.name || itemAttrs.name || 'Item removido');
+    const quantityFormat = mode === 'complete' ? number : (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+    const quantity = itemAttrs.weight && isWeightItem(itemAttrs) ? orderItemPrintLabel(itemAttrs, quantityFormat) : orderItemQuantityLabel(itemAttrs);
+    const splitWeightQuantity = mode === 'summary' && itemAttrs.weight && isWeightItem(itemAttrs) && Number(itemAttrs.quantity) > 1;
+    const quantityText = splitWeightQuantity
+      ? `Quantidade: ${escapeHtml(itemAttrs.quantity)} un.<br>Peso total: ${escapeHtml(orderItemTotalWeightLabel(itemAttrs, quantityFormat))}`
+      : `Quantidade/Peso: ${escapeHtml(quantity)}`;
+    const preparation = (itemAttrs.selected_prepare_methods || []).map((entry: any) => textValue(entry.name)).filter(Boolean).join(', ');
+    const assembly = (itemAttrs.selected_steps || []).map((entry: any) => [textValue(entry.step_name), textValue(entry.option_name)].filter(Boolean).join(': ')).filter(Boolean).join('<br>');
+    const additions = [...(itemAttrs.selected_extras || []), ...(itemAttrs.complements || [])].map((entry: any) => textValue(entry.name)).filter(Boolean).join(', ');
+    const observation = textValue(itemAttrs.observation);
+    const fields: Record<string, string> = {
+      item_name: `<strong>${escapeHtml(itemName)}</strong>`,
+      item_quantity: quantityText,
+      item_unit_price: `Preço unitário: ${money(itemAttrs.price_with_discount || itemAttrs.price)}`,
+      item_preparation: preparation ? `Preparo: ${escapeHtml(preparation)}` : '',
+      item_assembly: assembly ? `Montagem:<br>${assembly}` : '',
+      item_additions: additions ? `Adicionais: ${escapeHtml(additions)}` : '',
+      item_observation: observation ? `Obs: ${escapeHtml(observation)}` : '',
+      item_subtotal: `${mode === 'summary' ? 'Valor' : 'Subtotal'}: ${money(itemAttrs.total_price)}`,
+    };
+    const content = template.item_fields.map(field => fields[field] || '').filter(Boolean).map(field => `<div>${field}</div>`).join('');
+    return content ? `<div class="item emphasis">${content}</div>` : '';
+  };
+  const adjustments = adjustmentLines(attrs, money).map(line => `<div>${escapeHtml(line)}</div>`).join('');
+  const afterFields: Record<string, string> = {
+    order_observation: textValue(attrs.observation) ? `<section><strong>OBSERVAÇÃO:</strong><br>${escapeHtml(textValue(attrs.observation))}</section>` : '',
+    subtotal: `<section>Subtotal dos produtos: ${money(attrs.total_items_price)}</section>`,
+    delivery_fee: `<section>Taxa de entrega: ${money(attrs.delivery_fee)}</section>`,
+    discount: Number(attrs.discount_amount || 0) ? `<section>Desconto: -${money(attrs.discount_amount)}</section>` : '',
+    adjustments: adjustments ? `<section>${adjustments}</section>` : '',
+    total: `<section><strong>TOTAL A PAGAR: ${money(total)}</strong></section>`,
+    payment_method: `<section><strong>FORMA DE PAGAMENTO:</strong><br>${escapeHtml(payment)}</section>`,
+    change_for: changeFor ? `<section>Troco para: ${money(changeFor)}<br>Levar de troco: ${money(change)}</section>` : '',
+    footer: `<footer>--- VIA ${mode === 'summary' ? 'RESUMIDA' : 'DO CLIENTE'} ---${mode === 'complete' ? '<br>Obrigado pela preferência!<br>www.versadelivery.com.br' : ''}</footer>`,
+  };
+  const before = template.before_items.map(field => beforeFields[field] || '').join('');
+  const details = items.map(renderItem).join('');
+  const after = template.after_items.map(field => afterFields[field] || '').join('');
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Pedido #${escapeHtml(order.id)}</title><style>
     @page { size: 80mm auto; margin: 4mm; } * { box-sizing: border-box; }
@@ -110,7 +124,7 @@ export function buildOrderReceipt(order: ReceiptOrder, mode: ReceiptMode, fontSi
     h2 { font-size: 15px; margin: 10px 0; } .item { padding: ${mode === 'summary' ? '16px 0' : '7px 0'}; border-bottom: 1px dashed #777; }
     .item > div { margin-top: ${mode === 'summary' ? '12px' : '2px'}; } .emphasis { font-size: ${large ? '19px' : '15px'}; font-weight: ${large ? '700' : '400'}; }
     footer { text-align: center; padding-top: 10px; } @media print { body { width: auto; } }
-  </style></head><body>${completeHeader}${details}${orderNote}${financial}<footer>--- VIA ${mode === 'summary' ? 'RESUMIDA' : 'DO CLIENTE'} ---${mode === 'complete' ? '<br>Obrigado pela preferência!<br>www.versadelivery.com.br' : ''}</footer></body></html>`;
+  </style></head><body>${before}${details}${after}</body></html>`;
 }
 
 export function buildWhatsAppReceiptMessage(order: ReceiptOrder) {

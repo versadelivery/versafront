@@ -116,64 +116,100 @@ def item_values(raw, mode="complete"):
     return item, catalog.get("name") or item.get("name") or "ITEM", quantity, methods, steps, extras
 
 
+DEFAULT_TEMPLATES = {
+    "summary": {
+        "before_items": ["order_number", "order_type", "order_datetime", "customer_name", "items_title"],
+        "item_fields": ["item_name", "item_quantity", "item_subtotal", "item_observation"],
+        "after_items": ["order_observation", "footer"],
+    },
+    "complete": {
+        "before_items": ["shop_name", "shop_address", "shop_document", "order_number", "order_datetime", "delivery_person", "customer_name", "customer_phone", "delivery_address", "delivery_neighborhood", "delivery_complement", "delivery_reference", "items_title"],
+        "item_fields": ["item_name", "item_quantity", "item_unit_price", "item_preparation", "item_assembly", "item_additions", "item_observation", "item_subtotal"],
+        "after_items": ["order_observation", "subtotal", "delivery_fee", "discount", "adjustments", "total", "payment_method", "change_for", "footer"],
+    },
+}
+
+
+def printable(value):
+    text = str(value or "").strip()
+    return "" if text.lower() in ("null", "undefined") else text
+
+
 def build_receipt(job, paper_width=DEFAULT_WIDTH):
     order, mode = unwrap(job["order"]), job["receipt_mode"]
     options = job.get("receipt_options") or {}
-    show_cnpj = options.get("show_cnpj", True)
-    show_address = options.get("show_address", True)
-    show_phone = options.get("show_phone", True)
     large = job.get("font_size") == "large"
     size, gap = (31 if large else 27), (40 if mode == "summary" else 7)
     customer, shop, address = unwrap(order.get("customer")), unwrap(order.get("shop")), unwrap(order.get("address"))
     created = datetime.fromisoformat(str(order.get("created_at", "")).replace("Z", "+00:00")) if order.get("created_at") else datetime.now()
     kind, r = ("RETIRADA" if order.get("withdrawal") else "DELIVERY"), Receipt(paper_width)
+    template = options.get("template") or DEFAULT_TEMPLATES.get(mode, DEFAULT_TEMPLATES["summary"])
+    before = {
+        "shop_name": lambda: r.text(shop.get("name") or "Loja", 27, True, "center"),
+        "shop_address": lambda: r.text(shop.get("address"), 23, align="center") if shop.get("address") else None,
+        "shop_document": lambda: r.text(f'CNPJ: {shop["document"]}', 23, align="center") if shop.get("document") else None,
+        "order_number": lambda: r.text(f'PEDIDO #{order.get("id")}', 31 if mode == "summary" else 29, True, "center" if mode == "summary" else "left"),
+        "order_datetime": lambda: r.pair("Data/Hora:", created.strftime("%d/%m/%Y %H:%M"), 23),
+        "order_type": lambda: r.text(f'[ {kind} ]', 26, align="center"),
+        "delivery_person": lambda: r.pair("Entregador:", order["delivery_person"], 23) if order.get("delivery_person") else None,
+        "customer_name": lambda: r.text(f'Cliente: {customer.get("name") or "Cliente"}', 25, align="center") if mode == "summary" else r.text(customer.get("name") or "Cliente", 24),
+        "customer_phone": lambda: r.pair("Fone:", customer["cellphone"], 23) if customer.get("cellphone") else None,
+        "delivery_address": lambda: r.text(", ".join(str(part) for part in (address.get("address"), address.get("number")) if part), 23) if not order.get("withdrawal") and address.get("address") else (r.text("Retirada na loja", 23) if order.get("withdrawal") else None),
+        "delivery_neighborhood": lambda: r.pair("Bairro:", address["neighborhood"], 23) if address.get("neighborhood") else None,
+        "delivery_complement": lambda: r.pair("Complemento:", address["complement"], 23) if address.get("complement") else None,
+        "delivery_reference": lambda: r.pair("Referência:", address["reference"], 23) if address.get("reference") else None,
+        "items_title": lambda: (r.rule(), r.text("ITENS PARA SEPARAÇÃO:" if mode == "summary" else "DETALHAMENTO DO PEDIDO:", 28 if mode == "summary" else 27, True), r.space(18)),
+    }
     r.rule()
-    if mode == "summary":
-        r.text(f'PEDIDO #{order.get("id")}', 31, True, "center")
-        r.text(f'[ {kind} ]  {created:%d/%m - %H:%M}', 26, align="center")
-        r.text(f'Cliente: {customer.get("name", "Cliente")}', 25, align="center")
-        r.rule(); r.text("ITENS PARA SEPARAÇÃO:", 28, True); r.space(24)
-    else:
-        r.text(shop.get("name", "Loja"), 27, True, "center")
-        if show_address and shop.get("address"): r.text(shop["address"], 23, align="center")
-        if show_cnpj and shop.get("document"): r.text(f'CNPJ: {shop["document"]}', 23, align="center")
-        r.rule(); r.text(f'PEDIDO #{order.get("id")}', 29, True)
-        r.pair("Data/Hora:", created.strftime("%d/%m/%Y %H:%M"), 23)
-        if order.get("delivery_person"): r.pair("Entregador:", order["delivery_person"], 23)
-        r.rule(False); r.text("CLIENTE:", 27, True); r.text(customer.get("name", "Cliente"), 24)
-        if show_address and not order.get("withdrawal") and address.get("address"):
-            r.text(", ".join(str(part) for part in (address["address"], address.get("number")) if part), 23)
-            if address.get("neighborhood"): r.pair("Bairro:", address["neighborhood"], 23)
-        else: r.text("Retirada na loja", 23)
-        if show_phone and customer.get("cellphone"): r.pair("Fone:", customer["cellphone"], 23)
-        r.rule(); r.text("DETALHAMENTO DO PEDIDO:", 27, True); r.space(18)
-
+    for field in template.get("before_items", []):
+        render = before.get(field)
+        if render: render()
     items = order.get("items", {}).get("data", []) if isinstance(order.get("items"), dict) else order.get("items", [])
     for raw in items:
         item, name, quantity, methods, steps, extras = item_values(raw, mode)
-        r.text(name.upper(), size, True, gap=gap)
-        if mode == "summary" and item.get("weight") and int(item.get("quantity") or 1) > 1:
-            # Várias unidades por peso: quantidade e peso total em linhas separadas
-            r.pair("Quantidade:", f'{int(item.get("quantity"))} un.', size, True, gap)
-        r.pair("Peso:" if item.get("weight") else "Quantidade:", quantity, size, mode == "summary", gap)
-        if mode == "summary": r.pair("Valor:", money(item.get("total_price")), size, True, gap)
-        if methods: r.pair("Preparo:", methods, size, mode == "summary", gap)
-        if steps: r.pair("Montagem:", steps, size, mode == "summary", gap)
-        if extras: r.pair("Adicionais:", extras, size, mode == "summary", gap)
-        if item.get("observation"): r.pair("Obs:", item["observation"], size, mode == "summary", gap)
-        if mode == "complete": r.amount("Subtotal:", money(item.get("total_price")))
+
+        def print_quantity():
+            units = int(item.get("quantity") or 1)
+            if mode == "summary" and item.get("weight") and units > 1:
+                r.pair("Quantidade:", f"{units} un.", size, True, gap)
+            r.pair("Peso:" if item.get("weight") else "Quantidade:", quantity, size, mode == "summary", gap)
+
+        item_fields = {
+            "item_name": lambda: r.text(printable(name).upper(), size, True, gap=gap),
+            "item_quantity": print_quantity,
+            "item_unit_price": lambda: r.pair("Preço unitário:", money(item.get("price_with_discount") or item.get("price")), size, False, gap),
+            "item_preparation": lambda: r.pair("Preparo:", methods, size, mode == "summary", gap) if methods else None,
+            "item_assembly": lambda: r.pair("Montagem:", steps, size, mode == "summary", gap) if steps else None,
+            "item_additions": lambda: r.pair("Adicionais:", extras, size, mode == "summary", gap) if extras else None,
+            "item_observation": lambda: r.pair("Obs:", printable(item.get("observation")), size, mode == "summary", gap) if printable(item.get("observation")) else None,
+            "item_subtotal": lambda: r.amount("Valor:" if mode == "summary" else "Subtotal:", money(item.get("total_price"))),
+        }
+        for field in template.get("item_fields", []):
+            render = item_fields.get(field)
+            if render: render()
         r.space(28 if mode == "summary" else 18)
 
-    if mode == "complete":
-        r.rule(); r.text("RESUMO FINANCEIRO:", 27, True)
-        r.amount("Produtos:", money(order.get("total_items_price"))); r.amount("Taxa de entrega:", money(order.get("delivery_fee")))
-        if float(order.get("discount_amount") or 0): r.amount("Desconto:", f'-{money(order["discount_amount"])}')
-        r.rule(False); r.amount("TOTAL A PAGAR:", money(order.get("total_price")), True); r.rule()
-        labels = {"cash":"DINHEIRO", "credit":"CARTÃO DE CRÉDITO", "debit":"CARTÃO DE DÉBITO", "manual_pix":"PIX DIRETO", "asaas_pix":"PIX AUTOMÁTICO", "food_voucher":"VALE ALIMENTAÇÃO / REFEIÇÃO", "store_credit":"FIADO"}
-        r.text("FORMA DE PAGAMENTO:", 27, True); r.pair("Pagamento:", labels.get(order.get("payment_method"), str(order.get("payment_method", ""))), 23)
-    r.rule(); r.text("--- VIA RESUMIDA ---" if mode == "summary" else "--- VIA DO CLIENTE ---", 26, True, "center")
-    if mode == "complete":
-        r.text("Obrigado pela preferência!", 23, align="center"); r.text("www.versadelivery.com.br", 22, align="center")
+    payment_labels = {"cash":"DINHEIRO", "credit":"CARTÃO DE CRÉDITO", "debit":"CARTÃO DE DÉBITO", "manual_pix":"PIX DIRETO", "asaas_pix":"PIX AUTOMÁTICO", "food_voucher":"VALE ALIMENTAÇÃO / REFEIÇÃO", "store_credit":"FIADO"}
+    change_for = float(order.get("change_for") or order.get("cash_change_for") or 0)
+    total = float(order.get("total_price") or 0)
+    adjustments = []
+    for key, label in (("payment_adjustment_amount", "Ajuste no pagamento"), ("pickup_adjustment_amount", "Ajuste na retirada"), ("manual_adjustment", "Ajuste da loja")):
+        value = float(order.get(key) or 0)
+        if value: adjustments.append(f'{label}: {"-" if value < 0 else "+"}{money(abs(value))}')
+    after = {
+        "order_observation": lambda: (r.rule(), r.text("OBSERVAÇÃO:", 25, True), r.text(printable(order.get("observation")), 24)) if printable(order.get("observation")) else None,
+        "subtotal": lambda: r.amount("Subtotal dos produtos:", money(order.get("total_items_price"))),
+        "delivery_fee": lambda: r.amount("Taxa de entrega:", money(order.get("delivery_fee"))),
+        "discount": lambda: r.amount("Desconto:", f'-{money(order.get("discount_amount"))}') if float(order.get("discount_amount") or 0) else None,
+        "adjustments": lambda: [r.amount("Ajuste:", line) for line in adjustments],
+        "total": lambda: (r.rule(False), r.amount("TOTAL A PAGAR:", money(total), True), r.rule()),
+        "payment_method": lambda: (r.text("FORMA DE PAGAMENTO:", 27, True), r.pair("Pagamento:", payment_labels.get(order.get("payment_method"), str(order.get("payment_method") or "NÃO INFORMADO")), 23)),
+        "change_for": lambda: (r.amount("Troco para:", money(change_for)), r.amount("Levar de troco:", money(max(0, change_for - total)))) if change_for else None,
+        "footer": lambda: (r.rule(), r.text("--- VIA RESUMIDA ---" if mode == "summary" else "--- VIA DO CLIENTE ---", 26, True, "center"), *(((r.text("Obrigado pela preferência!", 23, align="center"), r.text("www.versadelivery.com.br", 22, align="center"))) if mode == "complete" else ())),
+    }
+    for field in template.get("after_items", []):
+        render = after.get(field)
+        if render: render()
     return r.render()
 
 
