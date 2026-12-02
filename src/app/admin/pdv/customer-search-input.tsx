@@ -25,6 +25,8 @@ interface CustomerSearchInputProps {
 // Lista os primeiros clientes já ao focar o campo vazio e filtra conforme digita; a API devolve no máximo 20
 const MIN_CHARS = { phone: 0, name: 0 } as const;
 const MAX_RESULTS = 20;
+// Cliente recém-cadastrado precisa aparecer: o cache expira rápido
+const CACHE_MS = 30_000;
 
 const formatCellphone = (digits: string) =>
   digits.length > 10
@@ -49,6 +51,11 @@ export function CustomerSearchInput({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const requestRef = useRef(0);
+  // Última busca: se trouxe TUDO (menos que o limite) e o novo termo só a estende, filtra aqui sem ir à API
+  const lastRef = useRef<{ term: string; list: Customer[]; complete: boolean; at: number } | null>(null);
+  // Termos já buscados (voltar com backspace não repete a chamada)
+  const cacheRef = useRef<Map<string, { list: Customer[]; at: number }>>(new Map());
+  const abortRef = useRef<AbortController | null>(null);
   // A busca é assíncrona: usa sempre o callback mais recente, não o do momento da digitação
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -56,28 +63,52 @@ export function CustomerSearchInput({
 
   const query = mode === "phone" ? value.replace(/\D/g, "") : value.trim();
 
+  const matches = (c: Customer, term: string) =>
+    mode === "phone"
+      ? c.attributes.cellphone.replace(/\D/g, "").includes(term)
+      : c.attributes.name.toLowerCase().includes(term.toLowerCase());
+
+  // Resposta pronta (cache ou filtro local) ou null quando precisa ir à API
+  const instant = (term: string): Customer[] | null => {
+    const cached = cacheRef.current.get(term);
+    if (cached && Date.now() - cached.at < CACHE_MS) return cached.list;
+    const last = lastRef.current;
+    if (last?.complete && Date.now() - last.at < CACHE_MS && term.startsWith(last.term)) return last.list.filter((c) => matches(c, term));
+    return null;
+  };
+
   const runSearch = async (term: string, silent = false) => {
     const requestId = ++requestRef.current;
-    setLoading(true);
-    try {
-      const response = await customerService.searchCustomers(term);
-      if (requestId !== requestRef.current) return;
-      setResults(response.data);
-      setActive(-1);
-      if (silent) return;
-      const exact = response.data.filter((c) => c.attributes.cellphone.replace(/\D/g, "") === term);
-      if (autoSelectExact && term.length >= 10 && exact.length === 1) {
-        onSelectRef.current(exact[0]);
-        setOpen(false);
+    abortRef.current?.abort();
+    let list = instant(term);
+    if (!list) {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setLoading(true);
+      try {
+        const response = await customerService.searchCustomers(term, controller.signal);
+        if (requestId !== requestRef.current) return;
+        list = response.data;
+        cacheRef.current.set(term, { list, at: Date.now() });
+        lastRef.current = { term, list, complete: list.length < MAX_RESULTS, at: Date.now() };
+      } catch {
+        if (requestId !== requestRef.current || controller.signal.aborted) return;
+        setResults([]);
+        setLoading(false);
         return;
       }
-      setOpen(true);
-    } catch {
-      if (requestId !== requestRef.current) return;
-      setResults([]);
-    } finally {
-      if (requestId === requestRef.current) setLoading(false);
     }
+    setLoading(false);
+    setResults(list);
+    setActive(-1);
+    if (silent) return;
+    const exact = list.filter((c) => c.attributes.cellphone.replace(/\D/g, "") === term);
+    if (autoSelectExact && term.length >= 10 && exact.length === 1) {
+      onSelectRef.current(exact[0]);
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
   };
 
   // Já deixa a lista inicial carregada ao montar: ao focar o campo vazio ela aparece na hora
@@ -103,7 +134,7 @@ export function CustomerSearchInput({
     }
     // Abre já com "Buscando…" enquanto a resposta não chega
     setOpen(true);
-    timerRef.current = setTimeout(() => runSearch(term), 300);
+    timerRef.current = setTimeout(() => runSearch(term), instant(term) ? 0 : 250);
   };
 
   useEffect(() => {
