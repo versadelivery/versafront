@@ -18,7 +18,7 @@ import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useCart } from '../cart/cart-context'
 import { useParams, useRouter } from 'next/navigation'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CreateOrderRequest, Order } from '@/types/order'
@@ -37,6 +37,7 @@ import { KmDeliveryAddress, KmDeliveryState, emptyKmDeliveryState } from '@/comp
 import { AddressNumberField } from '@/components/address-number-field'
 import { hasAddressNumber, normalizeAddressNumber, splitStreetNumber } from '@/utils/address-number'
 import { SplitPaymentPicker, type SplitValue } from '@/components/payments/split-payment-picker'
+import { sortByPaymentOrder } from '@/lib/payment-order'
 import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
 import { saveKnownNeighborhood } from '@/hooks/use-known-neighborhood'
@@ -489,7 +490,7 @@ export default function CheckoutPage() {
   // Verificar se há métodos de pagamento disponíveis
   // asaas_pix e manual_pix são mutuamente exclusivos: asaas_pix tem prioridade
   const availablePaymentMethods = shopPaymentConfig
-    ? (Object.entries(PAYMENT_LABELS) as [PaymentMethod, any][]).filter(([method]) => {
+    ? sortByPaymentOrder(Object.entries(PAYMENT_LABELS) as [PaymentMethod, any][], shopPaymentConfig.payment_methods_order, ([method]) => method).filter(([method]) => {
         // Pix online é cobrado na criação pelo preço de hoje; o agendado tem o preço refeito na liberação
         if (method === 'asaas_pix') return shopPaymentConfig.asaas_pix && !scheduleActive
         if (method === 'manual_pix') return !shopPaymentConfig.asaas_pix && shopPaymentConfig.manual_pix
@@ -502,15 +503,17 @@ export default function CheckoutPage() {
     .filter(([m]) => (SPLIT_METHODS as readonly string[]).includes(m))
     .map(([m, cfg]) => ({ key: m as SplitMethod, label: cfg.label as string }))
 
-  // Auto-selecionar o primeiro método de pagamento disponível
+  // Auto-selecionar o primeiro método de pagamento disponível (o primeiro da ordem do lojista)
+  // até o cliente escolher um por conta própria
+  const paymentChosenByUser = useRef(false)
   useEffect(() => {
     if (availablePaymentMethods.length > 0) {
       const currentAvailable = availablePaymentMethods.find(([m]) => m === paymentMethod)
-      if (!currentAvailable) {
+      if (!currentAvailable || !paymentChosenByUser.current) {
         setPaymentMethod(availablePaymentMethods[0][0])
       }
     }
-  }, [shopPaymentConfig])
+  }, [shopPaymentConfig, scheduleActive])
 
   // Pré-preencher o endereço do cliente (caderno de endereços da loja, o mesmo que o PDV usa)
   const shopIdForPrefill = shopData?.data?.id
@@ -1702,7 +1705,7 @@ export default function CheckoutPage() {
                 )}
                 {fieldErrors.payment && <p className="text-sm text-red-500">{fieldErrors.payment}</p>}
                 {!split.active && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(Object.entries(PAYMENT_LABELS) as [PaymentMethod, { label: string; icon: React.ReactNode }][]).map(([method, cfg]) => {
+                  {sortByPaymentOrder(Object.entries(PAYMENT_LABELS) as [PaymentMethod, { label: string; icon: React.ReactNode }][], shopPaymentConfig?.payment_methods_order, ([method]) => method).map(([method, cfg]) => {
                     const available = shopPaymentConfig?.[method === 'manual_pix' ? 'manual_pix' : method]
                     if (!available) return null
                     if (method === 'asaas_pix' && scheduleActive) return null
@@ -1711,7 +1714,7 @@ export default function CheckoutPage() {
                     return (
                       <button
                         key={method}
-                        onClick={() => setPaymentMethod(method)}
+                        onClick={() => { paymentChosenByUser.current = true; setPaymentMethod(method) }}
                         className={`relative flex flex-col items-center gap-1.5 py-3 px-2 rounded-md border-2 text-sm font-medium transition-all cursor-pointer ${
                           isSelected
                             ? 'border-primary text-primary'
