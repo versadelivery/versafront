@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Truck, Info, Check, MapPin, AlertCircle } from "lucide-react";
+import { Truck, Info, Check, MapPin, AlertCircle, ChevronDown } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -41,6 +42,7 @@ export function FreeDeliveryFields({
   onNeighborhoodIdsChange,
 }: FreeDeliveryFieldsProps) {
   const { deliveryConfig, neighborhoods, isLoading } = useDelivery();
+  const [expanded, setExpanded] = useState(true);
   const kind = deliveryConfig?.delivery_fee_kind ?? "to_be_agreed";
   const isToBeAgreed = kind === "to_be_agreed";
   const isFixed = kind === "fixed";
@@ -99,6 +101,15 @@ export function FreeDeliveryFields({
     return null;
   })();
 
+  // erro de validação sempre abre a seção
+  const showBody = expanded || Boolean(error);
+  const collapsedText =
+    effectiveScope === "selected_neighborhoods"
+      ? `Bairros selecionados: ${neighborhoodIds.length} de ${neighborhoods.length}`
+      : effectiveScope === "max_distance"
+        ? `Até ${formatKmValue(maxDistanceKm) || "a distância informada"}`
+        : "Em todas as áreas de entrega";
+
   return (
     <div
       className={`rounded-lg border transition-colors ${
@@ -124,13 +135,30 @@ export function FreeDeliveryFields({
           </div>
         </div>
 
+        <div className="flex shrink-0 items-center gap-2">
+          {enabled && !isToBeAgreed && !isLoading && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={showBody}
+              aria-label={showBody ? "Recolher regras do frete grátis" : "Expandir regras do frete grátis"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-black/5 cursor-pointer"
+            >
+              <ChevronDown className={`h-4 w-4 transition-transform ${showBody ? "rotate-180" : ""}`} />
+            </button>
+          )}
         <Switch
           checked={enabled}
           onCheckedChange={handleToggleEnabled}
           disabled={isToBeAgreed && !enabled}
           aria-label="Ativar frete grátis neste produto"
         />
+        </div>
       </div>
+
+      {enabled && !isToBeAgreed && !isLoading && !showBody && (
+        <p className="border-t border-[#009246]/15 px-4 py-2.5 text-xs text-[#006B33]">{collapsedText}</p>
+      )}
 
       {isLoading ? (
         <div className="px-4 pb-4 text-xs text-muted-foreground">Carregando configuração de entrega...</div>
@@ -150,7 +178,7 @@ export function FreeDeliveryFields({
           </div>
         </div>
       ) : (
-        enabled && (
+        enabled && showBody && (
           <div className="space-y-4 border-t border-[#009246]/15 px-4 py-4">
             {isPerNeighborhood && (
               <>
