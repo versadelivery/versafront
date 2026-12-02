@@ -39,6 +39,7 @@ import { hasAddressNumber, normalizeAddressNumber, splitStreetNumber } from '@/u
 import { SplitPaymentPicker, type SplitValue } from '@/components/payments/split-payment-picker'
 import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
+import { saveKnownNeighborhood } from '@/hooks/use-known-neighborhood'
 
 type DeliveryOption = 'delivery' | 'pickup'
 
@@ -540,6 +541,9 @@ export default function CheckoutPage() {
           if (data.address.shop_delivery_neighborhood_id && !selectedNeighborhood) {
             setSelectedNeighborhood(String(data.address.shop_delivery_neighborhood_id))
           }
+          if (data.address.shop_delivery_neighborhood_id) {
+            saveKnownNeighborhood(shopIdForPrefill, data.address.shop_delivery_neighborhood_id)
+          }
           // Cliente recorrente já tem uma localização confirmada: reaproveita o pin
           // em vez de obrigar a refazer a busca no mapa.
           if (data.address.latitude && data.address.longitude) {
@@ -972,6 +976,7 @@ export default function CheckoutPage() {
       const customerPhone = guestPhone.replace(/\D/g, '')
       localStorage.setItem('customer_info', JSON.stringify({ name: guestName.trim(), phone: customerPhone }))
       localStorage.setItem('guest_phone', customerPhone)
+      saveKnownNeighborhood(shopData?.data?.id, neighborhoodId)
 
       if (paymentMethod === 'asaas_pix') {
         if (response.pix_code) {

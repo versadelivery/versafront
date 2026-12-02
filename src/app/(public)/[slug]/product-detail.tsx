@@ -9,7 +9,8 @@ import {
 } from "@/components/ui/sheet";
 import { CatalogItem } from "./types";
 import { formatPrice } from "./format-price";
-import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown, Truck } from "lucide-react";
+import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
+import { useKnownNeighborhood } from "@/hooks/use-known-neighborhood";
 import { cn } from "@/lib/utils";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
 import { wizardAction, chosenSummary } from "@/lib/option-wizard";
@@ -210,7 +211,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
   const deliveryConfig = normalizeStorefrontDeliveryConfig(
     shop?.data?.attributes?.shop_delivery_config?.data?.attributes
   );
-  const freeDeliveryDetail = getStorefrontFreeDeliveryDetail(attributes, deliveryConfig);
+  const knownNeighborhood = useKnownNeighborhood(shop?.data?.id);
+  const freeDeliveryDetail = getStorefrontFreeDeliveryDetail(attributes, deliveryConfig, knownNeighborhood);
   const isUnavailable = !!attributes.has_out_of_stock_ingredient;
   const isWeightBased = attributes.item_type === "weight_per_kg" || attributes.item_type === "weight_per_g";
   const isGrams = attributes.item_type === "weight_per_g";
@@ -468,10 +470,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             )}
 
             {freeDeliveryDetail && (
-              <div className="mt-3 flex items-start gap-2.5 rounded-md border border-[#009246]/25 bg-emerald-50/80 px-3 py-2.5 text-xs text-[#006B33]">
-                <Truck className="h-4 w-4 shrink-0 text-[#009246] mt-0.5" />
-                <span>{freeDeliveryDetail}</span>
-              </div>
+              <p className="mt-3 text-xs font-medium text-[#006B33]">{freeDeliveryDetail}</p>
             )}
           </div>
 

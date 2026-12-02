@@ -273,24 +273,34 @@ export function resolveDeliveryFee(input: {
   return empty;
 }
 
+// Cliente que já tem bairro gravado e mora fora dos bairros do benefício não vê o aviso (não vale para ele)
+function hiddenForKnownNeighborhood(item: FreeDeliveryItemRule, knownNeighborhoodId: string | number | null | undefined): boolean {
+  if ((item.free_delivery_scope || "all_areas") !== "selected_neighborhoods" || !knownNeighborhoodId) return false;
+  return !(item.free_delivery_neighborhood_ids ?? []).some((id) => String(id) === String(knownNeighborhoodId));
+}
+
 export function getStorefrontFreeDeliveryBadge(
   item: FreeDeliveryItemRule | null | undefined,
-  config: NormalizedDeliveryConfig | null | undefined
+  config: NormalizedDeliveryConfig | null | undefined,
+  knownNeighborhoodId?: string | number | null
 ): string | null {
   if (!isItemFreeDeliveryApplicableToShop(item, config) || !item) return null;
+  if (hiddenForKnownNeighborhood(item, knownNeighborhoodId)) return null;
 
   const scope = (item.free_delivery_scope || "all_areas") as FreeDeliveryScope;
   if (scope === "all_areas") return "Frete grátis";
   if (scope === "max_distance") return `Frete grátis até ${formatKmValue(item.free_delivery_max_distance_km)}`;
-  if (scope === "selected_neighborhoods") return "Frete grátis · bairros";
+  if (scope === "selected_neighborhoods") return "Frete grátis em bairros selecionados.";
   return null;
 }
 
 export function getStorefrontFreeDeliveryDetail(
   item: FreeDeliveryItemRule | null | undefined,
-  config: NormalizedDeliveryConfig | null | undefined
+  config: NormalizedDeliveryConfig | null | undefined,
+  knownNeighborhoodId?: string | number | null
 ): string | null {
   if (!isItemFreeDeliveryApplicableToShop(item, config) || !item || !config) return null;
+  if (hiddenForKnownNeighborhood(item, knownNeighborhoodId)) return null;
 
   const scope = (item.free_delivery_scope || "all_areas") as FreeDeliveryScope;
   if (scope === "all_areas") {

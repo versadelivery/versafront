@@ -164,8 +164,13 @@ describe("storefront badges & validation", () => {
         },
         neighborhoodConfig
       ),
-      "Frete grátis · bairros"
+      "Frete grátis em bairros selecionados."
     );
+    const rule = { free_delivery_enabled: true, free_delivery_scope: "selected_neighborhoods", free_delivery_neighborhood_ids: [1] };
+    // cliente com bairro gravado fora do benefício não vê o aviso; dentro dele, vê
+    assert.equal(getStorefrontFreeDeliveryBadge(rule, neighborhoodConfig, 2), null);
+    assert.equal(getStorefrontFreeDeliveryBadge(rule, neighborhoodConfig, 1), "Frete grátis em bairros selecionados.");
+    assert.equal(getStorefrontFreeDeliveryBadge(rule, neighborhoodConfig, null), "Frete grátis em bairros selecionados.");
     assert.equal(
       getStorefrontFreeDeliveryBadge(
         {
