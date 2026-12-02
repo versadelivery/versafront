@@ -88,8 +88,8 @@ export const customerService = {
   },
 
   // PDV: busca por nome/telefone já trazendo o último endereço de entrega (máx. 20)
-  searchCustomers: async (search: string): Promise<CustomersResponse> => {
-    const response = await api.get(API_ENDPOINTS.ADMIN_CUSTOMERS, { params: { search, with_last_address: 1 } });
+  searchCustomers: async (search: string, signal?: AbortSignal): Promise<CustomersResponse> => {
+    const response = await api.get(API_ENDPOINTS.ADMIN_CUSTOMERS, { params: { search, with_last_address: 1 }, signal });
     return response.data;
   },
 
