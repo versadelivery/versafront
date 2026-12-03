@@ -244,7 +244,7 @@ class App:
             ttk.Label(header, text="VersaDelivery", font=("TkDefaultFont", 20, "bold")).pack(side=LEFT)
         ttk.Label(header, text="IMPRESSÃO", foreground=GREEN, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(side=RIGHT, anchor="center")
         if action:
-            ttk.Button(header, text="⚙", style="Secondary.TButton", command=action).pack(side=RIGHT, padx=(0, 12))
+            ttk.Button(header, text="Configurações", style="Secondary.TButton", command=action).pack(side=RIGHT, padx=(0, 12))
 
     def show_login(self, error=None):
         self.clear_body()
