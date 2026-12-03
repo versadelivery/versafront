@@ -103,7 +103,7 @@ jobs:
           name: Conector VersaDelivery para Windows (build ${{ github.run_number }})
           body: "Conector VersaDelivery para Windows 10/11 e Linux. O pacote Linux pode atualizar instalações existentes pelo próprio aplicativo."
           files: |
-            dist/VersaPrintConnectorSetup.exe
+            dist/installer/VersaPrintConnectorSetup.exe
             dist/versa-print-connector-linux.tar.gz
             dist/versa-print-connector-version.txt
           make_latest: true
