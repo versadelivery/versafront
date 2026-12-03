@@ -1,12 +1,13 @@
 // Sons do alerta de "novo pedido". O lojista escolhe um; a lista e a síntese ficam aqui para o hook
 // (que toca em qualquer tela do painel) e o seletor (botão de ouvir) usarem exatamente o mesmo som.
 
-export type NewOrderSoundId = "coins" | "bell" | "doorbell"
+export type NewOrderSoundId = "coins" | "bell" | "doorbell" | "phone"
 
 export const NEW_ORDER_SOUNDS: { id: NewOrderSoundId; label: string }[] = [
   { id: "coins", label: "Moedas" },
   { id: "bell", label: "Sino" },
   { id: "doorbell", label: "Campainha" },
+  { id: "phone", label: "Telefone" },
 ]
 
 export const DEFAULT_NEW_ORDER_SOUND: NewOrderSoundId = "coins"
@@ -46,6 +47,8 @@ export function newOrderNotes(id: NewOrderSoundId): SoundNote[] {
         note(at, 659, 0.55, 0.6, "triangle"),
         note(at + 0.35, 523, 0.75, 0.6, "triangle"),
       ])
+    case "phone":
+      return [] // toca um arquivo, ver SOUND_FILES
     case "coins":
     default:
       // Moedas caindo e uma batida grave de cofre no fim
@@ -82,7 +85,22 @@ export function unlockAudio() {
   if (ctx?.state === "suspended") void ctx.resume().catch(() => {})
 }
 
+// Sons que são arquivo em public/ em vez de síntese
+export const SOUND_FILES: Partial<Record<NewOrderSoundId, string>> = { phone: "/sounds/telefone.mp3" }
+
+let fileAudio: HTMLAudioElement | null = null
+
 export function playNewOrderSound(id: NewOrderSoundId, volume: number): boolean {
+  const file = SOUND_FILES[id]
+  if (file) {
+    if (typeof window === "undefined") return false
+    fileAudio?.pause()
+    fileAudio = new Audio(file)
+    fileAudio.volume = Math.min(1, Math.max(0, volume))
+    fileAudio.playbackRate = 1.3 // acelera sem mudar o tom (preservesPitch é o padrão)
+    void fileAudio.play().catch(() => {})
+    return true
+  }
   const ctx = audioContext()
   if (!ctx) return false
   if (ctx.state === "suspended") void ctx.resume().catch(() => {})
