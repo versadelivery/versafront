@@ -11,7 +11,7 @@ if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-Copy-Item "$PSScriptRoot\app.py", "$PSScriptRoot\receipt.py", "$PSScriptRoot\requirements.txt" -Destination $AppDir -Force
+Copy-Item "$PSScriptRoot\app.py", "$PSScriptRoot\receipt.py", "$PSScriptRoot\requirements.txt", "$PSScriptRoot\VERSION" -Destination $AppDir -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $AppDir "assets") | Out-Null
 Copy-Item "$PSScriptRoot\assets\logo-connector.png" -Destination (Join-Path $AppDir "assets") -Force
 Copy-Item "$PSScriptRoot\uninstall.ps1" -Destination $AppDir -Force

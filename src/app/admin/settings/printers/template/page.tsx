@@ -13,7 +13,7 @@ import {
 } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDown, ArrowLeft, GripVertical, Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, GripVertical, Plus, Printer, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { usePrinterConfig } from '@/hooks/use-printer-config';
@@ -21,6 +21,7 @@ import { updatePrinterConfig } from '@/services/printer-config';
 import {
   ReceiptTemplateField,
   ReceiptTemplateGroup,
+  ReceiptTemplate,
   RECEIPT_TEMPLATE_FIELDS,
 } from '@/utils/receipt-template';
 
@@ -29,6 +30,84 @@ const sections: { key: ReceiptTemplateGroup; label: string; note: string }[] = [
   { key: 'item_fields', label: 'Dados de cada item', note: 'Repetido para cada produto' },
   { key: 'after_items', label: 'Final do cupom', note: 'Observações, valores e pagamento' },
 ];
+
+const previewValues: Record<ReceiptTemplateField, { text: string; emphasis?: boolean; centered?: boolean }> = {
+  shop_name: { text: 'BISTRÔ DA PRAÇA', emphasis: true, centered: true },
+  shop_address: { text: 'Rua das Flores, 125', centered: true },
+  shop_document: { text: 'CNPJ: 12.345.678/0001-90', centered: true },
+  order_number: { text: 'PEDIDO #1048', emphasis: true, centered: true },
+  order_datetime: { text: '02/12/2026 · 19:42' },
+  order_type: { text: '[ DELIVERY ]', emphasis: true, centered: true },
+  delivery_person: { text: 'Entregador: Marcos' },
+  customer_name: { text: 'Cliente: Ana Souza' },
+  customer_phone: { text: 'Telefone: (11) 99999-1234' },
+  delivery_address: { text: 'Rua das Flores, 125' },
+  delivery_neighborhood: { text: 'Bairro: Centro' },
+  delivery_complement: { text: 'Complemento: ap. 34' },
+  delivery_reference: { text: 'Referência: portão preto' },
+  items_title: { text: 'ITENS DO PEDIDO', emphasis: true, centered: true },
+  item_name: { text: 'X-Burger Artesanal', emphasis: true },
+  item_quantity: { text: 'Quantidade: 2 un.' },
+  item_unit_price: { text: 'Unitário: R$ 28,00' },
+  item_preparation: { text: 'Preparo: sem cebola' },
+  item_assembly: { text: 'Montagem: pão, carne e queijo' },
+  item_additions: { text: 'Adicionais: bacon e cheddar' },
+  item_observation: { text: 'Obs: sem tomate' },
+  item_subtotal: { text: 'Valor: R$ 56,00', emphasis: true },
+  order_observation: { text: 'Obs. do pedido: entregar na portaria' },
+  subtotal: { text: 'Produtos: R$ 56,00' },
+  delivery_fee: { text: 'Entrega: R$ 6,00' },
+  discount: { text: 'Desconto: -R$ 5,00' },
+  adjustments: { text: 'Ajuste: +R$ 0,00' },
+  total: { text: 'TOTAL: R$ 57,00', emphasis: true },
+  payment_method: { text: 'Pagamento: PIX' },
+  change_for: { text: 'Troco para: R$ 100,00' },
+  footer: { text: 'Obrigado pela preferência!', centered: true },
+};
+
+function ReceiptPreview({ template, mode }: { template: ReceiptTemplate; mode: 'summary' | 'complete' }) {
+  const empty = !Object.values(template).some(fields => fields.length > 0);
+  const line = (field: ReceiptTemplateField, key: string) => {
+    const value = previewValues[field];
+    return <p key={key} className={`my-0 break-words leading-[1.45] ${value.emphasis ? 'font-bold' : ''} ${value.centered ? 'text-center' : ''}`}>{value.text}</p>;
+  };
+
+  return (
+    <div aria-label={`Prévia do cupom ${mode === 'summary' ? 'resumido' : 'completo'}`} className="mx-auto w-full max-w-[300px] border border-[#d8d5cf] bg-white px-4 py-4 font-mono text-[11px] text-[#292724] shadow-sm">
+      {empty ? <p className="my-0 py-8 text-center text-xs text-gray-500">Nenhum campo selecionado. O cupom ficará vazio.</p> : <>
+        <div className="space-y-1">{template.before_items.map((field, index) => line(field, `before-${field}-${index}`))}</div>
+        {template.item_fields.length > 0 && <>
+          <div className="my-3 border-t border-dashed border-[#aaa59d]" />
+          {[0, 1].map(itemIndex => (
+            <div key={itemIndex} className="space-y-1">
+              {template.item_fields.map((field, index) => {
+                if (field === 'item_name' && itemIndex === 1) {
+                  return <p key={`item-${itemIndex}-${field}-${index}`} className="my-0 break-words font-bold leading-[1.45]">Batata frita média</p>;
+                }
+                const value = previewValues[field];
+                const text = itemIndex === 1 ? ({
+                  item_quantity: 'Quantidade: 1 un.',
+                  item_unit_price: 'Unitário: R$ 18,00',
+                  item_preparation: 'Preparo: bem passada',
+                  item_assembly: 'Montagem: tradicional',
+                  item_additions: 'Adicionais: queijo',
+                  item_observation: 'Obs: sem sal',
+                  item_subtotal: 'Valor: R$ 18,00',
+                } as Partial<Record<ReceiptTemplateField, string>>)[field] || value.text : value.text;
+                return <p key={`item-${itemIndex}-${field}-${index}`} className={`my-0 break-words leading-[1.45] ${value.emphasis ? 'font-bold' : ''}`}>{text}</p>;
+              })}
+              {itemIndex === 0 && <div className="my-2 border-t border-dotted border-[#c4c0b9]" />}
+            </div>
+          ))}
+        </>}
+        {template.after_items.length > 0 && <>
+          <div className="my-3 border-t border-dashed border-[#aaa59d]" />
+          <div className="space-y-1">{template.after_items.map((field, index) => line(field, `after-${field}-${index}`))}</div>
+        </>}
+      </>}
+    </div>
+  );
+}
 
 function SortableField({ field, label, onRemove }: { field: ReceiptTemplateField; label: string; onRemove: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: field });
@@ -67,8 +146,6 @@ export default function PrinterTemplateSettingsPage() {
   const fieldOptions = RECEIPT_TEMPLATE_FIELDS[group];
   const selectedOptions = useMemo(() => fields.map(key => fieldOptions.find(field => field.key === key)).filter(Boolean), [fields, fieldOptions]);
   const addableFields = fieldOptions.filter(option => !fields.includes(option.key));
-  const selectedSection = sections.find(section => section.key === group)!;
-
   const setFields = (next: ReceiptTemplateField[]) => {
     setDraft(current => ({
       ...current,
@@ -148,14 +225,10 @@ export default function PrinterTemplateSettingsPage() {
           </section>
 
           <aside>
-            <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-gray-900">Ordem atual</h2><span className="text-xs text-gray-500">{mode === 'summary' ? 'Resumido' : 'Completo'}</span></div>
-            <p className="mt-1 text-sm text-gray-500">Prévia da posição dos campos em “{selectedSection.label}”.</p>
-            <div className="mt-3 border-y border-gray-200 bg-white px-4 py-2">
-              {selectedOptions.length ? selectedOptions.map((option, index) => option && <div key={option.key} className="flex items-center gap-3 border-b border-dashed border-gray-200 py-3 last:border-0">
-                <span className="w-5 text-right text-xs tabular-nums text-gray-400">{index + 1}</span><span className="min-w-0 flex-1 truncate text-sm text-gray-800">{option.label}</span>{index < selectedOptions.length - 1 && <ArrowDown className="h-3.5 w-3.5 text-gray-300" />}
-              </div>) : <p className="py-4 text-sm text-gray-500">Esta seção ficará vazia.</p>}
-            </div>
-            <p className="mt-3 text-xs leading-5 text-gray-500">Campos sem informação no pedido são omitidos automaticamente da impressão.</p>
+            <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-gray-900">Prévia do cupom</h2><span className="text-xs text-gray-500">{mode === 'summary' ? 'Resumido' : 'Completo'}</span></div>
+            <p className="mt-1 text-sm text-gray-500">Exemplo visual com a ordem e os campos escolhidos.</p>
+            <div className="mt-3"><ReceiptPreview template={draft[configKey]} mode={mode} /></div>
+            <p className="mt-3 text-xs leading-5 text-gray-500">Os dados e valores são ilustrativos. Campos sem informação no pedido real são omitidos na impressão.</p>
           </aside>
         </div>
       </div>

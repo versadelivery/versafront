@@ -2,14 +2,18 @@
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+from io import BytesIO
 from tkinter import BOTH, END, LEFT, RIGHT, X, PhotoImage, StringVar, Tk, Text, ttk, messagebox
 from PIL import Image
 try:
@@ -30,6 +34,7 @@ GREEN_DARK = "#006B39"
 INK = "#18221D"
 MUTED = "#65716B"
 SURFACE = "#F4F7F5"
+GITHUB_RELEASES_URL = "https://api.github.com/repos/versadelivery/versafront/releases?per_page=20"
 PAPER_OPTIONS = {"Automático (80 mm)": DEFAULT_WIDTH, "58 mm": 384, "80 mm": 576}
 if os.name == "nt":
     CONFIG_FILE = Path(os.environ["LOCALAPPDATA"]) / "VersaPrintConnector" / "config.json"
@@ -100,16 +105,31 @@ def print_raw(printer, data, title="VersaDelivery"):
 class Connector:
     def __init__(self, events):
         self.events, self.stop_event, self.token = events, threading.Event(), None
+        self.printer = ""
+        self.paper_width = DEFAULT_WIDTH
+        self.worker = None
 
-    def start(self, email, password, printer, paper_width):
-        self.api_url, self.printer, self.paper_width = API_URL, printer, paper_width
+    def login(self, email, password):
+        self.stop_event.set()
+        if self.worker and self.worker.is_alive():
+            self.worker.join(timeout=4)
+        self.api_url = API_URL
         _, payload = http("POST", f"{self.api_url}/login", body={"email": email.strip().lower(), "password": password}, timeout=15)
         self.token = payload["token"]
+
+    def configure_printer(self, printer, paper_width):
+        self.printer, self.paper_width = printer, paper_width
+        if not printer or not self.token:
+            self.stop_event.set()
+            return
         self.stop_event.clear()
-        threading.Thread(target=self.loop, daemon=True).start()
+        if not self.worker or not self.worker.is_alive():
+            self.worker = threading.Thread(target=self.loop, daemon=True)
+            self.worker.start()
 
     def stop(self):
         self.stop_event.set()
+        self.token = None
 
     def request(self, method, path, **kwargs):
         return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"))
@@ -137,35 +157,49 @@ class Connector:
 class App:
     def __init__(self, start_in_background=False):
         self.root = Tk(); self.root.title("VersaDelivery · Impressão")
-        self.root.geometry("700x650"); self.root.minsize(620, 580); self.root.configure(bg=SURFACE)
+        self.root.geometry("820x680"); self.root.minsize(680, 580); self.root.configure(bg=SURFACE)
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.tray_icon = None
         self.window_icon = None
         self.events, self.connector = queue.Queue(), Connector(queue.Queue())
         self.connector.events = self.events
         saved = self.load_config()
-        self.email, self.password = StringVar(), StringVar()
-        self.printer = StringVar(value=saved.get("printer", "")); self.paper_width = StringVar(value=saved.get("paper_width", "Automático (80 mm)")); self.status = StringVar(value="Desconectado")
+        self.email = StringVar(value=saved.get("email", ""))
+        self.password = StringVar()
+        self.printer = StringVar(value=saved.get("printer", ""))
+        self.paper_width = StringVar(value=saved.get("paper_width", "Automático (80 mm)"))
+        self.status = StringVar(value="Desconectado")
+        self.logged_in = False
         self.connected = False
         self.start_in_background = start_in_background
-        self.build(); self.refresh_printers(); self.create_tray_icon(); self.root.after(250, self.process_events)
-        saved_email = saved.get("email", "")
+        self.activity = []
+        self.latest_release = None
+        self.update_result = None
+        self.installed_version = self.read_version()
+        self.body = None
+        self.build_styles()
+        self.refresh_printer_names()
+        self.create_tray_icon()
+        self.root.after(250, self.process_events)
+        saved_email = self.email.get()
         try:
             saved_password = keyring.get_password("VersaPrintConnector", saved_email) if saved_email and keyring else None
         except Exception:
             saved_password = None
-        if start_in_background and saved_email and saved_password and self.printer.get():
-            self.email.set(saved_email)
+        if saved_email and saved_password:
             self.password.set(saved_password)
-            self.root.after_idle(self.root.withdraw)
-            self.root.after(150, lambda: self.connect(automatic=True))
+            self.show_dashboard("Reconectando à sua loja…")
+            self.root.after(150, lambda: self.login(automatic=True))
+        else:
+            self.show_login()
+        self.check_for_updates()
 
     @staticmethod
     def load_config():
         try: return json.loads(CONFIG_FILE.read_text())
         except Exception: return {}
 
-    def build(self):
+    def build_styles(self):
         style = ttk.Style(self.root); style.theme_use("clam")
         try:
             self.window_icon = PhotoImage(file=self.asset_path("versa-icon.png"))
@@ -183,53 +217,353 @@ class App:
         style.configure("Primary.TButton", background=GREEN, foreground="white", padding=(16, 10), borderwidth=0, font=("TkDefaultFont", 10, "bold"))
         style.map("Primary.TButton", background=[("active", GREEN_DARK), ("disabled", "#A7C7B5")])
         style.configure("Secondary.TButton", background="white", foreground=INK, padding=(12, 9), bordercolor="#DDE5E0")
+        style.configure("Card.TButton", background="white", foreground=INK, padding=(12, 9), bordercolor="#E3EAE6")
+        style.configure("Title.TLabel", background=SURFACE, foreground=INK, font=("TkDefaultFont", 22, "bold"))
+        style.configure("Body.TLabel", background=SURFACE, foreground=MUTED, font=("TkDefaultFont", 10))
 
-        shell = ttk.Frame(self.root, padding=24); shell.pack(fill=BOTH, expand=True)
-        header = ttk.Frame(shell); header.pack(fill=X, pady=(0, 20))
-        logo_path = self.asset_path("logo-connector.png")
+    def clear_body(self):
+        if self.body:
+            self.body.destroy()
+        self.log = None
+        self.update_button = None
+        self.update_status = None
+        self.settings_update_button = None
+        self.settings_update_status = None
+        self.dashboard_status = None
+        self.dashboard_description = None
+        self.dashboard_dot = None
+        self.body = ttk.Frame(self.root, padding=24)
+        self.body.pack(fill=BOTH, expand=True)
+
+    def render_brand(self, parent, action=None):
+        header = ttk.Frame(parent); header.pack(fill=X, pady=(0, 20))
         try:
-            self.logo_image = PhotoImage(file=logo_path)
+            self.logo_image = PhotoImage(file=self.asset_path("logo-connector.png"))
             ttk.Label(header, image=self.logo_image).pack(side=LEFT, anchor="center")
         except Exception:
             ttk.Label(header, text="VersaDelivery", font=("TkDefaultFont", 20, "bold")).pack(side=LEFT)
         ttk.Label(header, text="IMPRESSÃO", foreground=GREEN, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(side=RIGHT, anchor="center")
+        if action:
+            ttk.Button(header, text="⚙", style="Secondary.TButton", command=action).pack(side=RIGHT, padx=(0, 12))
 
-        ttk.Label(shell, text="Impressora de pedidos", font=("TkDefaultFont", 20, "bold")).pack(anchor="w")
-        ttk.Label(shell, text="Conecte sua loja e deixe os pedidos seguirem direto para a impressora.", style="Muted.TLabel", wraplength=620).pack(anchor="w", pady=(5, 18))
+    def show_login(self, error=None):
+        self.clear_body()
+        shell = self.body
+        self.render_brand(shell)
+        card = ttk.Frame(shell, style="Card.TFrame", padding=28)
+        card.pack(fill=X, expand=False, pady=(22, 0))
+        ttk.Label(card, text="Acesse sua conta", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(card, text="Entre uma vez para manter o conector ligado à sua loja.", style="Muted.TLabel", wraplength=620).pack(anchor="w", pady=(7, 24))
+        form = ttk.Frame(card, style="Card.TFrame"); form.pack(fill=X)
+        ttk.Label(form, text="E-mail da loja", style="Card.TLabel").pack(anchor="w", pady=(0, 5))
+        ttk.Entry(form, textvariable=self.email).pack(fill=X, pady=(0, 14))
+        ttk.Label(form, text="Senha", style="Card.TLabel").pack(anchor="w", pady=(0, 5))
+        ttk.Entry(form, textvariable=self.password, show="•").pack(fill=X)
+        self.login_error = StringVar(value=error or "")
+        ttk.Label(card, textvariable=self.login_error, foreground="#B42318", background="white", wraplength=620).pack(anchor="w", pady=(12, 0))
+        self.login_button = ttk.Button(card, text="Entrar", style="Primary.TButton", command=self.login)
+        self.login_button.pack(anchor="e", pady=(18, 0))
+        ttk.Label(shell, text="Suas credenciais ficam salvas com segurança neste computador.", style="Muted.TLabel").pack(anchor="w", pady=(18, 0))
+
+    def show_dashboard(self, headline=None):
+        self.clear_body()
+        shell = self.body
+        self.render_brand(shell, self.show_settings)
+        top = ttk.Frame(shell); top.pack(fill=X, pady=(0, 18))
+        ttk.Label(top, text="Pedidos", style="Title.TLabel").pack(side=LEFT)
+        account = self.email.get().strip()
+        ttk.Label(top, text=account, style="Muted.TLabel").pack(side=RIGHT, anchor="s", pady=(0, 4))
+
+        card = ttk.Frame(shell, style="Card.TFrame", padding=22); card.pack(fill=X)
+        status_row = ttk.Frame(card, style="Card.TFrame"); status_row.pack(fill=X)
+        dot = "●" if self.connected else "○"
+        dot_color = GREEN if self.connected else "#9AA69F"
+        self.dashboard_dot = ttk.Label(status_row, text=dot, foreground=dot_color, background="white", font=("TkDefaultFont", 16, "bold"))
+        self.dashboard_dot.pack(side=LEFT, padx=(0, 10))
+        state_text = "Conectado e aguardando pedidos" if self.connected else (headline or "Conta conectada")
+        self.dashboard_status = ttk.Label(status_row, text=state_text, style="Section.TLabel")
+        self.dashboard_status.pack(side=LEFT)
+        if not self.printer.get():
+            ttk.Label(card, text="Escolha uma impressora nas configurações para começar a receber pedidos.", style="Muted.TLabel", wraplength=680).pack(anchor="w", pady=(12, 0))
+            ttk.Button(card, text="Configurar impressora", style="Secondary.TButton", command=self.show_settings).pack(anchor="w", pady=(14, 0))
+        elif not self.connected:
+            self.dashboard_description = ttk.Label(card, text=headline or "A conexão com a fila de impressão está sendo iniciada.", style="Muted.TLabel")
+            self.dashboard_description.pack(anchor="w", pady=(10, 0))
+        else:
+            self.dashboard_description = ttk.Label(card, text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}", style="Muted.TLabel")
+            self.dashboard_description.pack(anchor="w", pady=(10, 0))
+
+        activity_header = ttk.Frame(shell); activity_header.pack(fill=X, pady=(23, 8))
+        ttk.Label(activity_header, text="ATIVIDADE RECENTE", foreground=MUTED, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(side=LEFT)
+        ttk.Label(activity_header, text=f"Versão {self.installed_version}", style="Muted.TLabel").pack(side=RIGHT)
+        log_frame = ttk.Frame(shell, style="Card.TFrame", padding=2); log_frame.pack(fill=BOTH, expand=True)
+        self.log = Text(log_frame, height=10, state="disabled", font=("TkFixedFont", 9), bg="white", fg=INK, relief="flat", padx=12, pady=10, wrap="word", insertbackground=GREEN)
+        self.log.pack(fill=BOTH, expand=True)
+        self.log.config(state="normal")
+        for line in self.activity[-100:]:
+            self.log.insert(END, f"{line}\n")
+        self.log.config(state="disabled")
+
+        bottom = ttk.Frame(shell); bottom.pack(fill=X, pady=(12, 0))
+        self.update_status = StringVar(value="Verificando atualizações…")
+        ttk.Label(bottom, textvariable=self.update_status, style="Muted.TLabel").pack(side=LEFT)
+        self.update_button = ttk.Button(bottom, text="Verificar atualizações", style="Secondary.TButton", command=self.check_for_updates)
+        self.update_button.pack(side=RIGHT)
+        ttk.Button(bottom, text="Minimizar", style="Secondary.TButton", command=self.minimize).pack(side=RIGHT, padx=(0, 8))
+        if self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
+            self.show_update_available()
+        elif self.update_result == "current":
+            self.update_status.set(f"Você já está na versão mais recente ({self.installed_version})")
+        elif self.update_result:
+            self.update_status.set(self.update_result)
+
+    def show_update_available(self):
+        message = f"Versão {self.latest_release['version']} disponível"
+        if self.update_status and self.update_button:
+            self.update_status.set(message)
+            self.update_button.config(text="Atualizar agora", command=self.install_update, style="Primary.TButton", state="normal")
+        if self.settings_update_status and self.settings_update_button:
+            self.settings_update_status.set(message)
+            self.settings_update_button.config(text="Atualizar agora", command=self.install_update, style="Primary.TButton", state="normal")
+
+    def current_update_widgets(self):
+        if self.update_button:
+            return self.update_status, self.update_button
+        if self.settings_update_button:
+            return self.settings_update_status, self.settings_update_button
+        return None, None
+
+    def show_settings(self):
+        if not self.logged_in:
+            self.show_login()
+            return
+        self.clear_body()
+        shell = self.body
+        self.render_brand(shell)
+        heading = ttk.Frame(shell); heading.pack(fill=X, pady=(0, 18))
+        ttk.Button(heading, text="← Voltar", style="Secondary.TButton", command=self.show_dashboard).pack(side=LEFT)
+        ttk.Label(heading, text="Configurações", style="Title.TLabel").pack(side=LEFT, padx=(14, 0))
+
+        account = ttk.Frame(shell, style="Card.TFrame", padding=20); account.pack(fill=X, pady=(0, 14))
+        ttk.Label(account, text="CONTA", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(account, text=self.email.get(), style="Card.TLabel").pack(anchor="w", pady=(12, 0))
+        ttk.Button(account, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(anchor="e", pady=(10, 0))
 
         card = ttk.Frame(shell, style="Card.TFrame", padding=20); card.pack(fill=X)
-        ttk.Label(card, text="CONEXÃO", style="Section.TLabel").pack(anchor="w", pady=(0, 14))
+        ttk.Label(card, text="IMPRESSORA", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
         form = ttk.Frame(card, style="Card.TFrame"); form.pack(fill=X)
-        ttk.Label(form, text="E-mail da loja", style="Card.TLabel").grid(row=0, column=0, sticky="w", pady=6)
-        ttk.Entry(form, textvariable=self.email).grid(row=1, column=0, sticky="ew", pady=(4, 12))
-        ttk.Label(form, text="Senha", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=6)
-        ttk.Entry(form, textvariable=self.password, show="•").grid(row=3, column=0, sticky="ew", pady=(4, 12))
-        ttk.Label(form, text="Impressora", style="Card.TLabel").grid(row=4, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Impressora", style="Card.TLabel").grid(row=0, column=0, sticky="w", pady=5)
         self.printers = ttk.Combobox(form, textvariable=self.printer, state="readonly")
-        self.printers.grid(row=5, column=0, sticky="ew", pady=(4, 12))
-        ttk.Label(form, text="Largura do papel", style="Card.TLabel").grid(row=6, column=0, sticky="w", pady=6)
+        self.printers.grid(row=1, column=0, sticky="ew", pady=(3, 10))
+        self.refresh_printer_names()
+        ttk.Label(form, text="Largura do papel", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=5)
         self.paper_widths = ttk.Combobox(form, textvariable=self.paper_width, values=list(PAPER_OPTIONS), state="readonly")
-        self.paper_widths.grid(row=7, column=0, sticky="ew", pady=(4, 4)); form.columnconfigure(0, weight=1)
-
-        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(15, 0))
-        self.connect_button = ttk.Button(actions, text="Conectar à loja", style="Primary.TButton", command=self.connect); self.connect_button.pack(side=LEFT)
-        ttk.Button(actions, text="Atualizar lista", style="Secondary.TButton", command=self.refresh_printers).pack(side=LEFT, padx=8)
+        self.paper_widths.grid(row=3, column=0, sticky="ew", pady=(3, 5)); form.columnconfigure(0, weight=1)
+        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(12, 0))
+        ttk.Button(actions, text="Atualizar lista", style="Secondary.TButton", command=self.refresh_printer_names).pack(side=LEFT)
         ttk.Button(actions, text="Imprimir teste", style="Secondary.TButton", command=self.test).pack(side=RIGHT)
+        ttk.Button(actions, text="Salvar impressora", style="Primary.TButton", command=self.save_printer).pack(side=RIGHT, padx=(0, 8))
 
-        state = ttk.Frame(shell); state.pack(fill=X, pady=(17, 8))
-        self.status_dot = ttk.Label(state, text="●", foreground="#8A9690", font=("TkDefaultFont", 12))
-        self.status_dot.pack(side=LEFT, padx=(0, 7))
-        ttk.Label(state, textvariable=self.status, font=("TkDefaultFont", 10, "bold")).pack(side=LEFT)
-        ttk.Label(state, text="Fechar mantém a impressão ativa na bandeja do Windows.", style="Muted.TLabel").pack(side=RIGHT)
+        version = ttk.Frame(shell, style="Card.TFrame", padding=16); version.pack(fill=X, pady=(14, 0))
+        ttk.Label(version, text=f"Conector VersaDelivery · versão {self.installed_version}", style="Card.TLabel").pack(side=LEFT)
+        settings_update_message = "Verificando atualizações…"
+        if self.update_result == "current":
+            settings_update_message = f"Você já está na versão mais recente ({self.installed_version})"
+        elif self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
+            settings_update_message = f"Versão {self.latest_release['version']} disponível"
+        elif self.update_result:
+            settings_update_message = self.update_result
+        self.settings_update_status = StringVar(value=settings_update_message)
+        ttk.Label(version, textvariable=self.settings_update_status, style="Muted.TLabel").pack(side=LEFT, padx=(14, 0))
+        self.settings_update_button = ttk.Button(version, text="Verificar atualização", style="Secondary.TButton", command=self.check_for_updates)
+        self.settings_update_button.pack(side=RIGHT)
+        if self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
+            self.show_update_available()
 
-        ttk.Label(shell, text="ATIVIDADE RECENTE", foreground=MUTED, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(anchor="w", pady=(8, 7))
-        log_frame = ttk.Frame(shell, style="Card.TFrame", padding=2); log_frame.pack(fill=BOTH, expand=True)
-        self.log = Text(log_frame, height=9, state="disabled", font=("TkFixedFont", 9), bg="white", fg=INK, relief="flat", padx=12, pady=10, wrap="word", insertbackground=GREEN)
-        self.log.pack(fill=BOTH, expand=True)
-        bottom = ttk.Frame(shell); bottom.pack(fill=X, pady=(12, 0))
-        ttk.Label(bottom, text="VersaDelivery · Conector de impressão", style="Muted.TLabel").pack(side=LEFT)
-        ttk.Button(bottom, text="Minimizar na bandeja", style="Secondary.TButton", command=self.minimize).pack(side=RIGHT, padx=(8, 0))
-        ttk.Button(bottom, text="Desconectar e sair", style="Secondary.TButton", command=self.quit).pack(side=RIGHT)
+    def refresh_printer_names(self):
+        try:
+            names = list_printers()
+        except Exception as error:
+            names = []
+            self.add_activity(f"Não foi possível consultar impressoras: {error}")
+        if hasattr(self, "printers"):
+            self.printers["values"] = names
+        if names and self.printer.get() not in names:
+            self.printer.set(names[0])
+
+    def save_printer(self):
+        if not self.printer.get():
+            messagebox.showwarning("Impressora necessária", "Escolha uma impressora antes de salvar.")
+            return
+        if self.paper_width.get() not in PAPER_OPTIONS:
+            self.paper_width.set("Automático (80 mm)")
+        saved = self.load_config()
+        saved.update({"email": self.email.get().strip().lower(), "printer": self.printer.get(), "paper_width": self.paper_width.get()})
+        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps(saved))
+        self.connector.configure_printer(self.printer.get(), PAPER_OPTIONS[self.paper_width.get()])
+        self.connected = True
+        self.status.set("Conectado e aguardando pedidos")
+        self.add_activity(f"Impressora configurada: {self.printer.get()}")
+        self.show_dashboard("Conectado e aguardando pedidos")
+
+    def logout(self):
+        self.connector.stop()
+        self.connected = False
+        try:
+            if keyring and self.email.get():
+                keyring.delete_password("VersaPrintConnector", self.email.get().strip().lower())
+        except Exception:
+            pass
+        saved = self.load_config()
+        saved.pop("email", None)
+        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps(saved))
+        self.email.set(""); self.password.set(""); self.logged_in = False
+        self.show_login()
+
+    @staticmethod
+    def read_version():
+        try:
+            base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+            return (base / "VERSION").read_text().strip()
+        except Exception:
+            return "0.0.0"
+
+    @staticmethod
+    def version_tuple(value):
+        try:
+            return tuple(int(part) for part in value.strip().lstrip("v").split("."))
+        except Exception:
+            return (0,)
+
+    @classmethod
+    def is_newer(cls, candidate, current):
+        return cls.version_tuple(candidate) > cls.version_tuple(current)
+
+    def check_for_updates(self):
+        status_widget, button = self.current_update_widgets()
+        if button:
+            button.config(state="disabled")
+        if status_widget:
+            status_widget.set("Verificando atualizações…")
+
+        def check():
+            try:
+                request = urllib.request.Request(GITHUB_RELEASES_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "VersaPrintConnector"})
+                with urllib.request.urlopen(request, timeout=12) as response:
+                    releases = json.loads(response.read())
+                release = next((item for item in releases if item.get("tag_name", "").startswith("versa-print-connector-")), None)
+                if not release:
+                    raise RuntimeError("Ainda não há uma versão publicada para o conector.")
+                assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+                version_url = assets.get("versa-print-connector-version.txt")
+                version = ""
+                if version_url:
+                    with urllib.request.urlopen(version_url, timeout=12) as response:
+                        version = response.read().decode().strip()
+                if not version:
+                    version = release.get("name", "").rsplit(" ", 1)[-1].rstrip(")")
+                package_name = "VersaPrintConnectorSetup.exe" if os.name == "nt" else "versa-print-connector-linux.tar.gz"
+                package_url = assets.get(package_name)
+                if not version or not package_url:
+                    raise RuntimeError("A versão mais recente ainda não tem um instalador disponível para este sistema.")
+                self.events.put(("update_checked", {"version": version, "url": package_url, "release_url": release.get("html_url")}))
+            except Exception as error:
+                self.events.put(("update_check_error", str(error)))
+        threading.Thread(target=check, daemon=True).start()
+
+    def install_update(self):
+        if not self.latest_release:
+            self.check_for_updates()
+            return
+        status_widget, button = self.current_update_widgets()
+        if button:
+            button.config(state="disabled", text="Baixando atualização…")
+        if status_widget:
+            status_widget.set(f"Baixando versão {self.latest_release['version']}…")
+
+        def download():
+            try:
+                request = urllib.request.Request(self.latest_release["url"], headers={"User-Agent": "VersaPrintConnector"})
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    payload = response.read()
+                if os.name == "nt":
+                    path = Path(tempfile.gettempdir()) / "VersaPrintConnectorSetup.exe"
+                    path.write_bytes(payload)
+                    self.events.put(("update_ready", {"installer": str(path)}))
+                    return
+                stage = Path(tempfile.mkdtemp(prefix="versa-print-connector-update-"))
+                expected = {"app.py", "receipt.py", "VERSION", "assets/logo-connector.png", "assets/versa-icon.png"}
+                with tarfile.open(fileobj=BytesIO(payload), mode="r:gz") as archive:
+                    for member in archive.getmembers():
+                        relative = Path(member.name)
+                        if relative.is_absolute() or ".." in relative.parts or not member.isfile():
+                            continue
+                        local = Path(*relative.parts[1:]) if relative.parts and relative.parts[0] == "versa-print-connector" else relative
+                        if local.as_posix() not in expected:
+                            continue
+                        source = archive.extractfile(member)
+                        if source:
+                            destination = stage / local
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            destination.write_bytes(source.read())
+                if not all((stage / name).is_file() for name in ("app.py", "receipt.py", "VERSION")):
+                    shutil.rmtree(stage, ignore_errors=True)
+                    raise RuntimeError("O pacote baixado está incompleto.")
+                self.events.put(("update_ready", {"stage": str(stage)}))
+            except Exception as error:
+                self.events.put(("update_error", str(error)))
+        threading.Thread(target=download, daemon=True).start()
+
+    def launch_update(self, payload):
+        if os.name == "nt":
+            subprocess.Popen([payload["installer"], "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.quit()
+            return
+        app_dir = Path(__file__).resolve().parent
+        stage = payload["stage"]
+        updater = Path(stage) / "apply_update.py"
+        updater.write_text('''import shutil, subprocess, sys, time\nfrom pathlib import Path\nstage, app_dir, python = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]\ntime.sleep(1)\nfor relative in ("app.py", "receipt.py", "VERSION", "assets/logo-connector.png", "assets/versa-icon.png"):\n    source = stage / relative\n    if source.is_file():\n        target = app_dir / relative\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(source, target)\nsubprocess.Popen([python, str(app_dir / "app.py"), "--background"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)\nshutil.rmtree(stage, ignore_errors=True)\n''')
+        subprocess.Popen([sys.executable, str(updater), stage, str(app_dir), sys.executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.quit()
+
+    def add_activity(self, message):
+        line = f"[{datetime.now():%H:%M:%S}] {message}"
+        self.activity.append(line)
+        self.activity = self.activity[-200:]
+        try:
+            if self.log and self.log.winfo_exists():
+                self.log.config(state="normal"); self.log.insert(END, f"{line}\n"); self.log.see(END); self.log.config(state="disabled")
+        except Exception:
+            pass
+
+    def login(self, automatic=False):
+        email, password = self.email.get().strip().lower(), self.password.get()
+        printer = self.printer.get()
+        paper_label = self.paper_width.get()
+        if not email or not password:
+            self.login_error.set("Informe o e-mail e a senha da sua conta.")
+            return
+        if hasattr(self, "login_button"):
+            self.login_button.config(text="Entrando…", state="disabled")
+
+        def authenticate():
+            try:
+                self.connector.login(email, password)
+                if not keyring:
+                    raise RuntimeError("O armazenamento seguro de credenciais não está instalado.")
+                keyring.set_password("VersaPrintConnector", email, password)
+                saved = self.load_config()
+                saved.update({"email": email, "printer": printer, "paper_width": paper_label})
+                CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+                CONFIG_FILE.write_text(json.dumps(saved))
+                if printer:
+                    self.connector.configure_printer(printer, PAPER_OPTIONS.get(paper_label, DEFAULT_WIDTH))
+                self.events.put(("login_success", automatic))
+            except Exception as error:
+                self.events.put(("login_error", (str(error), automatic)))
+        threading.Thread(target=authenticate, daemon=True).start()
 
     @staticmethod
     def asset_path(name):
@@ -250,41 +584,6 @@ class App:
         except Exception as error:
             self.events.put(("log", f"Não foi possível iniciar o ícone da bandeja: {error}"))
 
-    def refresh_printers(self):
-        names = list_printers()
-        self.printers["values"] = names
-        if names and self.printer.get() not in names: self.printer.set(names[0])
-
-    def connect(self, automatic=False):
-        if not all([self.email.get(), self.password.get(), self.printer.get()]):
-            if not automatic: messagebox.showwarning("Campos obrigatórios", "Preencha a conta e escolha uma impressora.")
-            return
-        self.connect_button.config(text="Conectando...", state="disabled")
-        self.status.set("Conectando à loja...")
-
-        email, password, printer = self.email.get().strip().lower(), self.password.get(), self.printer.get()
-        paper_label = self.paper_width.get() if self.paper_width.get() in PAPER_OPTIONS else "Automático (80 mm)"
-        paper_width = PAPER_OPTIONS[paper_label]
-
-        def connect_in_background():
-            try:
-                if not keyring:
-                    raise RuntimeError("O armazenamento seguro do sistema não está instalado. Reinstale o conector para habilitar a conexão automática.")
-                keyring.set_password("VersaPrintConnector", email, password)
-                self.connector.start(email, password, printer, paper_width)
-                CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-                CONFIG_FILE.write_text(json.dumps({"email": email, "printer": printer, "paper_width": paper_label}))
-                self.events.put(("connected", automatic))
-            except Exception as error:
-                try:
-                    if keyring: keyring.delete_password("VersaPrintConnector", email)
-                except Exception: pass
-                self.events.put(("connect_error", (str(error), automatic)))
-        threading.Thread(target=connect_in_background, daemon=True).start()
-
-    def disconnect(self):
-        self.connector.stop(); self.connected = False; self.status.set("Desconectado"); self.status_dot.configure(foreground="#8A9690"); self.connect_button.config(text="Conectar à loja", state="normal")
-
     def close_window(self):
         self.minimize()
 
@@ -295,7 +594,7 @@ class App:
             # Keep a recovery path if Windows cannot initialize the notification icon.
             self.root.iconify()
         if self.connected:
-            self.events.put(("log", "Janela oculta na bandeja; impressão continua ativa"))
+            self.add_activity("Janela minimizada; impressão continua ativa em segundo plano")
 
     def show_window(self):
         self.root.deiconify()
@@ -303,13 +602,15 @@ class App:
         self.root.focus_force()
 
     def quit(self):
-        self.disconnect()
+        self.connector.stop()
         if self.tray_icon:
             self.tray_icon.stop()
         self.root.destroy()
 
     def test(self):
-        if not self.printer.get(): return
+        if not self.printer.get():
+            messagebox.showwarning("Impressora necessária", "Escolha uma impressora nas configurações antes de testar.")
+            return
         item = {"attributes": {
             "name": "ITEM DE TESTE", "quantity": 1,
             "selected_prepare_methods": [{"name": "Bem passado"}],
@@ -335,21 +636,60 @@ class App:
                 self.quit()
                 return
             elif kind == "status":
-                self.status.set(value); self.status_dot.configure(foreground=GREEN)
-            elif kind == "connected":
                 self.connected = True
-                self.connect_button.config(text="Conectado à loja", state="disabled")
-                if value: self.minimize()
-            elif kind == "connect_error":
+                self.status.set(value)
+                if self.dashboard_status and self.dashboard_status.winfo_exists():
+                    self.dashboard_status.config(text=value)
+                    self.dashboard_description.config(text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}")
+                    self.dashboard_dot.config(foreground=GREEN)
+            elif kind == "login_success":
+                automatic = value
+                self.logged_in = True
+                self.connected = bool(self.printer.get())
+                self.add_activity("Conta conectada com sucesso")
+                self.show_dashboard("Conectado e aguardando pedidos" if self.connected else "Conta conectada")
+                if automatic and self.start_in_background and self.connected:
+                    self.root.after(700, self.minimize)
+            elif kind == "login_error":
                 error, automatic = value
+                self.connector.stop()
                 self.connected = False
-                self.connect_button.config(text="Conectar à loja", state="normal")
-                self.status.set("Não foi possível conectar")
-                if automatic: self.root.deiconify()
-                else: messagebox.showerror("Falha ao conectar", error)
-                self.log.config(state="normal"); self.log.insert(END, f'[{datetime.now():%H:%M:%S}] Falha ao conectar: {error}\n'); self.log.see(END); self.log.config(state="disabled")
+                self.logged_in = False
+                self.show_login(f"Não foi possível entrar: {error}")
+                self.show_window()
+            elif kind == "log":
+                self.add_activity(value)
+            elif kind == "update_checked":
+                self.latest_release = value
+                status_widget, button = self.current_update_widgets()
+                if self.is_newer(value["version"], self.installed_version):
+                    self.update_result = f"Versão {value['version']} disponível"
+                    self.show_update_available()
+                else:
+                    self.update_result = "current"
+                if not self.is_newer(value["version"], self.installed_version) and status_widget:
+                    status_widget.set(f"Você já está na versão mais recente ({self.installed_version})")
+                    button.config(text="Verificar novamente", state="normal", style="Secondary.TButton")
+            elif kind == "update_check_error":
+                self.update_result = f"Não foi possível verificar: {value}"
+                status_widget, button = self.current_update_widgets()
+                if status_widget:
+                    status_widget.set(self.update_result)
+                    button.config(text="Tentar novamente", state="normal", style="Secondary.TButton")
+            elif kind == "update_ready":
+                if messagebox.askyesno("Atualização pronta", f"Instalar a versão {self.latest_release['version']} agora? O conector vai reiniciar."):
+                    self.launch_update(value)
+                else:
+                    _, button = self.current_update_widgets()
+                    if button:
+                        button.config(text="Atualizar agora", state="normal", style="Primary.TButton")
+            elif kind == "update_error":
+                messagebox.showerror("Falha na atualização", value)
+                _, button = self.current_update_widgets()
+                if button:
+                    button.config(text="Tentar novamente", state="normal", style="Secondary.TButton")
             else:
-                self.log.config(state="normal"); self.log.insert(END, f'[{datetime.now():%H:%M:%S}] {value}\n'); self.log.see(END); self.log.config(state="disabled")
+                self.add_activity(str(value))
         self.root.after(250, self.process_events)
 
     def run(self): self.root.mainloop()

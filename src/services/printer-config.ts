@@ -20,6 +20,8 @@ export interface PrinterConfig {
   summary_template: ReceiptTemplate;
   complete_template: ReceiptTemplate;
   print_target: PrintTarget;
+  desktop_connected: boolean;
+  mobile_bluetooth_connected: boolean;
 }
 
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
@@ -45,6 +47,8 @@ export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
     after_items: ['order_observation', 'subtotal', 'delivery_fee', 'discount', 'adjustments', 'total', 'payment_method', 'change_for', 'footer'],
   },
   print_target: 'desktop',
+  desktop_connected: false,
+  mobile_bluetooth_connected: false,
 };
 
 export async function getPrinterConfig(): Promise<PrinterConfig> {
