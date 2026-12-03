@@ -1330,7 +1330,7 @@ export default function CheckoutPage() {
 
                             return (
                               <p className="text-sm font-medium text-primary mt-0.5">
-                                {item.priceWithDiscount ? (
+                                {item.priceWithDiscount && !(item.steps?.some((st: any) => st.selectedOption) || item.extras?.length) ? (
                                   <>
                                     {formatPrice(item.priceWithDiscount * item.quantity)}
                                     <span className="text-sm text-muted-foreground line-through ml-2">

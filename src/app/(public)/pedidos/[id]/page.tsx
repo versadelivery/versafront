@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import PublicLoading from "@/components/public-loading";
+import { unitPriceFromTotal } from "@/lib/unit-price"
 
 const statusConfig: Record<string, { label: string; dot: string; border: string; text: string; description: string }> = {
   received:       { label: "Recebido",    dot: "bg-amber-400",   border: "border-amber-300",   text: "text-amber-700",   description: "Seu pedido foi recebido e será processado em breve." },
@@ -295,7 +296,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
                           <p className="text-sm text-muted-foreground mt-0.5">
                             {item.weight && (item.item_type === 'weight_per_kg' || item.item_type === 'weight_per_g')
                               ? `${item.quantity > 1 ? (item.weight_total ? `${item.quantity} un. · ` : `${item.quantity}× `) : ''}${item.weight} ${item.item_type === 'weight_per_g' ? 'g' : 'kg'} × ${formatCurrency(item.price_with_discount ?? item.price)}/${item.item_type === 'weight_per_g' ? 'g' : 'kg'}`
-                              : `${item.quantity}× ${formatCurrency(item.price_with_discount ?? item.price)}`
+                              : `${item.quantity}× ${formatCurrency(unitPriceFromTotal(item.total_price, item.quantity, Number(item.price_with_discount ?? item.price)))}`
                             }
                           </p>
                           {item.observation && (

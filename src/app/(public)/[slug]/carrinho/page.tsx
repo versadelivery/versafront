@@ -17,6 +17,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { hiddenCategoryIds } from "../category-availability"
 import { getAvailability } from "@/lib/order-type-availability"
+import { unitPriceFromTotal } from "@/lib/unit-price"
 import favicon from "@/public/logo/favicon.svg"
 import logoInlineBlack from "@/public/logo/logo-inline-black.svg"
 
@@ -253,9 +254,11 @@ export default function CartPage() {
                     const isExpanded = expanded.has(item.cartId)
 
                     const attrs = item.attributes
+                    // Item com sabores/etapas tem base R$ 0,00: o preço da unidade é o total da linha / quantidade
                     const hasDiscount = !!attrs?.price_with_discount &&
                       Number(attrs.price_with_discount) < Number(attrs.price)
-                    const unitPrice = hasDiscount ? Number(attrs.price_with_discount) : Number(attrs?.price ?? 0)
+                    const baseUnitPrice = hasDiscount ? Number(attrs.price_with_discount) : Number(attrs?.price ?? 0)
+                    const unitPrice = weightBased ? baseUnitPrice : unitPriceFromTotal(item.totalPrice, item.quantity, baseUnitPrice)
 
                     if (unavailable) {
                       return (
@@ -304,7 +307,7 @@ export default function CartPage() {
                                   {weightBased && item.weight
                                     ? `${item.weight} ${weightUnit} × ${formatPrice(unitPrice)}/${weightUnit}`
                                     : `${item.quantity}× ${formatPrice(unitPrice)}`}
-                                  {hasDiscount && (
+                                  {hasDiscount && details.length === 0 && (
                                     <span className="ml-1.5 text-gray-400 line-through">{formatPrice(Number(attrs.price))}</span>
                                   )}
                                 </p>
@@ -369,20 +372,22 @@ export default function CartPage() {
                         {/* Expanded details panel */}
                         {isExpanded && hasDetails && (
                           <div className="mt-3 sm:ml-[74px] bg-[#FAF9F7] border border-[#E5E2DD] rounded-md px-4 py-3 space-y-2.5">
+                            {(weightBased || baseUnitPrice > 0) && (
                             <div className="flex items-center justify-between text-xs">
-                              <span className="text-gray-500">Preço unitário</span>
+                              <span className="text-gray-500">{weightBased ? "Preço unitário" : "Preço base"}</span>
                               <div className="flex items-center gap-1.5">
                                 {hasDiscount && (
                                   <span className="text-gray-400 line-through">{formatPrice(Number(attrs.price))}</span>
                                 )}
-                                <span className="font-medium text-gray-900">{formatPrice(unitPrice)}</span>
+                                <span className="font-medium text-gray-900">{formatPrice(baseUnitPrice)}</span>
                                 {hasDiscount && (
                                   <span className="text-[10px] font-semibold text-green-600 bg-green-50 px-1.5 py-0.5 rounded">
-                                    -{Math.round(((Number(attrs.price) - unitPrice) / Number(attrs.price)) * 100)}%
+                                    -{Math.round(((Number(attrs.price) - baseUnitPrice) / Number(attrs.price)) * 100)}%
                                   </span>
                                 )}
                               </div>
                             </div>
+                            )}
 
                             {weightBased && item.weight && (
                               <div className="flex items-center justify-between text-xs">

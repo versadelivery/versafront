@@ -1,5 +1,7 @@
 import type { CustomerOrder, CustomerOrderItem } from "@/types/order"
 import type { CatalogItem } from "@/app/(public)/[slug]/types"
+import { calculateAssemblyPrice } from "../utils/assembly-pricing.ts"
+import { lineTotal } from "../utils/pdv-price.ts"
 
 export interface ReorderCartItem extends CatalogItem {
   cartId: string
@@ -82,33 +84,65 @@ function unitWeight(attrs: CustomerOrderItem["attributes"]): number {
   return (attrs as { weight_total?: boolean }).weight_total && quantity > 1 ? Math.round((weight / quantity) * 1000) / 1000 : weight
 }
 
-function calcTotalPrice(catalogItem: CatalogItem, attrs: CustomerOrderItem["attributes"]): number {
+// Mesma conta do detalhe do produto e da API (CalculateTotal): (base + adicionais + complementos + etapas) × quantidade.
+// As etapas (sabores/tamanhos) entram pelo que sobrou de válido no catálogo de hoje.
+function calcTotalPrice(
+  catalogItem: CatalogItem,
+  attrs: CustomerOrderItem["attributes"],
+  selections: { extras: string[]; complements: string[]; options: Record<string, string> },
+): number {
   const a = catalogItem.attributes
   const hasDiscount = a.price_with_discount !== null && Number(a.price_with_discount) < Number(a.price)
-  const base = hasDiscount ? Number(a.price_with_discount) : Number(a.price)
+  const base = Number(hasDiscount ? a.price_with_discount : a.price) || 0
   const isWeight = a.item_type === "weight_per_kg" || a.item_type === "weight_per_g"
 
-  let total = (isWeight && attrs.weight) ? base * unitWeight(attrs) : base
-  total *= attrs.quantity
+  const extras = selections.extras.reduce((sum, id) => {
+    const found = a.extra.data.find((e: any) => String(e.id) === id)
+    return sum + (found ? parseFloat(found.attributes.price) || 0 : 0)
+  }, 0)
 
-  ;(attrs.selected_extras ?? []).forEach((ex) => {
-    const found = a.extra.data.find((e: any) => e.id === ex.id)
-    if (found) total += parseFloat(found.attributes.price) * attrs.quantity
-  })
-
-  ;(attrs.complements ?? []).forEach((comp) => {
+  const complements = selections.complements.reduce((sum, id) => {
+    let price = 0
     ;(a.shared_complements?.data ?? []).forEach((group: any) => {
-      const opt = group.attributes.options.find(
-        (o: any) => o.id.toString() === comp.id.toString(),
-      )
-      if (opt) total += Number(opt.price) * attrs.quantity
+      const opt = group.attributes.options.find((o: any) => o.id.toString() === id)
+      if (opt) price = Number(opt.price) || 0
     })
-  })
+    return sum + price
+  }, 0)
 
-  return total
+  const steps = calculateAssemblyPrice(a.steps.data, selections.options, a.assembly_pricing_mode || "sum")
+
+  return lineTotal({
+    basePrice: base,
+    weight: isWeight && attrs.weight ? unitWeight(attrs) : undefined,
+    extras,
+    complements,
+    steps,
+    quantity: attrs.quantity,
+  })
+}
+
+// Etapa obrigatória sem opção válida (a opção foi apagada/trocada no catálogo): o item não pode ser repetido como estava
+export function missingRequiredStep(catalogItem: CatalogItem, options: Record<string, string>): boolean {
+  return catalogItem.attributes.steps.data.some((step: any) => step.attributes.required !== false && !options[String(step.id)])
 }
 
 // ─── Cart item builder ────────────────────────────────────────────────────────
+
+// Opções do pedido antigo que ainda existem no catálogo (ids por etapa → opção)
+function validOptionsOf(catalogItem: CatalogItem, attrs: CustomerOrderItem["attributes"]): Record<string, string> {
+  const validOptions: Record<string, string> = {}
+  ;(attrs.selected_steps ?? []).forEach((step) => {
+    const s = catalogItem.attributes.steps.data.find(
+      (s: any) => String(s.id) === String(step.catalog_item_step_id),
+    )
+    const optOk = s?.attributes.options.data.some(
+      (o: any) => String(o.id) === String(step.catalog_item_step_option_id),
+    )
+    if (s && optOk) validOptions[String(step.catalog_item_step_id)] = String(step.catalog_item_step_option_id)
+  })
+  return validOptions
+}
 
 function toCartItem(catalogItem: CatalogItem, attrs: CustomerOrderItem["attributes"]): ReorderCartItem {
   const isWeight = catalogItem.attributes.item_type === "weight_per_kg" || catalogItem.attributes.item_type === "weight_per_g"
@@ -121,16 +155,7 @@ function toCartItem(catalogItem: CatalogItem, attrs: CustomerOrderItem["attribut
     .map((pm) => String(pm.id))
     .filter((id) => catalogItem.attributes.prepare_method.data.some((m: any) => String(m.id) === id))
 
-  const validOptions: Record<string, string> = {}
-  ;(attrs.selected_steps ?? []).forEach((step) => {
-    const s = catalogItem.attributes.steps.data.find(
-      (s: any) => String(s.id) === String(step.catalog_item_step_id),
-    )
-    const optOk = s?.attributes.options.data.some(
-      (o: any) => String(o.id) === String(step.catalog_item_step_option_id),
-    )
-    if (s && optOk) validOptions[String(step.catalog_item_step_id)] = String(step.catalog_item_step_option_id)
-  })
+  const validOptions = validOptionsOf(catalogItem, attrs)
 
   const validComplements = (attrs.complements ?? [])
     .map((c) => String(c.id))
@@ -149,7 +174,7 @@ function toCartItem(catalogItem: CatalogItem, attrs: CustomerOrderItem["attribut
     selectedMethods: validMethods,
     selectedOptions: validOptions,
     selectedSharedComplements: validComplements,
-    totalPrice: calcTotalPrice(catalogItem, attrs),
+    totalPrice: calcTotalPrice(catalogItem, attrs, { extras: validExtras, complements: validComplements, options: validOptions }),
   }
 }
 
@@ -163,7 +188,8 @@ export function validateOrder(order: CustomerOrder, shopData?: any): OrderValida
   const validatedItems: ValidatedOrderItem[] = orderItems.map((oi) => {
     const id = oi.attributes.catalog_item?.data?.id
     const catalogItem = id ? index.get(String(id)) ?? null : null
-    return { orderItem: oi, catalogItem, isAvailable: !!catalogItem }
+    const stale = !!catalogItem && missingRequiredStep(catalogItem, validOptionsOf(catalogItem, oi.attributes))
+    return { orderItem: oi, catalogItem: stale ? null : catalogItem, isAvailable: !!catalogItem && !stale }
   })
 
   const unavailableNames = validatedItems
