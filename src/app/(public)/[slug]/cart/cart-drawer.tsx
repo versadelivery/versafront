@@ -151,6 +151,8 @@ export function CartDrawer() {
                     const prepareMethodName = getPrepareMethodName(item)
                     const hasDiscount = item.attributes.price_with_discount !== null && Number(item.attributes.price_with_discount) < Number(item.attributes.price)
                     const originalPrice = item.attributes.price
+                    // Com sabores/adicionais o preço da linha vem do total (a base pode ser R$ 0,00)
+                    const customized = Object.keys(item.selectedOptions ?? {}).length > 0 || (item.selectedExtras?.length ?? 0) > 0 || (item.selectedSharedComplements?.length ?? 0) > 0
                     const discountedPrice = item.attributes.price_with_discount || originalPrice
                     const isWeight = item.attributes.item_type === 'weight_per_kg' || item.attributes.item_type === 'weight_per_g'
                     const weightUnit = item.attributes.item_type === 'weight_per_g' ? 'g' : 'kg'
@@ -203,7 +205,7 @@ export function CartDrawer() {
                             </>
                           ) : (
                             <div className="flex items-center gap-2 mt-1">
-                              {hasDiscount ? (
+                              {hasDiscount && !customized ? (
                                 <>
                                   <span className="text-sm line-through text-gray-500">
                                     {formatPrice(originalPrice)}
@@ -217,7 +219,7 @@ export function CartDrawer() {
                                 </>
                               ) : (
                                 <span className="text-sm font-medium text-primary">
-                                  {formatPrice(originalPrice)}
+                                  {formatPrice(customized ? item.totalPrice / item.quantity : originalPrice)}
                                 </span>
                               )}
                             </div>

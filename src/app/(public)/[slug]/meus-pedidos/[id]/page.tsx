@@ -27,6 +27,7 @@ import {
 import Link from "next/link";
 import PublicLoading from "@/components/public-loading";
 import { describeSchedule, SCHEDULE_PRICE_NOTICE } from "@/lib/scheduling";
+import { unitPriceFromTotal } from "@/lib/unit-price"
 
 const statusConfig: Record<string, { label: string; dot: string; border: string; text: string; description: string }> = {
   scheduled:      { label: "Agendado",    dot: "bg-indigo-500",  border: "border-indigo-300",  text: "text-indigo-700",  description: "Seu pedido está agendado. A loja vai confirmar e prepará-lo no horário combinado." },
@@ -314,7 +315,7 @@ export default function OrderDetailsPage() {
                           <p className="text-sm text-muted-foreground mt-0.5">
                             {item.weight && (item.item_type === 'weight_per_kg' || item.item_type === 'weight_per_g')
                               ? `${item.quantity > 1 ? (item.weight_total ? `${item.quantity} un. · ` : `${item.quantity}× `) : ''}${item.weight} ${item.item_type === 'weight_per_g' ? 'g' : 'kg'} × ${formatCurrency(item.price_with_discount ?? item.price)}/${item.item_type === 'weight_per_g' ? 'g' : 'kg'}`
-                              : `${item.quantity}× ${formatCurrency(item.price_with_discount ?? item.price)}`
+                              : `${item.quantity}× ${formatCurrency(unitPriceFromTotal(item.total_price, item.quantity, Number(item.price_with_discount ?? item.price)))}`
                             }
                           </p>
                           {item.observation && (
