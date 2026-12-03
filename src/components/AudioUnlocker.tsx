@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { useFirstUserGesture } from '@/hooks/use-first-user-gesture';
+import { unlockAudio } from '@/lib/new-order-sounds';
 
 /**
  * Componente invisível que desbloqueia o AudioContext na primeira
@@ -13,6 +14,7 @@ import { useFirstUserGesture } from '@/hooks/use-first-user-gesture';
  */
 export default function AudioUnlocker() {
   const unlock = useCallback(() => {
+    unlockAudio();
     try {
       const AudioContextClass =
         window.AudioContext || (window as any).webkitAudioContext;

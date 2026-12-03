@@ -1,4 +1,5 @@
 import { useCallback, useState, useEffect } from 'react';
+import { playNewOrderSound, resolveNewOrderSound } from '@/lib/new-order-sounds';
 
 export interface RestaurantSounds {
   orderAccepted: () => void;
@@ -16,6 +17,7 @@ export interface SoundSettings {
   orderReady: boolean;
   newOrder: boolean;
   orderOverdue?: boolean;
+  newOrderSound?: string;
 }
 
 // O cabeçalho e a tela de pedidos escutam o mesmo evento e cada um chamava `newOrder`: o mesmo pedido tocava duas
@@ -154,9 +156,8 @@ export function useRestaurantSounds(): RestaurantSounds {
     }
   }, [settings.enabled, settings.orderReady, settings.volume]);
 
-  // Som metálico de moedas caindo, finalizado por uma batida grave de cofre.
+  // Som escolhido pelo lojista (Moedas, Sino ou Campainha)
   const newOrder = useCallback(() => {
-    // Verificar se o som está habilitado
     if (!settings.enabled || !settings.newOrder) {
       return;
     }
@@ -166,50 +167,11 @@ export function useRestaurantSounds(): RestaurantSounds {
     lastNewOrderSoundAt = clock;
 
     try {
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const now = audioContext.currentTime;
-      const impacts = [
-        { at: 0, frequency: 1980, duration: 0.16, level: 0.55 },
-        { at: 0.11, frequency: 2440, duration: 0.13, level: 0.48 },
-        { at: 0.21, frequency: 1760, duration: 0.18, level: 0.58 },
-        { at: 0.34, frequency: 2210, duration: 0.2, level: 0.62 },
-      ];
-
-      impacts.forEach(({ at, frequency, duration, level }) => {
-        [1, 1.47].forEach((harmonic, index) => {
-          const oscillator = audioContext.createOscillator();
-          const gain = audioContext.createGain();
-          const start = now + at;
-
-          oscillator.type = index === 0 ? 'triangle' : 'sine';
-          oscillator.frequency.setValueAtTime(frequency * harmonic, start);
-          oscillator.frequency.exponentialRampToValueAtTime(frequency * harmonic * 0.72, start + duration);
-          gain.gain.setValueAtTime(Math.max(0.001, settings.volume * level / (index + 1)), start);
-          gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-          oscillator.connect(gain);
-          gain.connect(audioContext.destination);
-          oscillator.start(start);
-          oscillator.stop(start + duration);
-        });
-      });
-
-      const vaultHit = audioContext.createOscillator();
-      const vaultGain = audioContext.createGain();
-      vaultHit.type = 'sine';
-      vaultHit.frequency.setValueAtTime(150, now + 0.48);
-      vaultHit.frequency.exponentialRampToValueAtTime(72, now + 0.82);
-      vaultGain.gain.setValueAtTime(settings.volume * 0.72, now + 0.48);
-      vaultGain.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
-      vaultHit.connect(vaultGain);
-      vaultGain.connect(audioContext.destination);
-      vaultHit.start(now + 0.48);
-      vaultHit.stop(now + 0.82);
-      
-      console.log('🪙 Som de novo pedido tocado');
+      playNewOrderSound(resolveNewOrderSound(settings.newOrderSound), settings.volume);
     } catch (error) {
       console.warn('Erro ao tocar som de novo pedido:', error);
     }
-  }, [settings.enabled, settings.newOrder, settings.volume]);
+  }, [settings.enabled, settings.newOrder, settings.newOrderSound, settings.volume]);
 
   // Função para tocar som de pedido atrasado (urgente, tom grave repetido)
   const orderOverdue = useCallback(() => {
