@@ -7,6 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Volume2, VolumeX, Bell, BellOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Play } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { NEW_ORDER_SOUNDS, playNewOrderSound, resolveNewOrderSound } from '@/lib/new-order-sounds';
 
 interface SoundSettingsProps {
   onSettingsChange: (settings: SoundSettings) => void;
@@ -18,6 +21,7 @@ export interface SoundSettings {
   orderAccepted: boolean;
   orderReady: boolean;
   newOrder: boolean;
+  newOrderSound?: string;
 }
 
 const defaultSettings: SoundSettings = {
@@ -26,6 +30,7 @@ const defaultSettings: SoundSettings = {
   orderAccepted: true,
   orderReady: true,
   newOrder: true,
+  newOrderSound: 'coins',
 };
 
 export function SoundSettings({ onSettingsChange }: SoundSettingsProps) {
@@ -55,7 +60,7 @@ export function SoundSettings({ onSettingsChange }: SoundSettingsProps) {
     onSettingsChange(newSettings);
   };
 
-  const toggleSound = (type: keyof Omit<SoundSettings, 'enabled' | 'volume'>) => {
+  const toggleSound = (type: 'orderAccepted' | 'orderReady' | 'newOrder') => {
     const newSettings = {
       ...settings,
       [type]: !settings[type]
@@ -79,7 +84,12 @@ export function SoundSettings({ onSettingsChange }: SoundSettingsProps) {
     saveSettings(newSettings);
   };
 
-  const testSound = (type: 'orderAccepted' | 'orderReady' | 'newOrder') => {
+  const changeNewOrderSound = (newOrderSound: string) => {
+    saveSettings({ ...settings, newOrderSound });
+    playNewOrderSound(resolveNewOrderSound(newOrderSound), settings.volume);
+  };
+
+  const testSound = (type: 'orderAccepted' | 'orderReady') => {
     if (!settings.enabled) return;
     
     // Simular o som para teste
@@ -101,10 +111,6 @@ export function SoundSettings({ onSettingsChange }: SoundSettingsProps) {
       case 'orderReady':
         frequency = 600;
         duration = 0.6;
-        break;
-      case 'newOrder':
-        frequency = 400;
-        duration = 0.4;
         break;
     }
     
@@ -217,25 +223,42 @@ export function SoundSettings({ onSettingsChange }: SoundSettingsProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="new-order" className="text-sm text-gray-700">
-                    Novo Pedido
-                  </Label>
-                  <div className="flex items-center gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="new-order" className="text-sm text-gray-700">
+                      Novo Pedido
+                    </Label>
                     <Switch
                       id="new-order"
                       checked={settings.newOrder && settings.enabled}
                       onCheckedChange={() => toggleSound('newOrder')}
                       disabled={!settings.enabled}
                     />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Select
+                      value={resolveNewOrderSound(settings.newOrderSound)}
+                      onValueChange={changeNewOrderSound}
+                      disabled={!settings.enabled}
+                    >
+                      <SelectTrigger aria-label="Som de novo pedido" className="h-9 flex-1 rounded-md border-[#E5E2DD] text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-[60]">
+                        {NEW_ORDER_SOUNDS.map((sound) => (
+                          <SelectItem key={sound.id} value={sound.id}>{sound.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <Button
                       variant="outline"
-                      size="sm"
-                      onClick={() => testSound('newOrder')}
-                      disabled={!settings.enabled || !settings.newOrder}
-                      className="h-7 px-2.5 text-xs rounded-md border-[#E5E2DD] cursor-pointer"
+                      size="icon"
+                      aria-label="Ouvir som de novo pedido"
+                      onClick={() => playNewOrderSound(resolveNewOrderSound(settings.newOrderSound), settings.volume)}
+                      disabled={!settings.enabled}
+                      className="h-9 w-9 rounded-md border-[#E5E2DD] cursor-pointer"
                     >
-                      Testar
+                      <Play className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
