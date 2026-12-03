@@ -16,6 +16,7 @@ import { CatalogItem } from '../types'
 import { useShopStatusContext } from '@/contexts/ShopStatusContext'
 import { useClient } from '../client-context'
 import { hiddenCategoryIds } from '../category-availability'
+import { useShopBySlug } from '../use-slug'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
 interface CartItem extends CatalogItem {
@@ -38,21 +39,22 @@ export function CartDrawer() {
     clearCart
   } = useCart()
   const { isOpen: isShopOpen, loading: shopStatusLoading } = useShopStatusContext()
-  const { shop: contextShop } = useClient()
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
   const params = useParams()
   const slug = params.slug as string
+  // Disponibilidade vem da loja atual (API), não do retrato único no localStorage
+  const { data: freshShop } = useShopBySlug(slug)
 
   // Construir set de IDs disponíveis (ativo + grupo ativo + dia da semana)
   const availableItemIds = useMemo(() => {
     const ids = new Set<string>()
-    if (!contextShop) return ids
+    if (!freshShop) return ids
     const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
     const todayDayKey = `${dayKeys[new Date().getDay()]}_active`
-    const groups = contextShop.data?.attributes?.catalog_groups
+    const groups = freshShop.data?.attributes?.catalog_groups
     const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
-    const hiddenIds = hiddenCategoryIds(contextShop.data?.attributes, todayDayKey)
+    const hiddenIds = hiddenCategoryIds(freshShop.data?.attributes, todayDayKey)
     groupList.forEach((g: any) => {
       if (g.attributes?.active === false) return
       if (hiddenIds.has(String(g.attributes?.catalog_category_id))) return
@@ -67,7 +69,7 @@ export function CartDrawer() {
       })
     })
     return ids
-  }, [contextShop])
+  }, [freshShop])
 
   const isItemUnavailable = (item: CartItem) => {
     if (!item.attributes) return true
