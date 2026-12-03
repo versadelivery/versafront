@@ -16,6 +16,7 @@ import { CatalogItem } from "../types"
 import Link from "next/link"
 import Image from "next/image"
 import { hiddenCategoryIds } from "../category-availability"
+import { useShopBySlug } from "../use-slug"
 import { getAvailability } from "@/lib/order-type-availability"
 import { unitPriceFromTotal } from "@/lib/unit-price"
 import favicon from "@/public/logo/favicon.svg"
@@ -48,6 +49,8 @@ export default function CartPage() {
   const router = useRouter()
   const params = useParams()
   const slug = params.slug as string
+  // Disponibilidade vem da loja atual (API). O "shop" do localStorage é um retrato único, de qualquer loja/horário.
+  const { data: freshShop } = useShopBySlug(slug)
 
   const minimumOrderValue = Number(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes?.minimum_order_value) || 0
   const acceptsDelivery = getAvailability(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes).delivery
@@ -98,12 +101,12 @@ export default function CartPage() {
 
   const availableItemIds = useMemo(() => {
     const ids = new Set<string>()
-    if (!contextShop) return ids
+    if (!freshShop) return ids
     const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
     const todayDayKey = `${dayKeys[new Date().getDay()]}_active`
-    const groups = contextShop.data?.attributes?.catalog_groups
+    const groups = freshShop.data?.attributes?.catalog_groups
     const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
-    const hiddenIds = hiddenCategoryIds(contextShop.data?.attributes, todayDayKey)
+    const hiddenIds = hiddenCategoryIds(freshShop.data?.attributes, todayDayKey)
     groupList.forEach((g: any) => {
       if (g.attributes?.active === false) return
       if (hiddenIds.has(String(g.attributes?.catalog_category_id))) return
@@ -118,7 +121,7 @@ export default function CartPage() {
       })
     })
     return ids
-  }, [contextShop])
+  }, [freshShop])
 
   const isItemUnavailable = (item: CartItem) => {
     if (!item.attributes) return true
