@@ -347,7 +347,9 @@ class App:
         account = ttk.Frame(shell, style="Card.TFrame", padding=20); account.pack(fill=X, pady=(0, 14))
         ttk.Label(account, text="CONTA", style="Section.TLabel").pack(anchor="w")
         ttk.Label(account, text=self.email.get(), style="Card.TLabel").pack(anchor="w", pady=(12, 0))
-        ttk.Button(account, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(anchor="e", pady=(10, 0))
+        account_actions = ttk.Frame(account, style="Card.TFrame"); account_actions.pack(fill=X, pady=(10, 0))
+        ttk.Button(account_actions, text="Encerrar conector", style="Secondary.TButton", command=self.quit).pack(side=LEFT)
+        ttk.Button(account_actions, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(side=RIGHT)
 
         card = ttk.Frame(shell, style="Card.TFrame", padding=20); card.pack(fill=X)
         ttk.Label(card, text="IMPRESSORA", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
@@ -585,7 +587,10 @@ class App:
             self.events.put(("log", f"Não foi possível iniciar o ícone da bandeja: {error}"))
 
     def close_window(self):
-        self.minimize()
+        if self.tray_icon:
+            self.minimize()
+        else:
+            self.quit()
 
     def minimize(self):
         if self.tray_icon:
