@@ -191,6 +191,7 @@ export interface CatalogItemStepOption {
   type: string;
   attributes: {
     name: string;
+    description?: string | null;
     price?: string;
   };
 }

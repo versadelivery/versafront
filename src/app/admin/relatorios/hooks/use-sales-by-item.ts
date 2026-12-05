@@ -7,6 +7,7 @@ import {
 export function useSalesByItem(startDate: string, endDate: string) {
   const [items, setItems] = useState<SalesItemEntry[]>([]);
   const [groups, setGroups] = useState<SalesItemEntry[]>([]);
+  const [subItems, setSubItems] = useState<SalesItemEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,6 +22,7 @@ export function useSalesByItem(startDate: string, endDate: string) {
 
       setItems(response.items || []);
       setGroups(response.groups || []);
+      setSubItems(response.sub_items || []);
     } catch (err: unknown) {
       const errorMessage =
         err instanceof Error
@@ -44,6 +46,7 @@ export function useSalesByItem(startDate: string, endDate: string) {
   return {
     items,
     groups,
+    subItems,
     loading,
     error,
     refetch,

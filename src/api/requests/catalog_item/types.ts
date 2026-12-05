@@ -3,6 +3,7 @@ interface CatalogItemStepOption {
   type: 'catalog_item_step_option';
   attributes: {
     name: string;
+    description?: string | null;
     price?: string;
   };
 }

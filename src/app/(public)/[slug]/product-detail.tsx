@@ -554,7 +554,12 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                             >
                               <div className="flex items-center gap-3 flex-1 min-w-0">
                                 <DDRadio checked={selectedOptions[step.id] === option.id} />
-                                <span className="min-w-0 [overflow-wrap:anywhere] text-sm text-gray-900">{option.attributes.name}</span>
+                                <div className="min-w-0 [overflow-wrap:anywhere]">
+                                  <span className="block text-sm text-gray-900">{option.attributes.name}</span>
+                                  {option.attributes.description?.trim() && (
+                                    <span className="block text-xs text-gray-500">{option.attributes.description}</span>
+                                  )}
+                                </div>
                               </div>
                               {optionPrice > 0 && (
                                 <span className="text-sm text-gray-500 ml-3 flex-shrink-0">

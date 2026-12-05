@@ -568,6 +568,9 @@ export function ItemOptionsDialog({
                             />
                             <span className={NAME}>
                               {option.attributes.name}
+                              {option.attributes.description?.trim() && (
+                                <span className="block text-xs text-neutral-500">{option.attributes.description}</span>
+                              )}
                             </span>
                             {optionPrice > 0 && (
                               <span className={PRICE}>
