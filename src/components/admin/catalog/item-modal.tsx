@@ -1,7 +1,7 @@
 "use client";
 import { DiscountFields, DiscountType, convertDiscountValue, discountError, discountFinalPrice } from "./discount-fields";
 import { FreeDeliveryFields } from "./free-delivery-fields";
-import { Step, StepsEditor, newStep } from "./steps-editor";
+import { PrintLabelField, Step, StepsEditor, newStep } from "./steps-editor";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -116,6 +116,9 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
   // Estados - Etapas
   const [hasSteps, setHasSteps] = useState(false);
   const [assemblyPricingMode, setAssemblyPricingMode] = useState<'sum' | 'highest'>('sum');
+  const [assemblyPrintLabel, setAssemblyPrintLabel] = useState('');
+  const [preparePrintLabel, setPreparePrintLabel] = useState('');
+  const [extrasPrintLabel, setExtrasPrintLabel] = useState('');
   const [steps, setSteps] = useState<Step[]>(() => [newStep()]);
 
   // Estados - Tags Visuais
@@ -201,6 +204,9 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
     setPrepareMethodsLimit('');
     setHasSteps(false);
     setAssemblyPricingMode('sum');
+    setAssemblyPrintLabel('');
+    setPreparePrintLabel('');
+    setExtrasPrintLabel('');
     setSteps([newStep()]);
     setNewTag(false);
     setBestSellerTag(false);
@@ -499,6 +505,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
     // Extras - filtrar apenas os que têm nome preenchido
     if (hasExtras) {
+      if (extrasPrintLabel.trim()) formData.append('extras_print_label', extrasPrintLabel.trim());
       const validExtras = extras.filter((extra) => extra.name.trim() !== '');
       validExtras.forEach((extra, index) => {
         formData.append(`catalog_item_extras_attributes[${index}][name]`, extra.name.trim());
@@ -513,11 +520,13 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
         formData.append(`catalog_item_prepare_methods_attributes[${index}][name]`, method.name.trim());
       });
       if (prepareMethodsLimit) formData.append('prepare_methods_limit', prepareMethodsLimit);
+      if (preparePrintLabel.trim()) formData.append('prepare_print_label', preparePrintLabel.trim());
     }
 
     // Etapas
     if (hasSteps) {
       formData.append('assembly_pricing_mode', assemblyPricingMode);
+      if (assemblyPrintLabel.trim()) formData.append('assembly_print_label', assemblyPrintLabel.trim());
       let stepIndex = 0;
       steps.forEach((step) => {
         if (step.name.trim() === '') return;
@@ -526,6 +535,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
         formData.append(`catalog_item_steps_attributes[${stepIndex}][name]`, step.name.trim());
         formData.append(`catalog_item_steps_attributes[${stepIndex}][required]`, step.required.toString());
+        if (step.printLabel.trim()) formData.append(`catalog_item_steps_attributes[${stepIndex}][print_label]`, step.printLabel.trim());
         formData.append(`catalog_item_steps_attributes[${stepIndex}][position]`, String(stepIndex + 1));
         validOptions.forEach((option, optionIndex) => {
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][name]`, option.name.trim());
@@ -903,7 +913,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
           </div>
 
           {hasSteps && (
-            <StepsEditor steps={steps} onChange={(next) => { setSteps(next); markDirty(); }} mode={assemblyPricingMode} onModeChange={(m) => { setAssemblyPricingMode(m); markDirty(); }} error={errors.steps} />
+            <StepsEditor steps={steps} onChange={(next) => { setSteps(next); markDirty(); }} mode={assemblyPricingMode} onModeChange={(m) => { setAssemblyPricingMode(m); markDirty(); }} assemblyLabel={assemblyPrintLabel} onAssemblyLabelChange={(v) => { setAssemblyPrintLabel(v); markDirty(); }} error={errors.steps} />
           )}
 
           <hr className="border-gray-100" />
@@ -919,6 +929,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
               <p className="text-xs text-muted-foreground">Campos vazios serão ignorados ao salvar</p>
               <Input type="number" min="1" value={prepareMethodsLimit} onChange={(e) => setPrepareMethodsLimit(e.target.value)} placeholder="Ilimitado (opcional)" aria-label="Limite de modos de preparo" />
               <p className="text-xs text-muted-foreground">Deixe vazio para permitir qualquer quantidade; informe um número para limitar as escolhas (ex: picanha com 1 modo de preparo entre peça inteira, bife, grelha/churrasco ou cubos).</p>
+              <PrintLabelField value={preparePrintLabel} onChange={(v) => { setPreparePrintLabel(v); markDirty(); }} defaultLabel="Preparo" label="Título do preparo na comanda" />
               {prepareMethods.map((method, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <Input
@@ -956,6 +967,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
           {hasExtras && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">Campos vazios serão ignorados ao salvar</p>
+              <PrintLabelField value={extrasPrintLabel} onChange={(v) => { setExtrasPrintLabel(v); markDirty(); }} defaultLabel="Adicionais" label="Título dos adicionais na comanda" />
               {extras.map((extra, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <Input

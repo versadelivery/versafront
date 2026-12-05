@@ -99,10 +99,22 @@ class Receipt:
         return ''.join(svg), height, self.parts
 
 
+def print_label(value, fallback):
+    # Título da comanda: vazio = padrão, "0" = sem título, outro texto = esse texto
+    text = str(value or "").strip()
+    if text == "": return fallback
+    return None if text == "0" else text
+
+
 def item_values(raw, mode="complete"):
     item = unwrap(raw); catalog = unwrap(item.get("catalog_item"))
     methods = ", ".join(x.get("name", "") for x in item.get("selected_prepare_methods", []))
-    steps = ", ".join(f'{x.get("step_name")}: {x.get("option_name")}' for x in item.get("selected_steps", []))
+    steps = ", ".join(
+        (f'{lb}: {opt}' if lb else opt)
+        for x in item.get("selected_steps", [])
+        for opt in [str(x.get("option_name") or "").strip()] if opt
+        for lb in [print_label(x.get("print_label"), str(x.get("step_name") or "").strip())]
+    )
     extras = ", ".join(x.get("name", "") for x in item.get("selected_extras", []) + item.get("complements", []))
     weight = item.get("weight")
     if weight:
@@ -174,13 +186,19 @@ def build_receipt(job, paper_width=DEFAULT_WIDTH):
                 r.pair("Quantidade:", f"{units} un.", size, True, gap)
             r.pair("Peso:" if item.get("weight") else "Quantidade:", quantity, size, mode == "summary", gap)
 
+        def titled(key, default, text):
+            if not text: return
+            title = print_label((item.get("print_labels") or {}).get(key), default)
+            if title: r.pair(f"{title}:", text, size, mode == "summary", gap)
+            else: r.text(text, size, mode == "summary", gap=gap)
+
         item_fields = {
             "item_name": lambda: r.text(printable(name).upper(), size, True, gap=gap),
             "item_quantity": print_quantity,
             "item_unit_price": lambda: r.pair("Preço unitário:", money(item.get("price_with_discount") or item.get("price")), size, False, gap),
-            "item_preparation": lambda: r.pair("Preparo:", methods, size, mode == "summary", gap) if methods else None,
-            "item_assembly": lambda: r.pair("Montagem:", steps, size, mode == "summary", gap) if steps else None,
-            "item_additions": lambda: r.pair("Adicionais:", extras, size, mode == "summary", gap) if extras else None,
+            "item_preparation": lambda: titled("prepare", "Preparo", methods),
+            "item_assembly": lambda: titled("assembly", "Montagem", steps),
+            "item_additions": lambda: titled("extras", "Adicionais", extras),
             "item_observation": lambda: r.pair("Obs:", printable(item.get("observation")), size, mode == "summary", gap) if printable(item.get("observation")) else None,
             "item_subtotal": lambda: r.amount("Valor:" if mode == "summary" else "Subtotal:", money(item.get("total_price"))),
         }
