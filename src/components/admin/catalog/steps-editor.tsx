@@ -16,6 +16,7 @@ export interface StepOption {
   id?: string;
   name: string;
   price: string;
+  description: string;
 }
 
 export interface Step {
@@ -31,10 +32,10 @@ export type AssemblyMode = "sum" | "highest";
 let counter = 0;
 const uid = () => `s${++counter}`;
 
-export const newOption = (name = "", price = "", id?: string): StepOption => ({ uid: uid(), id, name, price });
+export const newOption = (name = "", price = "", id?: string, description = ""): StepOption => ({ uid: uid(), id, name, price, description });
 export const newStep = (): Step => ({ uid: uid(), name: "", required: true, options: [newOption()] });
 
-interface ApiOption { id: string; attributes: { name: string; price?: string | number | null } }
+interface ApiOption { id: string; attributes: { name: string; description?: string | null; price?: string | number | null } }
 interface ApiStep { id: string; attributes: { name: string; required?: boolean; options?: { data?: ApiOption[] } } }
 
 // Converte a resposta da API (JSON:API) em etapas editáveis, já na ordem salva
@@ -47,7 +48,7 @@ export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
     required: step.attributes.required ?? true,
     options: step.attributes.options?.data?.length
       ? step.attributes.options.data.map((o) =>
-          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id)
+          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id, o.attributes.description ?? "")
         )
       : [newOption()],
   }));
@@ -100,10 +101,12 @@ interface OptionsEditorProps {
   minOptions?: number;
   label?: string;
   addLabel?: string;
+  // Campo opcional de descrição por opção (só existe nas etapas de montagem)
+  withDescription?: boolean;
 }
 
 // Lista de opções (nome + preço) arrastável, usada nas etapas de montagem e nas listas de adicionais
-export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opções", addLabel = "Nova opção" }: OptionsEditorProps) {
+export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opções", addLabel = "Nova opção", withDescription = false }: OptionsEditorProps) {
   const sensors = useListSensors();
   const canRemove = options.length > minOptions;
   const patch = (optionUid: string, p: Partial<StepOption>) => onChange(options.map((o) => (o.uid === optionUid ? { ...o, ...p } : o)));
@@ -145,6 +148,15 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                       aria-label="Nome da opção"
                       className="h-10 min-w-0 col-start-2"
                     />
+                    {withDescription && (
+                      <Input
+                        value={option.description}
+                        onChange={(e) => patch(option.uid, { description: e.target.value })}
+                        placeholder="Descrição (opcional, ex.: molho, mussarela, nata)"
+                        aria-label="Descrição da opção"
+                        className="h-9 min-w-0 col-start-2 col-span-2 row-start-3 sm:col-span-3 text-sm"
+                      />
+                    )}
                     <div className="relative col-start-2 col-span-2 row-start-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
                       <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">R$</span>
                       <Input
@@ -219,7 +231,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
       uid: uid(),
       name: original.name ? `${original.name} (cópia)` : "",
       required: original.required,
-      options: original.options.map((o) => newOption(o.name, o.price)),
+      options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description)),
     };
     const next = [...steps];
     next.splice(index + 1, 0, copy);
@@ -271,7 +283,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                       <Switch checked={step.required} onCheckedChange={(v) => patchStep(step.uid, { required: v })} />
                     </div>
 
-                    <OptionsEditor options={step.options} onChange={(options) => patchStep(step.uid, { options })} minOptions={1} />
+                    <OptionsEditor options={step.options} onChange={(options) => patchStep(step.uid, { options })} minOptions={1} withDescription />
                   </>
                 )}
               </SortableRow>

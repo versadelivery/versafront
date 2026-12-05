@@ -530,6 +530,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
         validOptions.forEach((option, optionIndex) => {
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][name]`, option.name.trim());
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][position]`, String(optionIndex + 1));
+          formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][description]`, option.description.trim());
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][price]`, (parseFloat(option.price.replace(',', '.')) || 0).toString());
         });
         stepIndex++;

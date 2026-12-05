@@ -131,6 +131,8 @@ export interface SalesItemEntry {
 export interface SalesByItemResponse {
   items: SalesItemEntry[];
   groups: SalesItemEntry[];
+  // Escolhas de montagem, adicionais e complementos como "Nome - Tamanho"
+  sub_items?: SalesItemEntry[];
 }
 
 // Top Customers

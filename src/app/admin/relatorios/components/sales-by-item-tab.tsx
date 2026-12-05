@@ -16,10 +16,10 @@ export default function SalesByItemTab() {
 }
 
 function ItemRanking({ startStr, endStr }: { startStr: string; endStr: string }) {
-  const [view, setView] = useState<"items" | "groups">("items");
-  const { items, groups, loading, error } = useSalesByItem(startStr, endStr);
-  const currentData = view === "items" ? items : groups;
-  const title = view === "items" ? "Itens" : "Grupos";
+  const [view, setView] = useState<"items" | "groups" | "sub_items">("items");
+  const { items, groups, subItems, loading, error } = useSalesByItem(startStr, endStr);
+  const currentData = view === "items" ? items : view === "groups" ? groups : subItems;
+  const title = view === "items" ? "Itens" : view === "groups" ? "Grupos" : "Sub itens";
 
   if (loading) return <div className="flex items-center justify-center py-10 print:hidden"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
   if (error) return <div className="flex flex-col items-center gap-3 py-10 print:hidden"><AlertTriangle className="h-8 w-8 text-red-500" /><p className="text-red-500">{error}</p></div>;
@@ -31,6 +31,7 @@ function ItemRanking({ startStr, endStr }: { startStr: string; endStr: string })
         <div className="flex gap-1" role="group" aria-label="Agrupar ranking">
           <Button variant={view === "items" ? "default" : "outline"} size="sm" onClick={() => setView("items")}>Itens</Button>
           <Button variant={view === "groups" ? "default" : "outline"} size="sm" onClick={() => setView("groups")}>Grupos</Button>
+          <Button variant={view === "sub_items" ? "default" : "outline"} size="sm" onClick={() => setView("sub_items")}>Sub itens</Button>
         </div>
       </div>
       {currentData.length > 0 && (
