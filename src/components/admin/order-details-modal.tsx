@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { formatPayments, paymentsOf, round2, parseMoney, type AdjustmentRule } from '@/lib/split-payment'
+import { formatPayments, paymentsOf, round2, type AdjustmentRule } from '@/lib/split-payment'
 import { draftAdjustment, draftError, draftFromOrder, draftPayload, draftsEqual, type PaymentDraft } from '@/lib/order-payment-draft'
 import { OrderPaymentEditor } from '@/components/admin/order-payment-editor'
 import { usePayment } from '@/app/admin/settings/payment/usePayment'
@@ -250,7 +250,6 @@ export default function OrderDetailsModal({
   // Baixa do pagamento: só o operador marca (depois de conferir o comprovante); entregar o pedido não paga
   const isPaidNow = order.payment_status === 'paid';
   // Texto digitado no campo de preço (permite "12," sem perder o cursor)
-  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [removedItemIds, setRemovedItemIds] = useState<string[]>([]);
   // Texto digitado no campo de peso (permite "2," sem perder o cursor); some ao sair do campo
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
@@ -308,7 +307,6 @@ export default function OrderDetailsModal({
     setRemovedItemIds([]);
     setNewItemsToAdd([]);
     setWeightDrafts({});
-    setPriceDrafts({});
     setPaymentDraft(draftFromOrder(order));
   }, [orderSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -516,7 +514,6 @@ export default function OrderDetailsModal({
 
   const handleCancelAllChanges = () => {
     setPaymentDraft(draftFromOrder(order));
-    setPriceDrafts({});
     setEditedOrder(order);
     setRemovedItemIds([]);
     setNewItemsToAdd([]);
@@ -821,6 +818,12 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
     navigator.clipboard.writeText(orderInfo);
   };
 
+  // Peso da linha inteira: etiqueta já soma as unidades; senão o peso é por unidade (1,6 kg x 2 = 3,2 kg)
+  const lineTotalWeight = (item: any) => {
+    const weight = Number(item.weight) || 0;
+    return item.weight_total ? weight : Math.round(weight * (Number(item.quantity) || 1) * 1000) / 1000;
+  };
+
   // Peso editado muda o valor do item na hora (mesma conta da API)
   const handleWeightChange = (itemId: string, raw: string) => {
     setWeightDrafts(prev => ({ ...prev, [itemId]: raw }));
@@ -837,22 +840,6 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
       }),
     }));
     setNewItemsToAdd(prev => prev.map(ni => (ni._tempId === itemId ? { ...ni, weight } : ni)));
-  };
-
-  // Preço digitado (do kg ou da unidade): recalcula o valor mostrado; a API recalcula de novo ao salvar
-  const handlePriceChange = (itemId: string, raw: string) => {
-    setPriceDrafts(prev => ({ ...prev, [itemId]: raw }));
-    const price = parseMoney(raw);
-    if (!Number.isFinite(price)) return;
-
-    setEditedOrder(prev => ({
-      ...prev,
-      items: prev.items.map((item: any) => {
-        if (item.id !== itemId) return item;
-        const updated = { ...item, price };
-        return { ...updated, total_price: calculateItemTotal(updated) };
-      }),
-    }));
   };
 
   // Atualiza uma opção do item e já recalcula o valor mostrado (a API recalcula de novo ao salvar)
@@ -1606,27 +1593,6 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                           </div>
                         </div>
 
-                        {editingItems && !String(item.id).startsWith('new_') && (
-                          <div className="mt-2 flex items-center gap-2">
-                            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                              {isWeightItem(item) ? `Preço por ${item.item_type === 'weight_per_g' ? 'g' : 'kg'}` : 'Preço unitário'}
-                            </span>
-                            <Input
-                              type="text"
-                              inputMode="decimal"
-                              data-testid={`item-price-${item.id}`}
-                              aria-label={`Preço de ${item.name}`}
-                              className="h-10 w-28 text-base"
-                              value={priceDrafts[item.id] ?? String(round2(Number(item.price) || 0)).replace('.', ',')}
-                              onChange={(e) => handlePriceChange(item.id, e.target.value)}
-                              onBlur={() => setPriceDrafts(prev => {
-                                const { [item.id]: _removed, ...rest } = prev;
-                                return rest;
-                              })}
-                            />
-                          </div>
-                        )}
-
                         {editingItems && isWeightItem(item) && (
                           <div className="mt-2 flex items-center gap-2">
                             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -1637,7 +1603,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                               inputMode="decimal"
                               aria-label={`Peso de ${item.name}`}
                               className="h-10 w-28 text-base"
-                              value={weightDrafts[item.id] ?? formatWeight(Number(item.weight) || 0)}
+                              value={weightDrafts[item.id] ?? formatWeight(lineTotalWeight(item))}
                               onChange={(e) => handleWeightChange(item.id, e.target.value)}
                               onBlur={() => setWeightDrafts(prev => {
                                 const { [item.id]: _removed, ...rest } = prev;
