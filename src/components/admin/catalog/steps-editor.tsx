@@ -17,6 +17,8 @@ export interface StepOption {
   name: string;
   price: string;
   description: string;
+  // Inativa = fica salva mas some da vitrine/PDV (ex.: faltou no estoque)
+  active: boolean;
 }
 
 export interface Step {
@@ -34,10 +36,10 @@ export type AssemblyMode = "sum" | "highest";
 let counter = 0;
 const uid = () => `s${++counter}`;
 
-export const newOption = (name = "", price = "", id?: string, description = ""): StepOption => ({ uid: uid(), id, name, price, description });
+export const newOption = (name = "", price = "", id?: string, description = "", active = true): StepOption => ({ uid: uid(), id, name, price, description, active });
 export const newStep = (): Step => ({ uid: uid(), name: "", printLabel: "", required: true, options: [newOption()] });
 
-interface ApiOption { id: string; attributes: { name: string; description?: string | null; price?: string | number | null } }
+interface ApiOption { id: string; attributes: { name: string; description?: string | null; active?: boolean; price?: string | number | null } }
 interface ApiStep { id: string; attributes: { name: string; print_label?: string | null; required?: boolean; options?: { data?: ApiOption[] } } }
 
 // Converte a resposta da API (JSON:API) em etapas editáveis, já na ordem salva
@@ -51,7 +53,7 @@ export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
     required: step.attributes.required ?? true,
     options: step.attributes.options?.data?.length
       ? step.attributes.options.data.map((o) =>
-          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id, o.attributes.description ?? "")
+          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id, o.attributes.description ?? "", o.attributes.active !== false)
         )
       : [newOption()],
   }));
@@ -149,7 +151,7 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                       onChange={(e) => patch(option.uid, { name: e.target.value })}
                       placeholder="Nome da opção"
                       aria-label="Nome da opção"
-                      className="h-10 min-w-0 col-start-2"
+                      className={cn("h-10 min-w-0 col-start-2", !option.active && "opacity-50")}
                     />
                     {withDescription && (
                       <Input
@@ -171,11 +173,20 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                         className="h-10 pl-9"
                       />
                     </div>
+                    <div className="col-start-3 row-start-1 sm:col-start-4 flex items-center gap-1">
+                    {withDescription && (
+                      <Switch
+                        checked={option.active}
+                        onCheckedChange={(active) => patch(option.uid, { active })}
+                        aria-label={option.active ? "Opção ativa" : "Opção inativa"}
+                        title={option.active ? "Ativa: aparece para o cliente. Desative se faltar no estoque." : "Inativa: não aparece para o cliente"}
+                      />
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-10 w-10 shrink-0 col-start-3 row-start-1 sm:col-start-4"
+                      className="h-10 w-10 shrink-0"
                       title="Excluir opção"
                       aria-label="Excluir opção"
                       disabled={!canRemove}
@@ -183,6 +194,7 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                     >
                       <Trash2 className={cn("h-4 w-4", canRemove ? "text-destructive" : "text-muted-foreground/30")} />
                     </Button>
+                    </div>
                   </>
                 )}
               </SortableRow>
@@ -248,7 +260,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
       name: original.name ? `${original.name} (cópia)` : "",
       printLabel: original.printLabel,
       required: original.required,
-      options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description)),
+      options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description, o.active)),
     };
     const next = [...steps];
     next.splice(index + 1, 0, copy);

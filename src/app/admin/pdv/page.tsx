@@ -59,6 +59,7 @@ import { tableService, Table, TableSession, CloseTableSessionPayload } from "@/a
 import CloseTableModal from "@/app/admin/mesas/components/close-table-modal";
 import { pdvLineUnitPrice } from "@/utils/pdv-price";
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from "@/lib/free-delivery";
+import { activeSteps } from "@/lib/active-options";
 
 interface CartItem {
   id: string;
@@ -430,7 +431,7 @@ export default function PDVPage() {
     const attrs = item.attributes;
     const hasExtras = (attrs.extra?.data?.length ?? 0) > 0;
     const hasMethods = (attrs.prepare_method?.data?.length ?? 0) > 0;
-    const hasSteps = (attrs.steps?.data?.length ?? 0) > 0;
+    const hasSteps = activeSteps(attrs.steps?.data).some((st: any) => (st.attributes?.options?.data?.length ?? 0) > 0);
     const hasSharedComplements = (attrs.shared_complements?.data?.length ?? 0) > 0;
     const isWeightBased = attrs.item_type === 'weight_per_kg' || attrs.item_type === 'weight_per_g';
 

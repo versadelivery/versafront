@@ -712,6 +712,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][name]`, option.name.trim());
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][position]`, String(optionIndex + 1));
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][description]`, option.description.trim());
+            formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][active]`, String(option.active));
             formData.append(`${prefix}[catalog_item_step_options_attributes][${optionIndex}][price]`, (parseFloat(option.price.replace(',', '.')) || 0).toString());
           });
 
