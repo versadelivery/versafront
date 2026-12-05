@@ -306,12 +306,17 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
                         {step.attributes.options?.data?.length > 0 && (
                           <div className="mt-1.5 space-y-0.5">
                             {step.attributes.options.data.map((option: any, optIndex: number) => (
-                              <p key={option.id || optIndex} className="text-xs text-muted-foreground flex justify-between gap-3">
-                                <span className="min-w-0 [overflow-wrap:anywhere]">• {option.attributes.name}</span>
-                                {Number(option.attributes.price) > 0 && (
-                                  <span className="shrink-0 whitespace-nowrap text-primary font-medium">+ {formatPrice(parseFloat(option.attributes.price))}</span>
+                              <div key={option.id || optIndex} className="text-xs text-muted-foreground">
+                                <p className="flex justify-between gap-3">
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">• {option.attributes.name}</span>
+                                  {Number(option.attributes.price) > 0 && (
+                                    <span className="shrink-0 whitespace-nowrap text-primary font-medium">+ {formatPrice(parseFloat(option.attributes.price))}</span>
+                                  )}
+                                </p>
+                                {option.attributes.description?.trim() && (
+                                  <p className="pl-3 text-[11px] text-muted-foreground/80 [overflow-wrap:anywhere]">{option.attributes.description}</p>
                                 )}
-                              </p>
+                              </div>
                             ))}
                           </div>
                         )}
