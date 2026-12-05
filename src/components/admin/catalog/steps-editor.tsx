@@ -23,6 +23,8 @@ export interface Step {
   uid: string;
   id?: string;
   name: string;
+  // Título que sai na comanda para esta etapa (vazio = nome da etapa, 0 = não imprime)
+  printLabel: string;
   required: boolean;
   options: StepOption[];
 }
@@ -33,10 +35,10 @@ let counter = 0;
 const uid = () => `s${++counter}`;
 
 export const newOption = (name = "", price = "", id?: string, description = ""): StepOption => ({ uid: uid(), id, name, price, description });
-export const newStep = (): Step => ({ uid: uid(), name: "", required: true, options: [newOption()] });
+export const newStep = (): Step => ({ uid: uid(), name: "", printLabel: "", required: true, options: [newOption()] });
 
 interface ApiOption { id: string; attributes: { name: string; description?: string | null; price?: string | number | null } }
-interface ApiStep { id: string; attributes: { name: string; required?: boolean; options?: { data?: ApiOption[] } } }
+interface ApiStep { id: string; attributes: { name: string; print_label?: string | null; required?: boolean; options?: { data?: ApiOption[] } } }
 
 // Converte a resposta da API (JSON:API) em etapas editáveis, já na ordem salva
 export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
@@ -45,6 +47,7 @@ export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
     uid: uid(),
     id: step.id,
     name: step.attributes.name,
+    printLabel: step.attributes.print_label ?? "",
     required: step.attributes.required ?? true,
     options: step.attributes.options?.data?.length
       ? step.attributes.options.data.map((o) =>
@@ -199,15 +202,28 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
   );
 }
 
+// Campo "título na comanda": vazio imprime o padrão, texto imprime o texto, 0 não imprime o título
+export function PrintLabelField({ value, onChange, defaultLabel, label = "Título na comanda", className }: { value: string; onChange: (value: string) => void; defaultLabel: string; label?: string; className?: string }) {
+  return (
+    <div className={cn("space-y-1", className)}>
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={defaultLabel ? `Padrão: ${defaultLabel}` : "Padrão"} aria-label={label} maxLength={60} className="h-10 bg-white" />
+      <p className="text-xs text-muted-foreground">Vazio: imprime o mesmo do catálogo. Digite 0 para não imprimir.</p>
+    </div>
+  );
+}
+
 interface StepsEditorProps {
   steps: Step[];
   onChange: (steps: Step[]) => void;
   mode: AssemblyMode;
   onModeChange: (mode: AssemblyMode) => void;
+  assemblyLabel: string;
+  onAssemblyLabelChange: (value: string) => void;
   error?: string;
 }
 
-export function StepsEditor({ steps, onChange, mode, onModeChange, error }: StepsEditorProps) {
+export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel, onAssemblyLabelChange, error }: StepsEditorProps) {
   const sensors = useListSensors();
 
   const patchStep = (stepUid: string, patch: Partial<Step>) =>
@@ -230,6 +246,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
     const copy: Step = {
       uid: uid(),
       name: original.name ? `${original.name} (cópia)` : "",
+      printLabel: original.printLabel,
       required: original.required,
       options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description)),
     };
@@ -250,6 +267,10 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
           </SelectContent>
         </Select>
         <p className="text-xs text-muted-foreground">Ex.: R$ 26 + R$ 22 ou R$ 26 × 2.</p>
+      </div>
+
+      <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <PrintLabelField value={assemblyLabel} onChange={onAssemblyLabelChange} defaultLabel="Montagem" label="Título da montagem na comanda" />
       </div>
 
       <p className="text-xs text-muted-foreground">Arraste pela alça para reordenar. Etapas ou opções vazias serão ignoradas ao salvar.</p>
@@ -277,6 +298,8 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, error }: Step
                         <Trash2 className={cn("h-4 w-4", steps.length <= 1 ? "text-muted-foreground/30" : "text-destructive")} />
                       </Button>
                     </div>
+
+                    <PrintLabelField value={step.printLabel} onChange={(printLabel) => patchStep(step.uid, { printLabel })} defaultLabel={step.name.trim() || "nome da etapa"} label="Título da etapa na comanda" />
 
                     <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3">
                       <span className="text-sm font-medium">Etapa obrigatória</span>

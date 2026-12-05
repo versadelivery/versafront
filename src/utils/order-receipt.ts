@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { formatPayments, paymentsOf } from '@/lib/split-payment'
 import { PrinterConfig, PrintFontSize } from '@/services/printer-config';
+import { assemblyLines, printLabel, withLabel } from '@/lib/print-labels';
 import { isWeightItem, orderItemPrintLabel, orderItemQuantityLabel, orderItemTotalWeightLabel } from '@/utils/order-item-quantity';
 
 export type ReceiptMode = 'summary' | 'complete';
@@ -42,7 +43,11 @@ function itemDetails(item: any, detailed: boolean) {
   // Via resumida com várias unidades por peso: quantidade e peso total em linhas separadas (cabem melhor no papel)
   const splitLines = !!attrs.weight && isWeightItem(attrs) && Number(attrs.quantity) > 1;
   const methods = (attrs.selected_prepare_methods || []).map((entry: any) => entry.name).filter(Boolean).join(', ');
-  const steps = (attrs.selected_steps || []).map((entry: any) => `${entry.step_name}: ${entry.option_name}`).join('<br>');
+  const steps = assemblyLines(attrs.selected_steps).map(escapeHtml).join('<br>');
+  const labels = attrs.print_labels || {};
+  const prepareLabel = printLabel(labels.prepare, 'Preparo');
+  const assemblyLabel = printLabel(labels.assembly, 'Montagem');
+  const extrasLabel = printLabel(labels.extras, 'Adicionais');
   const extras = [...(attrs.selected_extras || []), ...(attrs.complements || [])].map((entry: any) => entry.name).filter(Boolean).join(', ');
   const price = Number(attrs.price_with_discount || attrs.price || 0);
   return `<div class="item emphasis">
@@ -50,9 +55,9 @@ function itemDetails(item: any, detailed: boolean) {
     ${detailed || !splitLines ? `<div>${detailed ? `${weight} x ${money(price)}${attrs.weight ? '/kg' : ''}` : `Quantidade/Peso: ${escapeHtml(weight)}`}</div>`
       : `<div>Quantidade: ${escapeHtml(attrs.quantity)} un.</div><div>Peso total: ${escapeHtml(orderItemTotalWeightLabel(attrs, (value) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 })))}</div>`}
     ${detailed ? '' : `<div>Valor: ${money(attrs.total_price)}</div>`}
-    ${methods ? `<div>Preparo: ${escapeHtml(methods)}</div>` : ''}
-    ${steps ? `<div>Montagem:<br>${steps}</div>` : ''}
-    ${extras ? `<div>Adicionais: ${escapeHtml(extras)}</div>` : ''}
+    ${methods ? `<div>${escapeHtml(withLabel(prepareLabel, methods))}</div>` : ''}
+    ${steps ? `<div>${assemblyLabel ? `${escapeHtml(assemblyLabel)}:<br>` : ''}${steps}</div>` : ''}
+    ${extras ? `<div>${escapeHtml(withLabel(extrasLabel, extras))}</div>` : ''}
     ${attrs.observation ? `<div>Obs: ${escapeHtml(attrs.observation)}</div>` : ''}
     ${detailed ? `<div>Subtotal: ${money(attrs.total_price)}</div>` : ''}
   </div>`;
@@ -158,12 +163,13 @@ export function buildWhatsAppReceiptMessage(order: ReceiptOrder) {
     const quantity = itemAttrs.weight && isWeightItem(itemAttrs) ? orderItemPrintLabel(itemAttrs, number) : orderItemQuantityLabel(itemAttrs);
     const unitPrice = Number(itemAttrs.price_with_discount || itemAttrs.price || 0);
     const methods = (itemAttrs.selected_prepare_methods || []).map((entry: any) => entry.name).filter(Boolean).join(', ');
-    const steps = (itemAttrs.selected_steps || []).map((entry: any) => `${entry.step_name}: ${entry.option_name}`).filter(Boolean).join(' · ');
+    const steps = assemblyLines(itemAttrs.selected_steps).join(' · ');
+    const itemLabels = itemAttrs.print_labels || {};
     const extras = [...(itemAttrs.selected_extras || []), ...(itemAttrs.complements || [])].map((entry: any) => entry.name).filter(Boolean).join(', ');
     lines.push('', `▪️ *${name}*`, `${quantity} × ${whatsappMoney(unitPrice)}${itemAttrs.weight ? '/kg' : ''}`);
-    if (methods) lines.push(`🍳 Preparo: ${methods}`);
-    if (steps) lines.push(`🧩 Montagem: ${steps}`);
-    if (extras) lines.push(`➕ Adicionais: ${extras}`);
+    if (methods) lines.push(`🍳 ${withLabel(printLabel(itemLabels.prepare, 'Preparo'), methods)}`);
+    if (steps) lines.push(`🧩 ${withLabel(printLabel(itemLabels.assembly, 'Montagem'), steps)}`);
+    if (extras) lines.push(`➕ ${withLabel(printLabel(itemLabels.extras, 'Adicionais'), extras)}`);
     if (itemAttrs.observation) lines.push(`📝 Observação: ${itemAttrs.observation}`);
     lines.push(`Subtotal: *${whatsappMoney(itemAttrs.total_price)}*`);
   });

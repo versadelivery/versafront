@@ -99,10 +99,22 @@ class Receipt:
         return ''.join(svg), height, self.parts
 
 
+def print_label(value, fallback):
+    # Título da comanda: vazio = padrão, "0" = sem título, outro texto = esse texto
+    text = str(value or "").strip()
+    if text == "": return fallback
+    return None if text == "0" else text
+
+
 def item_values(raw, mode="complete"):
     item = unwrap(raw); catalog = unwrap(item.get("catalog_item"))
     methods = ", ".join(x.get("name", "") for x in item.get("selected_prepare_methods", []))
-    steps = ", ".join(f'{x.get("step_name")}: {x.get("option_name")}' for x in item.get("selected_steps", []))
+    steps = ", ".join(
+        (f'{lb}: {opt}' if lb else opt)
+        for x in item.get("selected_steps", [])
+        for opt in [str(x.get("option_name") or "").strip()] if opt
+        for lb in [print_label(x.get("print_label"), str(x.get("step_name") or "").strip())]
+    )
     extras = ", ".join(x.get("name", "") for x in item.get("selected_extras", []) + item.get("complements", []))
     weight = item.get("weight")
     if weight:
@@ -157,9 +169,11 @@ def build_receipt(job, paper_width=DEFAULT_WIDTH):
             r.pair("Quantidade:", f'{int(item.get("quantity"))} un.', size, True, gap)
         r.pair("Peso:" if item.get("weight") else "Quantidade:", quantity, size, mode == "summary", gap)
         if mode == "summary": r.pair("Valor:", money(item.get("total_price")), size, True, gap)
-        if methods: r.pair("Preparo:", methods, size, mode == "summary", gap)
-        if steps: r.pair("Montagem:", steps, size, mode == "summary", gap)
-        if extras: r.pair("Adicionais:", extras, size, mode == "summary", gap)
+        labels = item.get("print_labels") or {}
+        for title, text in ((print_label(labels.get("prepare"), "Preparo"), methods), (print_label(labels.get("assembly"), "Montagem"), steps), (print_label(labels.get("extras"), "Adicionais"), extras)):
+            if not text: continue
+            if title: r.pair(f"{title}:", text, size, mode == "summary", gap)
+            else: r.text(text, size, mode == "summary", gap=gap)
         if item.get("observation"): r.pair("Obs:", item["observation"], size, mode == "summary", gap)
         if mode == "complete": r.amount("Subtotal:", money(item.get("total_price")))
         r.space(28 if mode == "summary" else 18)

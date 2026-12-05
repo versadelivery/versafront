@@ -96,6 +96,9 @@ export interface Item {
 export interface CatalogItemAttributes {
   prepare_methods_limit?: number | null;
   assembly_pricing_mode?: 'sum' | 'highest';
+  assembly_print_label?: string | null;
+  prepare_print_label?: string | null;
+  extras_print_label?: string | null;
   name: string;
   active: boolean;
   description: string;
