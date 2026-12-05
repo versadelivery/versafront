@@ -1,3 +1,4 @@
+import { activeSteps } from '../active-options.ts'
 interface StepLike {
   attributes?: { required?: boolean; options?: { data?: unknown[] } }
 }
@@ -11,7 +12,7 @@ interface ItemAttributesLike {
 // Só etapa obrigatória (com opções para escolher) impede o item de entrar direto no carrinho ao bipar.
 // Extras, modos de preparo e complementos são opcionais: o operador do balcão não deve parar neles a cada bipada.
 export function needsOptions(attributes: ItemAttributesLike): boolean {
-  return (attributes.steps?.data ?? []).some(
+  return activeSteps(attributes.steps?.data).some(
     (step) => step.attributes?.required !== false && (step.attributes?.options?.data?.length ?? 0) > 0
   )
 }

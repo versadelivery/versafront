@@ -25,6 +25,7 @@ import { ChosenSummary } from "@/components/option-wizard-summary";
 import { Input } from "@/components/ui/input";
 import { parseWeightInput } from "@/utils/weight-input";
 import { formatWeight } from "@/utils/order-item-quantity";
+import { activeSteps } from "@/lib/active-options";
 
 const ITEM_H = 44;
 const VISIBLE = 3;
@@ -208,7 +209,7 @@ export function ItemOptionsDialog({
     [item]
   );
   const steps: any[] = useMemo(
-    () => item?.attributes?.steps?.data ?? [],
+    () => activeSteps(item?.attributes?.steps?.data),
     [item]
   );
   const sharedComplements: any[] = useMemo(
