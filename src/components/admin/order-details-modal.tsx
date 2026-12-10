@@ -1657,36 +1657,68 @@ export default function OrderDetailsModal({
                           </p>
                         )}
 
-                        {/* Extras & Complements */}
+                        {/* Montagem, Preparo e Adicionais */}
                         {editingItems ? (
                           <>
-                            {/* Editable extras */}
-                            {item.available_extras && item.available_extras.length > 0 && (
+                            {/* Editable steps (montagem) */}
+                            {item.available_steps && item.available_steps.length > 0 ? (
+                              <div className="mt-2 space-y-3">
+                                <span className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Montagem
+                                </span>
+                                {item.available_steps.map((step: any) => {
+                                  const selected = (item.selected_steps || []).find((s: any) => s.catalog_item_step_id === step.id);
+                                  return (
+                                    <div key={`step-${step.id}`}>
+                                      <span className="text-xs font-medium text-gray-700">
+                                        {step.name}{step.required ? ' *' : ''}
+                                      </span>
+                                      <div className="flex flex-wrap gap-1.5 mt-1">
+                                        {step.options.map((option: any) => {
+                                          const isSelected = selected?.catalog_item_step_option_id === option.id;
+                                          return (
+                                            <button
+                                              key={`step-${step.id}-option-${option.id}`}
+                                              type="button"
+                                              aria-pressed={isSelected}
+                                              onClick={() => handleSelectStepOption(item.id, step, option, !!isSelected)}
+                                              className={cn(
+                                                EDIT_CHIP,
+                                                isSelected
+                                                  ? 'border-primary bg-primary/10 text-primary font-semibold'
+                                                  : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
+                                              )}
+                                            >
+                                              {option.name}{option.price > 0 ? ` (+${formatCurrency(option.price)})` : ''}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      {step.required && !selected && (
+                                        <p className="mt-1 text-xs text-destructive">Escolha uma opção para esta etapa obrigatória</p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : item.selected_steps && item.selected_steps.length > 0 ? (
                               <div className="mt-2">
                                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                  Adicionais
+                                  Montagem
                                 </span>
-                                <div className="flex flex-wrap gap-1.5 mt-1">
-                                  {item.available_extras.map((extra: any) => {
-                                    const isSelected = item.selected_extras?.some((se: any) => se.id === extra.id);
-                                    return (
-                                      <button
-                                        key={`extra-${extra.id}`}
-                                        onClick={() => handleToggleExtra(item.id, extra, !!isSelected)}
-                                        className={cn(
-                                          EDIT_CHIP,
-                                          isSelected
-                                            ? 'border-primary bg-primary/10 text-primary font-semibold'
-                                            : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
-                                        )}
-                                      >
-                                        {extra.name} (+{formatCurrency(extra.price)})
-                                      </button>
-                                    );
-                                  })}
+                                <div className="space-y-1 mt-1">
+                                  {item.selected_steps.map((step: any, index: number) => (
+                                    <div key={index} className="flex items-center gap-1">
+                                      <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
+                                      <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
+                                        {step.option_name}
+                                      </span>
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
-                            )}
+                            ) : null}
+
                             {/* Editable prepare methods */}
                             {item.available_prepare_methods && item.available_prepare_methods.length > 0 && (
                               <div className="mt-2">
@@ -1725,43 +1757,32 @@ export default function OrderDetailsModal({
                                 </div>
                               </div>
                             )}
-                            {/* Editable steps (montagem) */}
-                            {item.available_steps && item.available_steps.length > 0 && (
-                              <div className="mt-2 space-y-3">
-                                {item.available_steps.map((step: any) => {
-                                  const selected = (item.selected_steps || []).find((s: any) => s.catalog_item_step_id === step.id);
-                                  return (
-                                    <div key={`step-${step.id}`}>
-                                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        {step.name}{step.required ? ' *' : ''}
-                                      </span>
-                                      <div className="flex flex-wrap gap-1.5 mt-1">
-                                        {step.options.map((option: any) => {
-                                          const isSelected = selected?.catalog_item_step_option_id === option.id;
-                                          return (
-                                            <button
-                                              key={`step-${step.id}-option-${option.id}`}
-                                              type="button"
-                                              aria-pressed={isSelected}
-                                              onClick={() => handleSelectStepOption(item.id, step, option, !!isSelected)}
-                                              className={cn(
-                                                EDIT_CHIP,
-                                                isSelected
-                                                  ? 'border-primary bg-primary/10 text-primary font-semibold'
-                                                  : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
-                                              )}
-                                            >
-                                              {option.name}{option.price > 0 ? ` (+${formatCurrency(option.price)})` : ''}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                      {step.required && !selected && (
-                                        <p className="mt-1 text-xs text-destructive">Escolha uma opção para esta etapa obrigatória</p>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+
+                            {/* Editable extras */}
+                            {item.available_extras && item.available_extras.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Adicionais
+                                </span>
+                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                  {item.available_extras.map((extra: any) => {
+                                    const isSelected = item.selected_extras?.some((se: any) => se.id === extra.id);
+                                    return (
+                                      <button
+                                        key={`extra-${extra.id}`}
+                                        onClick={() => handleToggleExtra(item.id, extra, !!isSelected)}
+                                        className={cn(
+                                          EDIT_CHIP,
+                                          isSelected
+                                            ? 'border-primary bg-primary/10 text-primary font-semibold'
+                                            : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
+                                        )}
+                                      >
+                                        {extra.name} (+{formatCurrency(extra.price)})
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             )}
                             {/* Complementos compartilhados não são editáveis aqui, mas contam no valor */}
@@ -1773,6 +1794,42 @@ export default function OrderDetailsModal({
                           </>
                         ) : (
                           <>
+                            {item.selected_steps && item.selected_steps.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Montagem
+                                </span>
+                                <div className="space-y-1 mt-1">
+                                  {item.selected_steps.map((step: any, index: number) => (
+                                    <div key={index} className="flex items-center gap-1">
+                                      <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
+                                      <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
+                                        {step.option_name}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {item.prepare_methods && item.prepare_methods.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Preparo
+                                </span>
+                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                  {item.prepare_methods.map((method: any, index: number) => (
+                                    <span
+                                      key={index}
+                                      className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700"
+                                    >
+                                      {method.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {((item.extras && item.extras.length > 0) ||
                               (item.complements && item.complements.length > 0)) && (
                               <div className="mt-2">
@@ -1799,44 +1856,7 @@ export default function OrderDetailsModal({
                                 </div>
                               </div>
                             )}
-
-                            {item.prepare_methods && item.prepare_methods.length > 0 && (
-                              <div className="mt-2">
-                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                  Preparo
-                                </span>
-                                <div className="flex flex-wrap gap-1.5 mt-1">
-                                  {item.prepare_methods.map((method: any, index: number) => (
-                                    <span
-                                      key={index}
-                                      className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700"
-                                    >
-                                      {method.name}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
                           </>
-                        )}
-
-                        {/* Steps - opções selecionadas */}
-                        {!(editingItems && item.available_steps && item.available_steps.length > 0) && item.selected_steps && item.selected_steps.length > 0 && (
-                          <div className="mt-2">
-                            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                              Opcoes
-                            </span>
-                            <div className="space-y-1 mt-1">
-                              {item.selected_steps.map((step: any, index: number) => (
-                                <div key={index} className="flex items-center gap-1">
-                                  <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
-                                  <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
-                                    {step.option_name}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
                         )}
                       </div>
                     </div>
