@@ -107,12 +107,12 @@ def test_client_via_follows_spec_formatting_and_rules():
     assert "ap. 34 · Ref.: portão preto" in text
     assert "Entregador: Marcos" in text
 
-    assert "UNID. DESCRIÇÃO                    UNIT.   VALOR" in text or ("UNID." in text and "DESCRIÇÃO" in text and "UNIT." in text and "VALOR" in text)
+    assert "UNID." in text and "DESCRIÇÃO" in text and "$ / un" in text and "VALOR" in text
     assert any(l.startswith("02x   X-Burger Artesanal") and "24,00/un" in l and l.endswith("56,00") for l in lines)
     assert "cada" not in text
     assert "      Ponto: Ao ponto" in lines
     assert "Embalagem" not in text and "Caixa" not in text
-    assert "      + bacon (R$ 4,00), cheddar" in lines
+    assert "      Adicionais: bacon (R$ 4,00), cheddar" in lines
     assert "      Preparo: sem cebola; sem tomate" in lines
 
     # Client via shows real adjusted weight (1,62 kg), not requested (1,50 kg)
@@ -152,7 +152,7 @@ def test_production_via_hides_client_fields_and_highlights_prepare():
     # Production via shows requested weight (1,50 kg) and extras without prices
     assert "01x Frango Inteiro" in text
     assert "    Peso: 1,50 kg" in text
-    assert "    + bacon, cheddar" in text
+    assert "    Adicionais: bacon, cheddar" in text
     assert "R$ 4,00" not in text
     assert "UNID." not in text
 

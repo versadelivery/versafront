@@ -73,7 +73,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   { key: 'items_title', label: 'Título dos itens', description: 'Substitui a linha tracejada antes dos itens por ---- ITENS ----.', group: 'items', allowCenter: true },
   { key: 'item_quantity_unit', label: 'Quantidade e unidade / peso', description: 'Coluna UNID. (01x, 02x) e peso total/médio para itens por peso.', group: 'items', allowCenter: false },
   { key: 'item_name', label: 'Nome do item', description: 'Usa o nome para impressão do produto, ou o nome do catálogo se vazio.', group: 'items', allowCenter: false },
-  { key: 'item_unit_price', label: 'Preço do item', description: 'Coluna UNIT. com preço unitário (/un, /kg ou /g) quando preço > 0.', group: 'items', allowCenter: false },
+  { key: 'item_unit_price', label: 'Preço do item', description: 'Coluna $ / un com preço unitário (/un, /kg ou /g) quando preço > 0.', group: 'items', allowCenter: false },
   { key: 'item_total_price', label: 'Valor do item', description: 'Subtotal da linha alinhado à direita.', group: 'items', allowCenter: false },
   { key: 'item_steps', label: 'Etapas de montagem', description: 'Escolhas do cliente nas etapas de montagem, uma por linha.', group: 'items', allowCenter: true },
   { key: 'item_extras', label: 'Adicionais', description: 'Adicionais e complementos (com preço na via do cliente quando > 0).', group: 'items', allowCenter: true },

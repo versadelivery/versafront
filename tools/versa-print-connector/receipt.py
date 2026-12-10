@@ -540,7 +540,7 @@ def _emit_table_header(lines_out, spec):
         parts.append(label.ljust(spec["qty_w"]))
     parts.append("DESCRIÇÃO".ljust(spec["desc_w"]))
     if spec["show_unit"]:
-        parts.append(" " + "UNIT.".rjust(spec["unit_w"]))
+        parts.append(" " + "$ / un".rjust(spec["unit_w"]))
     if spec["show_total"]:
         parts.append(" " + "VALOR".rjust(spec["total_w"]))
     header_text = "".join(parts)
@@ -861,10 +861,11 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                 joined = ", ".join(formatted_extras)
                 if custom_extras == "0":
                     extras_text = joined
-                elif custom_extras and custom_extras.lower() != "adicionais":
+                elif custom_extras and custom_extras.lower() not in ("adicionais", "adicional"):
                     extras_text = f"{custom_extras}: {joined}"
                 else:
-                    extras_text = f"+ {joined}"
+                    default_lbl = "Adicional" if len(formatted_extras) == 1 else "Adicionais"
+                    extras_text = f"{default_lbl}: {joined}"
                 _emit_wrapped(lines, extras_text, blocks["item_extras"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
         # Prepare + item observation unified

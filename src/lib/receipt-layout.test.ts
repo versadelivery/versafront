@@ -20,10 +20,10 @@ test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', (
   assert.ok(text.includes('Rua das Flores, 125 - Jardim América'));
   assert.ok(text.includes('ap. 34 · Ref.: portão preto'));
   assert.ok(text.includes('Entregador: Marcos'));
-  assert.ok(text.includes('UNID.') && text.includes('DESCRIÇÃO') && text.includes('UNIT.') && text.includes('VALOR'));
+  assert.ok(text.includes('UNID.') && text.includes('DESCRIÇÃO') && text.includes('$ / un') && text.includes('VALOR'));
   assert.ok(lines.some((l) => l.startsWith('02x   X-Burger Artesanal') && l.includes('24,00/un') && l.endsWith('56,00')));
   assert.ok(!text.includes('cada'));
-  assert.ok(lines.includes('      + bacon (R$ 4,00), cheddar'));
+  assert.ok(lines.includes('      Adicionais: bacon (R$ 4,00), cheddar'));
   assert.ok(lines.includes('      Preparo: sem cebola; sem tomate'));
   assert.ok(lines.some((l) => l.startsWith('01x   Pizza Média') && !l.includes('/un') && l.endsWith('25,99')));
   assert.ok(lines.includes('      Sabor: Mista'));
@@ -54,7 +54,7 @@ test('via de produção oculta dados do cliente e destaca preparo invertido', ()
   assert.ok(!text.includes('R$ 56,00'));
   assert.ok(!text.includes('Pagamento:'));
   assert.ok(!text.includes('UNID.'));
-  assert.ok(text.includes('    + bacon, cheddar'));
+  assert.ok(text.includes('    Adicionais: bacon, cheddar'));
   assert.ok(!text.includes('R$ 4,00'));
 
   const prep = lines.find((l) => l.segments.some((s) => s.text.includes('Preparo:')));

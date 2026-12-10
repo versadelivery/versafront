@@ -240,7 +240,7 @@ function emitTableHeader(linesOut: ReceiptRenderLine[], spec: ItemTableSpec) {
   }
   headerText += 'DESCRIÇÃO'.padEnd(spec.descW, ' ');
   if (spec.showUnit) {
-    headerText += ` ${'UNIT.'.padStart(spec.unitW, ' ')}`;
+    headerText += ` ${'$ / un'.padStart(spec.unitW, ' ')}`;
   }
   if (spec.showTotal) {
     headerText += ` ${'VALOR'.padStart(spec.totalW, ' ')}`;
@@ -797,9 +797,9 @@ export function buildReceiptLines(
         const joined = formattedExtras.join(', ');
         const text = customExtras === '0'
           ? joined
-          : customExtras && customExtras.toLowerCase() !== 'adicionais'
+          : customExtras && !['adicionais', 'adicional'].includes(customExtras.toLowerCase())
             ? `${customExtras}: ${joined}`
-            : `+ ${joined}`;
+            : `${formattedExtras.length === 1 ? 'Adicional' : 'Adicionais'}: ${joined}`;
         emitWrapped(lines, text, blocks.item_extras, paperWidthMm, subIndent, supportsInverted);
       }
     }
@@ -1164,9 +1164,9 @@ export function buildConfigurableWhatsAppMessage(
         const joined = formattedExtras.join(', ');
         const text = customExtras === '0'
           ? joined
-          : customExtras && customExtras.toLowerCase() !== 'adicionais'
+          : customExtras && !['adicionais', 'adicional'].includes(customExtras.toLowerCase())
             ? `${customExtras}: ${joined}`
-            : `+ ${joined}`;
+            : `${formattedExtras.length === 1 ? 'Adicional' : 'Adicionais'}: ${joined}`;
         itemSection.push(`   ${waFormat(text, blocks.item_extras)}`);
       }
     }
