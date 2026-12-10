@@ -153,8 +153,12 @@ def unwrap(value):
     return value or {}
 
 
+def money_plain(value):
+    return f"{float(value or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def money(value):
-    return f"R$ {float(value or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {money_plain(value)}"
 
 
 def columns_for(paper_width, font_size="medium"):
@@ -273,11 +277,13 @@ def wrap_words(text, max_cols, indent=""):
 
 def format_weight_value(value, unit):
     num = float(value or 0)
-    if unit == "g":
+    if str(unit or "").lower() == "g":
         if abs(num - round(num)) < 1e-6:
             return str(int(round(num)))
         return f"{round(num, 3):g}".replace(".", ",")
-    return f"{num:,.3f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    millis = int(round(num * 1000))
+    decimals = 2 if millis % 10 == 0 else 3
+    return f"{num:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def item_weight_and_unit(item, mode):
@@ -285,13 +291,13 @@ def item_weight_and_unit(item, mode):
     if item_type in ("by_value", "value"):
         return "by_value", None, None
     if item_type not in ("weight_per_kg", "weight_per_g"):
-        return "unit", int(item.get("quantity") or 1), "Un"
+        return "unit", int(item.get("quantity") or 1), "un"
 
-    unit = "g" if item_type == "weight_per_g" else "Kg"
+    unit = "g" if item_type == "weight_per_g" else "kg"
     use_requested = mode == "summary" and item.get("requested_weight") is not None
     raw_weight = item.get("requested_weight") if use_requested else item.get("weight")
     if raw_weight is None:
-        return "unit", int(item.get("quantity") or 1), "Un"
+        return "unit", int(item.get("quantity") or 1), "un"
     is_total = bool(item.get("requested_weight_total") if use_requested else item.get("weight_total"))
     qty = int(item.get("quantity") or 1)
     total_w = float(raw_weight) if is_total else float(raw_weight) * qty
@@ -480,6 +486,137 @@ def _emit_item_line(lines_out, qty_text, name_text, right_text, qty_style, name_
             })
 
 
+def _item_table_spec(blocks, paper_width):
+    active_sizes = [
+        blocks[k]["font_size"]
+        for k in ("item_quantity_unit", "item_name", "item_unit_price", "item_total_price")
+        if blocks[k]["enabled"]
+    ]
+    font_size = "medium" if (not active_sizes or "medium" in active_sizes) else "small"
+    cols = columns_for(paper_width, font_size)
+    show_qty = blocks["item_quantity_unit"]["enabled"]
+    show_unit = blocks["item_unit_price"]["enabled"]
+    show_total = blocks["item_total_price"]["enabled"]
+    use_table = cols >= 42 and (show_unit or show_total)
+    if not use_table:
+        return {
+            "use_table": False,
+            "font_size": font_size,
+            "cols": cols,
+            "show_qty": show_qty,
+            "show_unit": show_unit,
+            "show_total": show_total,
+            "qty_w": 0,
+            "desc_w": cols,
+            "unit_w": 0,
+            "total_w": 0,
+            "sub_indent": "    " if show_qty else "",
+        }
+    qty_w = (5 if cols < 46 else 6) if show_qty else 0
+    unit_w = 10 if show_unit else 0
+    unit_gap = 1 if show_unit else 0
+    total_w = (7 if cols < 46 else 8) if show_total else 0
+    total_gap = 1 if show_total else 0
+    desc_w = max(10, cols - qty_w - unit_gap - unit_w - total_gap - total_w)
+    return {
+        "use_table": True,
+        "font_size": font_size,
+        "cols": cols,
+        "show_qty": show_qty,
+        "show_unit": show_unit,
+        "show_total": show_total,
+        "qty_w": qty_w,
+        "desc_w": desc_w,
+        "unit_w": unit_w,
+        "total_w": total_w,
+        "sub_indent": " " * qty_w,
+    }
+
+
+def _emit_table_header(lines_out, spec):
+    parts = []
+    if spec["show_qty"]:
+        label = "UNID" if spec["qty_w"] <= 5 else "UNID."
+        parts.append(label.ljust(spec["qty_w"]))
+    parts.append("DESCRIÇÃO".ljust(spec["desc_w"]))
+    if spec["show_unit"]:
+        parts.append(" " + "UNIT.".rjust(spec["unit_w"]))
+    if spec["show_total"]:
+        parts.append(" " + "VALOR".rjust(spec["total_w"]))
+    header_text = "".join(parts)
+    lines_out.append({
+        "kind": "line",
+        "segments": [{"text": header_text, "bold": False, "inverted": False}],
+        "right": None,
+        "font_size": spec["font_size"],
+        "centered": False,
+        "bold": False,
+        "inverted": False,
+    })
+    lines_out.append({"kind": "rule", "text": "-" * spec["cols"], "font_size": spec["font_size"]})
+
+
+def _emit_tabular_item(lines_out, qty_text, name_text, unit_text, total_text, blocks, spec, supports_inverted=True):
+    q_style = _apply_inverted_fallback(blocks["item_quantity_unit"], supports_inverted)
+    n_style = _apply_inverted_fallback(blocks["item_name"], supports_inverted)
+    u_style = _apply_inverted_fallback(blocks["item_unit_price"], supports_inverted)
+    p_style = _apply_inverted_fallback(blocks["item_total_price"], supports_inverted)
+
+    name_lines = wrap_words(name_text, spec["desc_w"]) if name_text else [""]
+    first_name = name_lines[0] if name_lines else ""
+
+    segs = []
+    if spec["show_qty"]:
+        if qty_text:
+            segs.append({"text": qty_text, "bold": q_style["bold"], "inverted": q_style["inverted"]})
+        pad_q = max(0, spec["qty_w"] - len(qty_text))
+        if pad_q:
+            segs.append({"text": " " * pad_q, "bold": False, "inverted": False})
+
+    if first_name:
+        segs.append({"text": first_name, "bold": n_style["bold"], "inverted": n_style["inverted"]})
+    pad_d = max(0, spec["desc_w"] - len(first_name))
+    if pad_d:
+        segs.append({"text": " " * pad_d, "bold": False, "inverted": False})
+
+    if spec["show_unit"]:
+        pad_u = 1 + max(0, spec["unit_w"] - len(unit_text))
+        segs.append({"text": " " * pad_u, "bold": False, "inverted": False})
+        if unit_text:
+            segs.append({"text": unit_text, "bold": u_style["bold"], "inverted": u_style["inverted"]})
+
+    if spec["show_total"]:
+        pad_t = 1 + max(0, spec["total_w"] - len(total_text))
+        segs.append({"text": " " * pad_t, "bold": False, "inverted": False})
+        if total_text:
+            segs.append({"text": total_text, "bold": p_style["bold"], "inverted": p_style["inverted"]})
+
+    lines_out.append({
+        "kind": "line",
+        "segments": segs,
+        "right": None,
+        "font_size": spec["font_size"],
+        "centered": False,
+        "bold": n_style["bold"],
+        "inverted": False,
+    })
+
+    for extra_name in name_lines[1:]:
+        cont_segs = []
+        if spec["qty_w"]:
+            cont_segs.append({"text": " " * spec["qty_w"], "bold": False, "inverted": False})
+        cont_segs.append({"text": extra_name, "bold": n_style["bold"], "inverted": n_style["inverted"]})
+        lines_out.append({
+            "kind": "line",
+            "segments": cont_segs,
+            "right": None,
+            "font_size": spec["font_size"],
+            "centered": False,
+            "bold": n_style["bold"],
+            "inverted": False,
+        })
+
+
 def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
     order = unwrap(job["order"])
     mode = "summary" if job.get("receipt_mode") == "summary" else "complete"
@@ -577,6 +714,7 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
         _emit_wrapped(lines, f"Entregador: {delivery_person}", blocks["delivery_person"], paper_width, supports_inverted=supports_inverted)
 
     items = order.get("items", {}).get("data", []) if isinstance(order.get("items"), dict) else (order.get("items") or [])
+    table_spec = _item_table_spec(blocks, paper_width)
     if lines and items:
         if blocks["items_title"]["enabled"]:
             t_style = _apply_inverted_fallback(blocks["items_title"], supports_inverted)
@@ -596,6 +734,11 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
         else:
             lines.append({"kind": "rule", "text": "-" * columns_for(paper_width, "medium"), "font_size": "medium"})
 
+    if items and table_spec["use_table"]:
+        _emit_table_header(lines, table_spec)
+
+    sub_indent = table_spec["sub_indent"]
+
     # --- Items ---
     for raw in items:
         item = unwrap(raw)
@@ -607,51 +750,80 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
         is_by_value = kind == "by_value"
         is_weight = kind in ("weight_per_kg", "weight_per_g")
         qty_units = max(1, int(item.get("quantity") or 1))
+        unit_price = float(item.get("price_with_discount") or item.get("price") or 0)
+        unit_suffix = unit if is_weight else "un"
+
+        shown_name = display_name if blocks["item_name"]["enabled"] else ""
 
         if is_by_value:
             val = float(item.get("total_price") or item.get("price") or 0)
-            qty_prefix = f"{money(val)} x"
-        elif is_weight:
-            weight_str = f"{format_weight_value(qty_val, unit)} {unit}"
-            qty_prefix = f"{qty_units} Un · {weight_str} x" if qty_units > 1 else f"{weight_str} x"
-        else:
-            qty_prefix = f"{qty_val} Un x"
-
-        shown_qty = qty_prefix if (is_by_value or blocks["item_quantity_unit"]["enabled"]) else ""
-        shown_name = display_name if blocks["item_name"]["enabled"] else ""
-        shown_total = "" if is_by_value else (money(item.get("total_price")) if blocks["item_total_price"]["enabled"] else "")
-
-        _emit_item_line(
-            lines,
-            shown_qty,
-            shown_name,
-            shown_total,
-            blocks["item_quantity_unit"],
-            blocks["item_name"],
-            blocks["item_total_price"],
-            paper_width,
-            supports_inverted=supports_inverted,
-        )
-
-        # Average weight per unit subline when weight item has multiple units
-        if is_weight and qty_units > 1 and blocks["item_quantity_unit"]["enabled"]:
-            avg_weight = round(qty_val / qty_units, 3)
-            _emit_wrapped(
+            _emit_item_line(
                 lines,
-                f"(Peso médio: {format_weight_value(avg_weight, unit)} {unit}/un.)",
+                f"{money(val)} x",
+                shown_name,
+                "",
                 blocks["item_quantity_unit"],
+                blocks["item_name"],
+                blocks["item_total_price"],
                 paper_width,
-                indent="   ",
+                supports_inverted=supports_inverted,
+            )
+        elif table_spec["use_table"]:
+            qty_cell = f"{qty_units:02d}x" if table_spec["show_qty"] else ""
+            unit_cell = f"{money_plain(unit_price)}/{unit_suffix}" if (table_spec["show_unit"] and unit_price > 0) else ""
+            total_cell = money_plain(item.get("total_price")) if table_spec["show_total"] else ""
+            _emit_tabular_item(
+                lines,
+                qty_cell,
+                shown_name,
+                unit_cell,
+                total_cell,
+                blocks,
+                table_spec,
+                supports_inverted=supports_inverted,
+            )
+        else:
+            shown_qty = f"{qty_units:02d}x" if table_spec["show_qty"] else ""
+            shown_total = money(item.get("total_price")) if table_spec["show_total"] else ""
+            _emit_item_line(
+                lines,
+                shown_qty,
+                shown_name,
+                shown_total,
+                blocks["item_quantity_unit"],
+                blocks["item_name"],
+                blocks["item_total_price"],
+                paper_width,
                 supports_inverted=supports_inverted,
             )
 
-        # Unit price subline (only when > 0; for unit items only when qty > 1)
-        unit_price = float(item.get("price_with_discount") or item.get("price") or 0)
-        if blocks["item_unit_price"]["enabled"] and not is_by_value and unit_price > 0:
-            if kind == "unit" and int(item.get("quantity") or 1) > 1:
-                _emit_wrapped(lines, f"({money(unit_price)} cada)", blocks["item_unit_price"], paper_width, indent="   ", supports_inverted=supports_inverted)
-            elif kind in ("weight_per_kg", "weight_per_g"):
-                _emit_wrapped(lines, f"({money(unit_price)}/{unit})", blocks["item_unit_price"], paper_width, indent="   ", supports_inverted=supports_inverted)
+        # Weight subline (individual or total + average when qty > 1)
+        if is_weight and blocks["item_quantity_unit"]["enabled"]:
+            weight_str = f"{format_weight_value(qty_val, unit)} {unit}"
+            if qty_units > 1:
+                avg_weight = round(qty_val / qty_units, 3)
+                weight_line = f"Peso: {weight_str} (Peso médio: {format_weight_value(avg_weight, unit)} {unit}/un.)"
+            else:
+                weight_line = f"Peso: {weight_str}"
+            _emit_wrapped(
+                lines,
+                weight_line,
+                blocks["item_quantity_unit"],
+                paper_width,
+                indent=sub_indent,
+                supports_inverted=supports_inverted,
+            )
+
+        # Unit price subline only in compact non-tabular mode (e.g. 58mm medium)
+        if not table_spec["use_table"] and blocks["item_unit_price"]["enabled"] and not is_by_value and unit_price > 0:
+            _emit_wrapped(
+                lines,
+                f"({money(unit_price)}/{unit_suffix})",
+                blocks["item_unit_price"],
+                paper_width,
+                indent=sub_indent,
+                supports_inverted=supports_inverted,
+            )
 
         # Assembly steps
         if blocks["item_steps"]["enabled"]:
@@ -668,7 +840,7 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                 else:
                     lbl = None if step_name == "0" else (step_name or None)
                 text = f"{lbl}: {opt}" if lbl else opt
-                _emit_wrapped(lines, text, blocks["item_steps"], paper_width, indent="   ", supports_inverted=supports_inverted)
+                _emit_wrapped(lines, text, blocks["item_steps"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
         # Extras & complements
         if blocks["item_extras"]["enabled"]:
@@ -693,7 +865,7 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                     extras_text = f"{custom_extras}: {joined}"
                 else:
                     extras_text = f"+ {joined}"
-                _emit_wrapped(lines, extras_text, blocks["item_extras"], paper_width, indent="   ", supports_inverted=supports_inverted)
+                _emit_wrapped(lines, extras_text, blocks["item_extras"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
         # Prepare + item observation unified
         if blocks["item_prepare"]["enabled"]:
@@ -702,7 +874,7 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                 labels = item.get("print_labels") or {}
                 prep_label = print_label(labels.get("prepare"), "Preparo")
                 prep_text = f"{prep_label}: {merged}" if prep_label else merged
-                _emit_wrapped(lines, prep_text, blocks["item_prepare"], paper_width, indent="   ", supports_inverted=supports_inverted)
+                _emit_wrapped(lines, prep_text, blocks["item_prepare"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
     # --- Post-items section ---
     post_lines = []

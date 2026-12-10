@@ -67,12 +67,17 @@ export function columnsFor(paperWidthMm: PaperWidthMm = 80, fontSize: BlockFontS
   return PAPER_COLUMNS[width][fontSize === 'small' ? 'small' : 'medium'];
 }
 
-export function formatMoney(value: unknown): string {
+export function formatMoneyPlain(value: unknown): string {
   const num = Number(value || 0);
   const fixed = Math.abs(num).toFixed(2).replace('.', ',');
   const [whole, dec] = fixed.split(',');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${num < 0 ? '-' : ''}R$ ${grouped},${dec}`;
+  return `${num < 0 ? '-' : ''}${grouped},${dec}`;
+}
+
+export function formatMoney(value: unknown): string {
+  const num = Number(value || 0);
+  return `${num < 0 ? '-' : ''}R$ ${formatMoneyPlain(Math.abs(num))}`;
 }
 
 function escapeHtml(value: unknown): string {
@@ -153,14 +158,177 @@ export function wrapWords(text: string, maxCols: number, indent = ''): string[] 
   return out;
 }
 
-function formatWeightValue(value: number, unit: 'Kg' | 'g'): string {
+function formatWeightValue(value: number, unit: 'kg' | 'g'): string {
   if (unit === 'g') {
     if (Math.abs(value - Math.round(value)) < 1e-6) return String(Math.round(value));
     return String(Number(value.toFixed(3))).replace('.', ',');
   }
-  const fixed = value.toFixed(3).replace('.', ',');
+  const millis = Math.round(value * 1000);
+  const decimals = millis % 10 === 0 ? 2 : 3;
+  const fixed = value.toFixed(decimals).replace('.', ',');
   const [whole, dec] = fixed.split(',');
   return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec}`;
+}
+
+interface ItemTableSpec {
+  useTable: boolean;
+  fontSize: BlockFontSize;
+  cols: number;
+  showQty: boolean;
+  showUnit: boolean;
+  showTotal: boolean;
+  qtyW: number;
+  descW: number;
+  unitW: number;
+  totalW: number;
+  subIndent: string;
+}
+
+function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm): ItemTableSpec {
+  const activeSizes: BlockFontSize[] = (
+    ['item_quantity_unit', 'item_name', 'item_unit_price', 'item_total_price'] as const
+  )
+    .filter((k) => blocks[k].enabled)
+    .map((k) => blocks[k].font_size);
+  const fontSize: BlockFontSize = activeSizes.length === 0 || activeSizes.includes('medium') ? 'medium' : 'small';
+  const cols = columnsFor(paperWidthMm, fontSize);
+  const showQty = blocks.item_quantity_unit.enabled;
+  const showUnit = blocks.item_unit_price.enabled;
+  const showTotal = blocks.item_total_price.enabled;
+  const useTable = cols >= 42 && (showUnit || showTotal);
+  if (!useTable) {
+    return {
+      useTable: false,
+      fontSize,
+      cols,
+      showQty,
+      showUnit,
+      showTotal,
+      qtyW: 0,
+      descW: cols,
+      unitW: 0,
+      totalW: 0,
+      subIndent: showQty ? '    ' : '',
+    };
+  }
+  const qtyW = showQty ? (cols < 46 ? 5 : 6) : 0;
+  const unitW = showUnit ? 10 : 0;
+  const unitGap = showUnit ? 1 : 0;
+  const totalW = showTotal ? (cols < 46 ? 7 : 8) : 0;
+  const totalGap = showTotal ? 1 : 0;
+  const descW = Math.max(10, cols - qtyW - unitGap - unitW - totalGap - totalW);
+  return {
+    useTable: true,
+    fontSize,
+    cols,
+    showQty,
+    showUnit,
+    showTotal,
+    qtyW,
+    descW,
+    unitW,
+    totalW,
+    subIndent: ' '.repeat(qtyW),
+  };
+}
+
+function emitTableHeader(linesOut: ReceiptRenderLine[], spec: ItemTableSpec) {
+  let headerText = '';
+  if (spec.showQty) {
+    const label = spec.qtyW <= 5 ? 'UNID' : 'UNID.';
+    headerText += label.padEnd(spec.qtyW, ' ');
+  }
+  headerText += 'DESCRIÇÃO'.padEnd(spec.descW, ' ');
+  if (spec.showUnit) {
+    headerText += ` ${'UNIT.'.padStart(spec.unitW, ' ')}`;
+  }
+  if (spec.showTotal) {
+    headerText += ` ${'VALOR'.padStart(spec.totalW, ' ')}`;
+  }
+  linesOut.push({
+    kind: 'line',
+    segments: [{ text: headerText, bold: false, inverted: false }],
+    right: null,
+    fontSize: spec.fontSize,
+    centered: false,
+    bold: false,
+    inverted: false,
+  });
+  linesOut.push({
+    kind: 'rule',
+    text: '-'.repeat(spec.cols),
+    segments: [],
+    right: null,
+    fontSize: spec.fontSize,
+    centered: false,
+    bold: false,
+    inverted: false,
+  });
+}
+
+function emitTabularItem(
+  linesOut: ReceiptRenderLine[],
+  qtyText: string,
+  nameText: string,
+  unitText: string,
+  totalText: string,
+  blocks: ViaLayoutConfig,
+  spec: ItemTableSpec,
+  supportsInverted: boolean,
+) {
+  const qStyle = withInvertedFallback(blocks.item_quantity_unit, supportsInverted);
+  const nStyle = withInvertedFallback(blocks.item_name, supportsInverted);
+  const uStyle = withInvertedFallback(blocks.item_unit_price, supportsInverted);
+  const pStyle = withInvertedFallback(blocks.item_total_price, supportsInverted);
+
+  const nameLines = nameText ? wrapWords(nameText, spec.descW) : [''];
+  const firstName = nameLines[0] ?? '';
+
+  const segs: ReceiptSegment[] = [];
+  if (spec.showQty) {
+    if (qtyText) segs.push({ text: qtyText, bold: qStyle.bold, inverted: qStyle.inverted });
+    const padQ = Math.max(0, spec.qtyW - qtyText.length);
+    if (padQ > 0) segs.push({ text: ' '.repeat(padQ), bold: false, inverted: false });
+  }
+  if (firstName) segs.push({ text: firstName, bold: nStyle.bold, inverted: nStyle.inverted });
+  const padD = Math.max(0, spec.descW - firstName.length);
+  if (padD > 0) segs.push({ text: ' '.repeat(padD), bold: false, inverted: false });
+
+  if (spec.showUnit) {
+    const padU = 1 + Math.max(0, spec.unitW - unitText.length);
+    segs.push({ text: ' '.repeat(padU), bold: false, inverted: false });
+    if (unitText) segs.push({ text: unitText, bold: uStyle.bold, inverted: uStyle.inverted });
+  }
+  if (spec.showTotal) {
+    const padT = 1 + Math.max(0, spec.totalW - totalText.length);
+    segs.push({ text: ' '.repeat(padT), bold: false, inverted: false });
+    if (totalText) segs.push({ text: totalText, bold: pStyle.bold, inverted: pStyle.inverted });
+  }
+
+  linesOut.push({
+    kind: 'line',
+    segments: segs,
+    right: null,
+    fontSize: spec.fontSize,
+    centered: false,
+    bold: nStyle.bold,
+    inverted: false,
+  });
+
+  for (const extraName of nameLines.slice(1)) {
+    const contSegs: ReceiptSegment[] = [];
+    if (spec.qtyW > 0) contSegs.push({ text: ' '.repeat(spec.qtyW), bold: false, inverted: false });
+    contSegs.push({ text: extraName, bold: nStyle.bold, inverted: nStyle.inverted });
+    linesOut.push({
+      kind: 'line',
+      segments: contSegs,
+      right: null,
+      fontSize: spec.fontSize,
+      centered: false,
+      bold: nStyle.bold,
+      inverted: false,
+    });
+  }
 }
 
 function formatDateTimePtBr(raw: unknown): string {
@@ -489,6 +657,7 @@ export function buildReceiptLines(
   }
 
   const items: any[] = Array.isArray(attrs.items?.data) ? attrs.items.data : Array.isArray(attrs.items) ? attrs.items : [];
+  const tableSpec = itemTableSpec(blocks, paperWidthMm);
   if (lines.length > 0 && items.length > 0) {
     if (blocks.items_title.enabled) {
       const tStyle = withInvertedFallback(blocks.items_title, supportsInverted);
@@ -519,6 +688,12 @@ export function buildReceiptLines(
     }
   }
 
+  if (items.length > 0 && tableSpec.useTable) {
+    emitTableHeader(lines, tableSpec);
+  }
+
+  const subIndent = tableSpec.subIndent;
+
   for (const rawItem of items) {
     const item = unwrapAttrs(rawItem);
     const catalog = unwrapAttrs(item.catalog_item);
@@ -528,63 +703,67 @@ export function buildReceiptLines(
     const itemType = String(item.item_type || 'unit');
     const isByValue = itemType === 'by_value' || itemType === 'value';
     const isWeight = itemType === 'weight_per_kg' || itemType === 'weight_per_g';
-    const weightUnit: 'Kg' | 'g' = itemType === 'weight_per_g' ? 'g' : 'Kg';
+    const weightUnit: 'kg' | 'g' = itemType === 'weight_per_g' ? 'g' : 'kg';
     const qtyUnits = Math.max(1, Number(item.quantity || 1));
+    const unitPrice = Number(item.price_with_discount || item.price || 0);
 
-    let qtyPrefix = '';
-    let avgWeightText = '';
-    if (isByValue) {
-      qtyPrefix = `${formatMoney(item.total_price ?? item.price ?? 0)} x`;
-    } else if (isWeight) {
+    let totalW: number | null = null;
+    if (isWeight) {
       const useRequested = via === 'summary' && item.requested_weight != null;
       const rawW = useRequested ? item.requested_weight : item.weight;
       if (rawW != null) {
         const isTotal = Boolean(useRequested ? item.requested_weight_total : item.weight_total);
-        const totalW = isTotal ? Number(rawW) : Number(rawW) * qtyUnits;
-        const weightStr = `${formatWeightValue(totalW, weightUnit)} ${weightUnit}`;
-        qtyPrefix = qtyUnits > 1 ? `${qtyUnits} Un · ${weightStr} x` : `${weightStr} x`;
-        if (qtyUnits > 1) {
-          const avgW = Math.round((totalW / qtyUnits) * 1000) / 1000;
-          avgWeightText = `(Peso médio: ${formatWeightValue(avgW, weightUnit)} ${weightUnit}/un.)`;
-        }
-      } else {
-        qtyPrefix = `${qtyUnits} Un x`;
+        totalW = isTotal ? Number(rawW) : Number(rawW) * qtyUnits;
       }
-    } else {
-      qtyPrefix = `${qtyUnits} Un x`;
     }
-
-    const shownQty = isByValue || blocks.item_quantity_unit.enabled ? qtyPrefix : '';
+    const unitSuffix = isWeight && totalW != null ? weightUnit : 'un';
     const shownName = blocks.item_name.enabled ? displayName : '';
-    const shownTotal = isByValue
-      ? ''
-      : blocks.item_total_price.enabled
-        ? formatMoney(item.total_price ?? 0)
-        : '';
 
-    emitItemLine(
-      lines,
-      shownQty,
-      shownName,
-      shownTotal,
-      blocks.item_quantity_unit,
-      blocks.item_name,
-      blocks.item_total_price,
-      paperWidthMm,
-      supportsInverted,
-    );
-
-    if (avgWeightText && blocks.item_quantity_unit.enabled) {
-      emitWrapped(lines, avgWeightText, blocks.item_quantity_unit, paperWidthMm, '   ', supportsInverted);
+    if (isByValue) {
+      emitItemLine(
+        lines,
+        `${formatMoney(item.total_price ?? item.price ?? 0)} x`,
+        shownName,
+        '',
+        blocks.item_quantity_unit,
+        blocks.item_name,
+        blocks.item_total_price,
+        paperWidthMm,
+        supportsInverted,
+      );
+    } else if (tableSpec.useTable) {
+      const qtyCell = tableSpec.showQty ? `${String(qtyUnits).padStart(2, '0')}x` : '';
+      const unitCell = tableSpec.showUnit && unitPrice > 0 ? `${formatMoneyPlain(unitPrice)}/${unitSuffix}` : '';
+      const totalCell = tableSpec.showTotal ? formatMoneyPlain(item.total_price ?? 0) : '';
+      emitTabularItem(lines, qtyCell, shownName, unitCell, totalCell, blocks, tableSpec, supportsInverted);
+    } else {
+      const shownQty = tableSpec.showQty ? `${String(qtyUnits).padStart(2, '0')}x` : '';
+      const shownTotal = tableSpec.showTotal ? formatMoney(item.total_price ?? 0) : '';
+      emitItemLine(
+        lines,
+        shownQty,
+        shownName,
+        shownTotal,
+        blocks.item_quantity_unit,
+        blocks.item_name,
+        blocks.item_total_price,
+        paperWidthMm,
+        supportsInverted,
+      );
     }
 
-    const unitPrice = Number(item.price_with_discount || item.price || 0);
-    if (blocks.item_unit_price.enabled && !isByValue && unitPrice > 0) {
-      if (!isWeight && Number(item.quantity || 1) > 1) {
-        emitWrapped(lines, `(${formatMoney(unitPrice)} cada)`, blocks.item_unit_price, paperWidthMm, '   ', supportsInverted);
-      } else if (isWeight) {
-        emitWrapped(lines, `(${formatMoney(unitPrice)}/${weightUnit})`, blocks.item_unit_price, paperWidthMm, '   ', supportsInverted);
+    if (isWeight && totalW != null && blocks.item_quantity_unit.enabled) {
+      const weightStr = `${formatWeightValue(totalW, weightUnit)} ${weightUnit}`;
+      let weightLine = `Peso: ${weightStr}`;
+      if (qtyUnits > 1) {
+        const avgW = Math.round((totalW / qtyUnits) * 1000) / 1000;
+        weightLine = `Peso: ${weightStr} (Peso médio: ${formatWeightValue(avgW, weightUnit)} ${weightUnit}/un.)`;
       }
+      emitWrapped(lines, weightLine, blocks.item_quantity_unit, paperWidthMm, subIndent, supportsInverted);
+    }
+
+    if (!tableSpec.useTable && blocks.item_unit_price.enabled && !isByValue && unitPrice > 0) {
+      emitWrapped(lines, `(${formatMoney(unitPrice)}/${unitSuffix})`, blocks.item_unit_price, paperWidthMm, subIndent, supportsInverted);
     }
 
     if (blocks.item_steps.enabled) {
@@ -596,7 +775,7 @@ export function buildReceiptLines(
         const rawPl = step?.print_label != null ? String(step.print_label).trim() : '';
         const lbl = rawPl !== '' ? printLabel(rawPl, stepName) : (stepName === '0' ? null : (stepName || null));
         const text = lbl ? `${lbl}: ${opt}` : opt;
-        emitWrapped(lines, text, blocks.item_steps, paperWidthMm, '   ', supportsInverted);
+        emitWrapped(lines, text, blocks.item_steps, paperWidthMm, subIndent, supportsInverted);
       }
     }
 
@@ -621,7 +800,7 @@ export function buildReceiptLines(
           : customExtras && customExtras.toLowerCase() !== 'adicionais'
             ? `${customExtras}: ${joined}`
             : `+ ${joined}`;
-        emitWrapped(lines, text, blocks.item_extras, paperWidthMm, '   ', supportsInverted);
+        emitWrapped(lines, text, blocks.item_extras, paperWidthMm, subIndent, supportsInverted);
       }
     }
 
@@ -630,7 +809,7 @@ export function buildReceiptLines(
       if (merged) {
         const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
         const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
-        emitWrapped(lines, text, blocks.item_prepare, paperWidthMm, '   ', supportsInverted);
+        emitWrapped(lines, text, blocks.item_prepare, paperWidthMm, subIndent, supportsInverted);
       }
     }
   }
@@ -908,23 +1087,25 @@ export function buildConfigurableWhatsAppMessage(
     const itemType = String(item.item_type || 'unit');
     const isByValue = itemType === 'by_value' || itemType === 'value';
     const isWeight = itemType === 'weight_per_kg' || itemType === 'weight_per_g';
-    const weightUnit: 'Kg' | 'g' = itemType === 'weight_per_g' ? 'g' : 'Kg';
+    const weightUnit: 'kg' | 'g' = itemType === 'weight_per_g' ? 'g' : 'kg';
     const qtyUnits = Math.max(1, Number(item.quantity || 1));
 
     let qtyPrefix = '';
-    let avgWeightText = '';
+    let weightLineText = '';
     if (isByValue) {
       qtyPrefix = `${formatMoney(item.total_price ?? item.price ?? 0)} x`;
-    } else if (isWeight && item.weight != null) {
-      const totalW = item.weight_total ? Number(item.weight) : Number(item.weight) * qtyUnits;
-      const weightStr = `${formatWeightValue(totalW, weightUnit)} ${weightUnit}`;
-      qtyPrefix = qtyUnits > 1 ? `${qtyUnits} Un · ${weightStr} x` : `${weightStr} x`;
-      if (qtyUnits > 1) {
-        const avgW = Math.round((totalW / qtyUnits) * 1000) / 1000;
-        avgWeightText = `(Peso médio: ${formatWeightValue(avgW, weightUnit)} ${weightUnit}/un.)`;
-      }
     } else {
-      qtyPrefix = `${qtyUnits} Un x`;
+      qtyPrefix = `${String(qtyUnits).padStart(2, '0')}x`;
+      if (isWeight && item.weight != null) {
+        const totalW = item.weight_total ? Number(item.weight) : Number(item.weight) * qtyUnits;
+        const weightStr = `${formatWeightValue(totalW, weightUnit)} ${weightUnit}`;
+        if (qtyUnits > 1) {
+          const avgW = Math.round((totalW / qtyUnits) * 1000) / 1000;
+          weightLineText = `Peso: ${weightStr} (Peso médio: ${formatWeightValue(avgW, weightUnit)} ${weightUnit}/un.)`;
+        } else {
+          weightLineText = `Peso: ${weightStr}`;
+        }
+      }
     }
 
     const mainParts: string[] = [];
@@ -946,17 +1127,14 @@ export function buildConfigurableWhatsAppMessage(
       itemSection.push(`▪️ ${totalPart}`);
     }
 
-    if (avgWeightText && blocks.item_quantity_unit.enabled) {
-      itemSection.push(`   ${waFormat(avgWeightText, blocks.item_quantity_unit)}`);
+    if (weightLineText && blocks.item_quantity_unit.enabled) {
+      itemSection.push(`   ${waFormat(weightLineText, blocks.item_quantity_unit)}`);
     }
 
     const unitPrice = Number(item.price_with_discount || item.price || 0);
     if (blocks.item_unit_price.enabled && !isByValue && unitPrice > 0) {
-      if (!isWeight && qtyUnits > 1) {
-        itemSection.push(`   ${waFormat(`(${formatMoney(unitPrice)} cada)`, blocks.item_unit_price)}`);
-      } else if (isWeight) {
-        itemSection.push(`   ${waFormat(`(${formatMoney(unitPrice)}/${weightUnit})`, blocks.item_unit_price)}`);
-      }
+      const unitSuffix = isWeight && item.weight != null ? weightUnit : 'un';
+      itemSection.push(`   ${waFormat(`(${formatMoney(unitPrice)}/${unitSuffix})`, blocks.item_unit_price)}`);
     }
 
     if (blocks.item_steps.enabled) {

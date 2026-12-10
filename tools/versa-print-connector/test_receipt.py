@@ -107,18 +107,21 @@ def test_client_via_follows_spec_formatting_and_rules():
     assert "ap. 34 · Ref.: portão preto" in text
     assert "Entregador: Marcos" in text
 
-    assert any(l.startswith("2 Un x X-Burger Artesanal") and l.endswith("R$ 56,00") for l in lines)
-    assert "   (R$ 24,00 cada)" in lines
-    assert "   Ponto: Ao ponto" in lines
+    assert "UNID. DESCRIÇÃO                    UNIT.   VALOR" in text or ("UNID." in text and "DESCRIÇÃO" in text and "UNIT." in text and "VALOR" in text)
+    assert any(l.startswith("02x   X-Burger Artesanal") and "24,00/un" in l and l.endswith("56,00") for l in lines)
+    assert "cada" not in text
+    assert "      Ponto: Ao ponto" in lines
     assert "Embalagem" not in text and "Caixa" not in text
-    assert "   + bacon (R$ 4,00), cheddar" in lines
-    assert "   Preparo: sem cebola; sem tomate" in lines
+    assert "      + bacon (R$ 4,00), cheddar" in lines
+    assert "      Preparo: sem cebola; sem tomate" in lines
 
-    # Client via shows real adjusted weight (1,620 Kg), not requested (1,500 Kg)
-    assert any(l.startswith("1,620 Kg x Frango Inteiro") for l in lines)
+    # Client via shows real adjusted weight (1,62 kg), not requested (1,50 kg)
+    assert any(l.startswith("01x   Frango Inteiro") and "10,00/kg" in l and l.endswith("16,20") for l in lines)
+    assert "      Peso: 1,62 kg" in lines
     # Unit price 0 is never printed, but subtotal is always printed
-    assert any(l.startswith("35 g x Pimenta do reino") and l.endswith("R$ 1,80") for l in lines)
-    assert "R$ 0,00" not in text
+    assert any(l.startswith("01x   Pimenta do reino") and "/g" not in l and l.endswith("1,80") for l in lines)
+    assert "      Peso: 35 g" in lines
+    assert "R$ 0,00" not in text and " 0,00/" not in text
 
     # Totals and no troco on PIX
     assert "Produtos:" in text and "R$ 74,00" in text
@@ -146,10 +149,12 @@ def test_production_via_hides_client_fields_and_highlights_prepare():
     assert "Pagamento:" not in text
     assert "Obrigado" not in text
 
-    # Production via shows requested weight (1,500 Kg) and extras without prices
-    assert "1,500 Kg x Frango Inteiro" in text
-    assert "   + bacon, cheddar" in text
+    # Production via shows requested weight (1,50 kg) and extras without prices
+    assert "01x Frango Inteiro" in text
+    assert "    Peso: 1,50 kg" in text
+    assert "    + bacon, cheddar" in text
     assert "R$ 4,00" not in text
+    assert "UNID." not in text
 
     prepare_line = next(l for l in lines if l["kind"] == "line" and "Preparo:" in "".join(s["text"] for s in l["segments"]))
     assert prepare_line["bold"] is True
@@ -214,7 +219,7 @@ def test_step_zero_label_and_include_in_print_precedence():
         ],
     }])
     text = plain_text_receipt({"receipt_mode": "summary", "order": order}, 576)
-    assert "   Mista" in text.splitlines()
+    assert "    Mista" in text.splitlines()
     assert "Sabor:" not in text
     assert "Cheddar" not in text
 
@@ -233,6 +238,9 @@ def test_no_center_enforced_and_inverted_fallback_uses_bold():
 def test_58mm_wraps_without_mid_word_breaks_and_generates_escpos():
     job = {"receipt_mode": "complete", "order": sample_order()}
     text_58 = plain_text_receipt(job, paper_width=384)
+    assert "(R$ 24,00/un)" in text_58
+    assert "(R$ 10,00/kg)" in text_58
+    assert "cada" not in text_58
     for line in text_58.splitlines():
         assert len(line) <= 42
     raw_bytes = escpos(build_receipt(job, 384), 384)
@@ -265,17 +273,29 @@ def test_weight_item_multi_unit_shows_units_total_and_average_weight():
             "price": 16.0,
             "total_price": 25.60,
         },
+        {
+            "name": "Coca-Cola 2L",
+            "item_type": "unit",
+            "quantity": 1,
+            "price": 12.0,
+            "total_price": 12.0,
+        },
     ])
 
     client_text = plain_text_receipt({"receipt_mode": "complete", "order": order}, 576)
-    assert "2 Un · 3,300 Kg x Galinha Matriz" in client_text
-    assert "   (Peso médio: 1,650 Kg/un.)" in client_text
-    assert "   (R$ 16,00/Kg)" in client_text
-    assert "1,600 Kg x Frango Individual" in client_text
+    client_lines = client_text.splitlines()
+    assert any(l.startswith("02x   Galinha Matriz") and "16,00/kg" in l and l.endswith("52,80") for l in client_lines)
+    assert "      Peso: 3,30 kg (Peso médio: 1,65 kg/un.)" in client_lines
+    assert any(l.startswith("01x   Frango Individual") and "16,00/kg" in l and l.endswith("25,60") for l in client_lines)
+    assert "      Peso: 1,60 kg" in client_lines
+    assert any(l.startswith("01x   Coca-Cola 2L") and "12,00/un" in l and l.endswith("12,00") for l in client_lines)
     assert client_text.count("Peso médio") == 1
+    assert "cada" not in client_text
 
     prod_text = plain_text_receipt({"receipt_mode": "summary", "order": order}, 576)
-    assert "2 Un · 3,200 Kg x Galinha Matriz" in prod_text
-    assert "   (Peso médio: 1,600 Kg/un.)" in prod_text
-    assert "1,600 Kg x Frango Individual" in prod_text
+    prod_lines = prod_text.splitlines()
+    assert "02x Galinha Matriz" in prod_lines
+    assert "    Peso: 3,20 kg (Peso médio: 1,60 kg/un.)" in prod_lines
+    assert "01x Frango Individual" in prod_lines
+    assert "    Peso: 1,60 kg" in prod_lines
     assert prod_text.count("Peso médio") == 1
