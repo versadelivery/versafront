@@ -1,0 +1,234 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildConfigurableWhatsAppMessage,
+  buildReceiptLines,
+  buildSamplePreviewOrder,
+  plainTextReceipt,
+  renderReceiptHtml,
+} from './receipt-layout.ts';
+import { NO_CENTER_BLOCKS, resolveViaLayout } from './printer-layout-schema.ts';
+
+test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', () => {
+  const order = buildSamplePreviewOrder('delivery');
+  const text = plainTextReceipt(order, 'complete', { paperWidthMm: 80 });
+  const lines = text.split('\n');
+
+  assert.match(lines[0], /Bistrô da Praça/);
+  assert.ok(text.includes('PEDIDO #1048 · DELIVERY'));
+  assert.ok(text.includes('02/12/2026 19:42 · Ana Souza · (11) 99999-1234'));
+  assert.ok(text.includes('Rua das Flores, 125 - Jardim América'));
+  assert.ok(text.includes('ap. 34 · Ref.: portão preto'));
+  assert.ok(text.includes('Entregador: Marcos'));
+  assert.ok(lines.some((l) => l.startsWith('2 Un x X-Burger Artesanal') && l.endsWith('R$ 56,00')));
+  assert.ok(lines.includes('   (R$ 24,00 cada)'));
+  assert.ok(lines.includes('   + bacon (R$ 4,00), cheddar'));
+  assert.ok(lines.includes('   Preparo: sem cebola; sem tomate'));
+  assert.ok(lines.some((l) => l.startsWith('1 Un x Pizza Média') && l.endsWith('R$ 25,99')));
+  assert.ok(lines.includes('   Sabor: Mista'));
+  assert.ok(!text.includes('R$ 0,00'));
+  assert.ok(text.includes('Produtos:'));
+  assert.ok(text.includes('R$ 99,99'));
+  assert.ok(text.includes('Entrega:'));
+  assert.ok(text.includes('R$ 6,00'));
+  assert.ok(text.includes('Desconto:'));
+  assert.ok(text.includes('-R$ 5,00'));
+  assert.ok(text.includes('TOTAL:'));
+  assert.ok(text.includes('R$ 100,99'));
+  assert.ok(text.includes('Pagamento: PIX'));
+  assert.ok(!text.includes('Troco para'));
+  assert.ok(text.includes('Obrigado pela preferência!'));
+  assert.ok(lines.every((l) => l.trim().length > 0));
+});
+
+test('via de produção oculta dados do cliente e destaca preparo invertido', () => {
+  const order = buildSamplePreviewOrder('delivery');
+  const lines = buildReceiptLines(order, 'summary', { paperWidthMm: 80 });
+  const text = plainTextReceipt(order, 'summary', { paperWidthMm: 80 });
+
+  assert.ok(!text.includes('Bistrô da Praça'));
+  assert.ok(!text.includes('CNPJ'));
+  assert.ok(!text.includes('(11) 99999-1234'));
+  assert.ok(!text.includes('Rua das Flores'));
+  assert.ok(!text.includes('R$ 56,00'));
+  assert.ok(!text.includes('Pagamento:'));
+  assert.ok(text.includes('   + bacon, cheddar'));
+  assert.ok(!text.includes('R$ 4,00'));
+
+  const prep = lines.find((l) => l.segments.some((s) => s.text.includes('Preparo:')));
+  assert.ok(prep);
+  assert.equal(prep.bold, true);
+  assert.equal(prep.inverted, true);
+});
+
+test('retirada oculta endereço, entregador e taxa de entrega', () => {
+  const order = buildSamplePreviewOrder('pickup');
+  const text = plainTextReceipt(order, 'complete', { paperWidthMm: 80 });
+  assert.ok(text.includes('PEDIDO #1048 · RETIRADA'));
+  assert.ok(!text.includes('Rua das Flores'));
+  assert.ok(!text.includes('Entregador:'));
+  assert.ok(!text.includes('Entrega:'));
+});
+
+test('troco aparece somente quando pagamento inclui dinheiro (único ou dividido)', () => {
+  const cashOrder = buildSamplePreviewOrder('cash');
+  const cashText = plainTextReceipt(cashOrder, 'complete', { paperWidthMm: 80 });
+  assert.ok(cashText.includes('Troco para: R$ 120,00'));
+  assert.ok(cashText.includes('Levar de troco: R$ 19,01'));
+
+  const splitOrder = {
+    id: '2001',
+    attributes: {
+      created_at: '2026-12-02T19:42:00',
+      withdrawal: true,
+      total_items_price: 70,
+      total_price: 70,
+      payment_method: 'credit',
+      payments: [
+        { payment_method: 'credit', amount: 30 },
+        { payment_method: 'cash', amount: 40 },
+      ],
+      change_for: 50,
+      items: { data: [{ attributes: { name: 'Combo', item_type: 'unit', quantity: 1, price: 70, total_price: 70 } }] },
+    },
+  };
+  const splitText = plainTextReceipt(splitOrder, 'complete', { paperWidthMm: 80 });
+  assert.ok(splitText.includes('Troco para: R$ 50,00'));
+  assert.ok(splitText.includes('Levar de troco: R$ 10,00'));
+});
+
+test('peso pedido vs peso real, grama, por valor e regra do 0 vs incluir na impressão', () => {
+  const order = {
+    id: '3001',
+    attributes: {
+      created_at: '2026-12-02T19:42:00',
+      withdrawal: true,
+      total_items_price: 58.2,
+      total_price: 58.2,
+      payment_method: 'manual_pix',
+      items: {
+        data: [
+          {
+            attributes: {
+              name: 'Frango',
+              item_type: 'weight_per_kg',
+              quantity: 1,
+              weight: 1.62,
+              requested_weight: 1.54,
+              weight_total: true,
+              requested_weight_total: true,
+              price: 20,
+              total_price: 32.4,
+            },
+          },
+          {
+            attributes: {
+              name: 'Pimenta do reino',
+              item_type: 'weight_per_g',
+              quantity: 1,
+              weight: 35,
+              requested_weight: 35,
+              weight_total: true,
+              requested_weight_total: true,
+              price: 0,
+              total_price: 5.8,
+            },
+          },
+          {
+            attributes: {
+              name: 'Frango abatido',
+              item_type: 'by_value',
+              quantity: 1,
+              price: 20,
+              total_price: 20,
+              selected_steps: [
+                { step_name: 'Corte', print_label: '0', include_in_print: true, option_name: 'Em cubos' },
+                { step_name: 'Embalagem', print_label: '0', include_in_print: false, option_name: 'Bandeja' },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  };
+
+  const clientText = plainTextReceipt(order, 'complete', { paperWidthMm: 80 });
+  const prodText = plainTextReceipt(order, 'summary', { paperWidthMm: 80 });
+
+  assert.ok(clientText.includes('1,620 Kg x Frango'));
+  assert.ok(prodText.includes('1,540 Kg x Frango'));
+  assert.ok(clientText.includes('35 g x Pimenta do reino'));
+  assert.ok(clientText.includes('R$ 20,00 x Frango abatido'));
+  assert.ok(prodText.includes('R$ 20,00 x Frango abatido'));
+  const valueLine = clientText.split('\n').find((l) => l.includes('Frango abatido'))!;
+  assert.equal(valueLine.split('R$ 20,00').length - 1, 1);
+  assert.ok(prodText.includes('   Em cubos'));
+  assert.ok(!prodText.includes('Corte:'));
+  assert.ok(!prodText.includes('Bandeja'));
+});
+
+test('58mm quebra sem cortar palavras, bloqueia centralizado na linha do item e renderiza HTML com fundo preto', () => {
+  const layout = resolveViaLayout('complete', {
+    item_quantity_unit: { centered: true },
+    item_name: { centered: true },
+    item_unit_price: { centered: true },
+    item_total_price: { centered: true },
+  });
+  for (const key of NO_CENTER_BLOCKS) {
+    assert.equal(layout[key].centered, false);
+  }
+
+  const order = buildSamplePreviewOrder('delivery');
+  const text58 = plainTextReceipt(order, 'complete', { paperWidthMm: 58 });
+  for (const line of text58.split('\n')) {
+    assert.ok(line.length <= 42, `Linha excedeu 42 cols em 58mm: "${line}" (${line.length})`);
+  }
+
+  const html = renderReceiptHtml(order, 'summary', { paperWidthMm: 80 });
+  assert.ok(html.includes('class="row sz-m inv"'));
+  assert.ok(html.includes('print-color-adjust: exact'));
+});
+
+test('item por peso com 2+ unidades imprime unidades, peso total e peso médio; 1 unidade mostra só peso individual', () => {
+  const order = buildSamplePreviewOrder('weight');
+  const clientText = plainTextReceipt(order, 'complete', { paperWidthMm: 80 });
+  const prodText = plainTextReceipt(order, 'summary', { paperWidthMm: 80 });
+
+  assert.ok(clientText.includes('2 Un · 3,300 Kg x Galinha Matriz'));
+  assert.ok(clientText.includes('   (Peso médio: 1,650 Kg/un.)'));
+  assert.ok(clientText.includes('1,600 Kg x Frango Abatido'));
+  assert.equal(clientText.split('Peso médio').length - 1, 1);
+
+  assert.ok(prodText.includes('2 Un · 3,200 Kg x Galinha Matriz'));
+  assert.ok(prodText.includes('   (Peso médio: 1,600 Kg/un.)'));
+  assert.ok(prodText.includes('1,600 Kg x Frango Abatido'));
+  assert.equal(prodText.split('Peso médio').length - 1, 1);
+  assert.ok(!prodText.includes('Escolha:'));
+  assert.ok(prodText.includes('   Inteira'));
+});
+
+test('mensagem configurável de WhatsApp/Copiar respeita blocos ligados/desligados, negrito, peso médio e troco só em dinheiro', () => {
+  const order = buildSamplePreviewOrder('weight');
+  const full = buildConfigurableWhatsAppMessage(order);
+  assert.ok(full.includes('🏪 *Avícola Central*'));
+  assert.ok(full.includes('2 Un · 3,300 Kg x *Galinha Matriz*'));
+  assert.ok(full.includes('(Peso médio: 1,650 Kg/un.)'));
+  assert.ok(full.includes('Troco para: R$ 100,00'));
+  assert.ok(full.includes('Levar de troco: R$ 16,60'));
+  assert.ok(!full.includes('Escolha:'));
+
+  const custom = buildConfigurableWhatsAppMessage(order, {
+    blocks: {
+      shop_cnpj: { enabled: false },
+      customer_phone: { enabled: false },
+      payment: { enabled: false },
+      footer: { enabled: false },
+      item_prepare: { enabled: true, bold: true },
+    },
+  });
+  assert.ok(!custom.includes('CNPJ'));
+  assert.ok(!custom.includes('(85) 99170-8654'));
+  assert.ok(!custom.includes('Pagamento:'));
+  assert.ok(!custom.includes('Obrigado'));
+  assert.ok(custom.includes('*Preparo: Corte padrão - Coxa cortada*'));
+});

@@ -95,6 +95,7 @@ export interface CatalogItem {
   type: string;
   attributes: {
     name: string;
+    print_name?: string | null;
     description: string;
     item_type: 'unit' | 'weight_per_g' | 'weight_per_kg';
     price: number;
@@ -179,6 +180,9 @@ export interface CatalogItemStep {
   type: string;
   attributes: {
     name: string;
+    description?: string | null;
+    print_label?: string | null;
+    include_in_print?: boolean;
     required?: boolean;
     options: {
       data: CatalogItemStepOption[];

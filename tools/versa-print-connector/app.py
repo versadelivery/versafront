@@ -311,18 +311,20 @@ class App:
     def test(self):
         if not self.printer.get(): return
         item = {"attributes": {
-            "name": "ITEM DE TESTE", "quantity": 1,
+            "name": "X-Burger Artesanal", "item_type": "unit", "quantity": 1, "price": 28.0, "total_price": 28.0,
             "selected_prepare_methods": [{"name": "Bem passado"}],
-            "selected_steps": [], "selected_extras": [], "complements": [],
+            "selected_steps": [{"step_name": "Pão", "option_name": "Brioche", "include_in_print": True}],
+            "selected_extras": [{"name": "bacon", "price": 4.0}], "complements": [],
             "observation": "Conector funcionando",
         }}
         attributes = {
             "created_at": datetime.now().isoformat(), "withdrawal": False,
+            "total_items_price": 28.0, "total_price": 28.0, "payment_method": "manual_pix",
             "customer": {"data": {"attributes": {"name": "Teste da impressora"}}},
             "items": {"data": [item]},
         }
         paper_width = PAPER_OPTIONS.get(self.paper_width.get(), DEFAULT_WIDTH)
-        sample = {"receipt_mode": "summary", "font_size": "large", "order": {"data": {"id": "TESTE", "attributes": attributes}}}
+        sample = {"receipt_mode": "summary", "font_size": "medium", "order": {"data": {"id": "TESTE", "attributes": attributes}}}
         try: print_raw(self.printer.get(), escpos(build_receipt(sample, paper_width), paper_width), "Teste VersaDelivery")
         except Exception as error: messagebox.showerror("Erro", f"Não foi possível imprimir o teste: {error}")
 

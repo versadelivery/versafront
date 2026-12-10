@@ -529,6 +529,9 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                           {isRequired ? 'Obrigatório' : 'Opcional'}
                         </span>
                       </div>
+                      {step.attributes.description?.trim() && (
+                        <p className="text-sm text-gray-600 mb-1">{step.attributes.description}</p>
+                      )}
                       <p className="text-sm text-gray-400 mb-4">Selecione 1 opção</p>
                       <div className="space-y-0">
                         {step.attributes.options.data.map((option, idx) => {

@@ -540,6 +540,9 @@ export function ItemOptionsDialog({
                 <div key={step.id} id={"pdv-pg-step:" + step.id} className={pageCls("step:" + step.id)}>
                     <section className="space-y-3">
                     <SectionTitle title={step.attributes.name} hint={isRequired ? "Obrigatório" : "Opcional"} />
+                    {step.attributes.description?.trim() && (
+                      <p className="text-xs text-muted-foreground -mt-1.5">{step.attributes.description}</p>
+                    )}
                     <RadioGroup
                       value={selectedOptions[step.id] ?? ""}
                       onValueChange={(val) => {

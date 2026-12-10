@@ -1,7 +1,42 @@
 import api from '@/api/config';
+import {
+  BLOCK_DEFINITIONS,
+  BLOCK_ORDER,
+  DEFAULT_LAYOUT_CONFIG,
+  NO_CENTER_BLOCKS,
+  cloneViaDefaults,
+  resolveViaLayout,
+  type BlockDefinition,
+  type BlockFontSize,
+  type BlockKey,
+  type BlockStyleConfig,
+  type LayoutTab,
+  type PaperWidthMm,
+  type PrinterLayoutConfig,
+  type ReceiptVia,
+  type ViaLayoutConfig,
+} from '@/lib/printer-layout-schema';
+
+export {
+  BLOCK_DEFINITIONS,
+  BLOCK_ORDER,
+  DEFAULT_LAYOUT_CONFIG,
+  NO_CENTER_BLOCKS,
+  cloneViaDefaults,
+  resolveViaLayout,
+  type BlockDefinition,
+  type BlockFontSize,
+  type BlockKey,
+  type BlockStyleConfig,
+  type LayoutTab,
+  type PaperWidthMm,
+  type PrinterLayoutConfig,
+  type ReceiptVia,
+  type ViaLayoutConfig,
+};
 
 export type PrintAutomation = 'manual' | 'automatic';
-export type PrintFontSize = 'medium' | 'large';
+export type PrintFontSize = BlockFontSize;
 export type PrintTrigger = string;
 export type PrintTarget = 'desktop' | 'mobile_bluetooth';
 
@@ -18,29 +53,42 @@ export interface PrinterConfig {
   complete_show_address: boolean;
   complete_show_phone: boolean;
   print_target: PrintTarget;
+  layout_config: PrinterLayoutConfig;
 }
 
-export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
-  summary_enabled: true,
-  summary_automation: 'manual',
-  summary_font_size: 'medium',
-  summary_trigger: 'received',
-  complete_enabled: true,
-  complete_automation: 'manual',
-  complete_font_size: 'medium',
-  complete_trigger: 'received',
-  complete_show_cnpj: true,
-  complete_show_address: true,
-  complete_show_phone: true,
-  print_target: 'desktop',
-};
+export function resolvePrinterConfig(raw?: Partial<PrinterConfig> | null): PrinterConfig {
+  const source = raw ?? {};
+  const layout: PrinterLayoutConfig = {
+    complete: resolveViaLayout('complete', source.layout_config?.complete, source),
+    summary: resolveViaLayout('summary', source.layout_config?.summary),
+    whatsapp: resolveViaLayout('whatsapp', source.layout_config?.whatsapp),
+  };
+  return {
+    summary_enabled: source.summary_enabled ?? true,
+    summary_automation: source.summary_automation === 'automatic' ? 'automatic' : 'manual',
+    summary_font_size: source.summary_font_size === 'small' ? 'small' : 'medium',
+    summary_trigger: source.summary_trigger || 'received',
+    complete_enabled: source.complete_enabled ?? true,
+    complete_automation: source.complete_automation === 'automatic' ? 'automatic' : 'manual',
+    complete_font_size: source.complete_font_size === 'small' ? 'small' : 'medium',
+    complete_trigger: source.complete_trigger || 'received',
+    complete_show_cnpj: layout.complete.shop_cnpj.enabled,
+    complete_show_address: layout.complete.customer_address.enabled,
+    complete_show_phone: layout.complete.customer_phone.enabled,
+    print_target: source.print_target === 'mobile_bluetooth' ? 'mobile_bluetooth' : 'desktop',
+    layout_config: layout,
+  };
+}
+
+export const DEFAULT_PRINTER_CONFIG: PrinterConfig = resolvePrinterConfig();
 
 export async function getPrinterConfig(): Promise<PrinterConfig> {
   const response = await api.get('/shop_printer_configs');
-  return response.data.data.attributes;
+  return resolvePrinterConfig(response.data.data.attributes);
 }
 
 export async function updatePrinterConfig(config: PrinterConfig): Promise<PrinterConfig> {
-  const response = await api.put('/shop_printer_configs', { shop_printer_config: config });
-  return response.data.data.attributes;
+  const normalized = resolvePrinterConfig(config);
+  const response = await api.put('/shop_printer_configs', { shop_printer_config: normalized });
+  return resolvePrinterConfig(response.data.data.attributes);
 }

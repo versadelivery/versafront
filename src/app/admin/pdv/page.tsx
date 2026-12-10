@@ -614,6 +614,16 @@ export default function PDVPage() {
     );
   };
 
+  const cashDueForChange = (() => {
+    if (isTableOrder) return null;
+    if (!split.active) {
+      return paymentMethod === "cash" ? Math.round(orderTotal * 100) / 100 : null;
+    }
+    const cashPart = split.payments?.find((p) => p.payment_method === "cash");
+    if (!cashPart) return null;
+    return Math.max(Math.round((cashPart.amount + splitAdjustFor("cash", cashPart.amount)) * 100) / 100, 0);
+  })();
+
   // Métodos de pagamento disponíveis (dinâmico baseado na config da loja)
   const availablePaymentMethods = (() => {
     const attrs = paymentMethodsData?.data?.attributes;
@@ -848,10 +858,10 @@ export default function PDVPage() {
       return;
     }
 
-    if (!split.active && paymentMethod === "cash" && changeAmount) {
-      const changeValue = parseFloat(changeAmount);
-      if (changeValue < cartTotal) {
-        toast.error("O valor do troco deve ser maior ou igual ao total do pedido");
+    const parsedChangeAmount = changeAmount.trim() ? parseFloat(changeAmount.replace(",", ".")) : NaN;
+    if (cashDueForChange !== null && changeAmount.trim()) {
+      if (!Number.isFinite(parsedChangeAmount) || parsedChangeAmount < cashDueForChange) {
+        toast.error(`O valor do troco deve ser maior ou igual a ${formatPrice(cashDueForChange)}`);
         return;
       }
     }
@@ -865,6 +875,7 @@ export default function PDVPage() {
           withdrawal: isTableOrder ? true : orderType !== "delivery",
           payment_method: split.active && split.payments ? split.payments[0].payment_method : pdvPaymentMethodToApi(paymentMethod),
           ...(split.active && split.payments && { payments: split.payments }),
+          ...(cashDueForChange !== null && Number.isFinite(parsedChangeAmount) && parsedChangeAmount > 0 && { change_for: Math.round(parsedChangeAmount * 100) / 100 }),
           customer_name: isTableOrder
             ? (selectedSession?.attributes.customer_name || `Mesa ${selectedSession?.attributes.table_number}`)
             // Balcão sem nome sai como "Balcão" para a cozinha e o caixa saberem a origem
@@ -1742,10 +1753,10 @@ export default function PDVPage() {
               </>
               )}
 
-              {!split.active && paymentMethod === "cash" && (() => {
-                const changeValue = changeAmount ? parseFloat(changeAmount) : 0;
-                const isChangeInvalid = !!changeAmount && changeValue < cartTotal;
-                const changeBack = changeValue - cartTotal;
+              {cashDueForChange !== null && (() => {
+                const changeValue = changeAmount.trim() ? parseFloat(changeAmount.replace(",", ".")) : NaN;
+                const isChangeInvalid = !!changeAmount.trim() && (!Number.isFinite(changeValue) || changeValue < cashDueForChange);
+                const changeBack = Number.isFinite(changeValue) ? Math.max(0, changeValue - cashDueForChange) : 0;
                 return (
                   <div className="space-y-1.5">
                     <Label htmlFor="change" className="text-sm">Troco para</Label>
@@ -1760,9 +1771,9 @@ export default function PDVPage() {
                     />
                     {isChangeInvalid ? (
                       <p className="text-sm text-red-500">
-                        Valor deve ser maior que o total do pedido
+                        Valor deve ser maior ou igual a {formatPrice(cashDueForChange)}
                       </p>
-                    ) : changeAmount && cartTotal > 0 ? (
+                    ) : Number.isFinite(changeValue) && cashDueForChange > 0 ? (
                       <p className="text-sm text-muted-foreground">
                         Troco: {formatPrice(changeBack)}
                       </p>

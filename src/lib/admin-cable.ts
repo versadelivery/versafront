@@ -34,6 +34,7 @@ export interface AdminOrderData {
     coupon_code: string | null
     withdrawal: boolean
     payment_method: string
+    change_for?: string | number | null
     created_at: string
     paid_at?: string | null
     accepted_at?: string | null
