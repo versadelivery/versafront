@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { formatBRL, parseMoney, round2, ruleAdjustment } from '@/lib/split-payment';
 import {
-  PAYMENT_OPTIONS, SPLIT_OPTIONS, draftError, withRestInSecond,
+  PAYMENT_OPTIONS, SPLIT_OPTIONS, draftCashDue, draftError, withRestInSecond,
   type PaymentDraft, type RuleOf,
 } from '@/lib/order-payment-draft';
 
@@ -25,7 +25,8 @@ interface Props {
 
 // Edição do pagamento do pedido em qualquer status: 1 forma ou 2 formas, igual ao fechamento no PDV/site
 export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, ruleOf, splitAllowed = true }: Props) {
-  const error = draftError(draft, baseTotal);
+  const cashDue = draftCashDue(draft, baseTotal, itemsTotal, ruleOf);
+  const error = draftError(draft, baseTotal, cashDue);
 
   const setPart = (index: number, patch: Partial<{ method: string; amount: string }>) => {
     const parts = draft.parts.map((p, i) => (i === index ? { ...p, ...patch } : p));
@@ -41,6 +42,9 @@ export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, rul
   };
 
   const sum = round2(draft.parts.reduce((acc, p) => acc + (Number.isFinite(parseMoney(p.amount)) ? parseMoney(p.amount) : 0), 0));
+  const changeParsed = draft.changeFor?.trim() ? parseMoney(draft.changeFor) : NaN;
+  const changeInvalid = cashDue !== null && !!draft.changeFor?.trim() && (!Number.isFinite(changeParsed) || changeParsed < cashDue);
+  const changeBack = cashDue !== null && Number.isFinite(changeParsed) ? Math.max(0, round2(changeParsed - cashDue)) : 0;
 
   return (
     <div className="space-y-3" data-testid="order-payment-editor">
@@ -54,7 +58,7 @@ export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, rul
       {!draft.split ? (
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-muted-foreground">Metodo</span>
-          <Select value={draft.method} onValueChange={(value) => onChange({ ...draft, method: value })}>
+          <Select value={draft.method} onValueChange={(value) => onChange({ ...draft, method: value, ...(value !== 'cash' && draft.changeFor !== undefined ? { changeFor: '' } : {}) })}>
             <SelectTrigger data-testid="payment-method-select" className="h-8 w-48 text-sm border-input rounded-md bg-secondary cursor-pointer">
               <SelectValue />
             </SelectTrigger>
@@ -103,6 +107,28 @@ export function OrderPaymentEditor({ draft, onChange, baseTotal, itemsTotal, rul
           <p className={cn('text-xs text-right', error ? 'text-red-600 font-semibold' : 'text-muted-foreground')} data-testid="payment-split-status">
             {error ?? `Soma ${formatBRL(sum)} = valor do pedido ${formatBRL(baseTotal)}`}
           </p>
+        </div>
+      )}
+
+      {cashDue !== null && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">Troco para</span>
+            <Input
+              data-testid="payment-change-for"
+              aria-label="Troco para"
+              inputMode="decimal"
+              placeholder="Opcional (ex.: 50,00)"
+              className={cn('h-8 w-48 text-sm', changeInvalid && 'border-red-500')}
+              value={draft.changeFor ?? ''}
+              onChange={(e) => onChange({ ...draft, changeFor: e.target.value })}
+            />
+          </div>
+          {changeInvalid ? (
+            <p className="text-xs text-right text-red-600">Deve ser maior ou igual a {formatBRL(cashDue)}</p>
+          ) : Number.isFinite(changeParsed) && cashDue > 0 ? (
+            <p className="text-xs text-right text-muted-foreground">Levar de troco: {formatBRL(changeBack)}</p>
+          ) : null}
         </div>
       )}
     </div>

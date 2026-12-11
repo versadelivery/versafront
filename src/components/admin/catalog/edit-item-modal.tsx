@@ -89,6 +89,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
 
   // Estados - Dados básicos
   const [name, setName] = useState('');
+  const [printName, setPrintName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [itemType, setItemType] = useState<'unit' | 'weight_per_kg' | 'weight_per_g'>('unit');
@@ -196,6 +197,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
       const item = catalogItem.data.attributes;
 
       setName(item.name || '');
+      setPrintName((item as any).print_name || '');
       setDescription(item.description || '');
       setSelectedGroupId(catalogItem.data.attributes.group?.data?.id || '');
       setItemType((item.item_type as any) || 'unit');
@@ -556,6 +558,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
       const formData = new FormData();
       formData.append('id', id);
       formData.append('name', name.trim());
+      formData.append('print_name', printName.trim());
       formData.append('description', description.trim());
       formData.append('catalog_group_id', selectedGroupId);
       formData.append('item_type', itemType);
@@ -701,8 +704,10 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
             keptStepIds.push(step.id);
           }
           formData.append(`${prefix}[name]`, step.name.trim());
+          formData.append(`${prefix}[description]`, step.description.trim());
           formData.append(`${prefix}[required]`, step.required.toString());
           formData.append(`${prefix}[print_label]`, step.printLabel.trim());
+          formData.append(`${prefix}[include_in_print]`, step.includeInPrint.toString());
           formData.append(`${prefix}[position]`, String(stepIndex + 1));
 
           validOptions.forEach((option, optionIndex) => {
@@ -870,6 +875,17 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
               className={errors.name ? 'border-destructive' : ''}
             />
             {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Nome para impressão</label>
+            <Input
+              value={printName}
+              onChange={(e) => { setPrintName(e.target.value); markDirty(); }}
+              placeholder="Opcional (ex.: nome curto na comanda)"
+              maxLength={120}
+            />
+            <p className="text-xs text-muted-foreground">Se vazio, a comanda usa o nome do catálogo. O cliente continua vendo o nome do catálogo.</p>
           </div>
 
           {/* Descrição */}

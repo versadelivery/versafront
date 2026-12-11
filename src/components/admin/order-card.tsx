@@ -34,10 +34,9 @@ import { User } from '@/app/admin/settings/users/services/userService';
 import CancelOrderModal from './cancel-order-modal';
 import SelectDeliveryPersonModal from './select-delivery-person-modal';
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
-import { PrinterConfig } from '@/services/printer-config';
+import { getPrinterConfig, PrinterConfig } from '@/services/printer-config';
 import { buildWhatsAppReceiptMessage, ReceiptMode } from '@/utils/order-receipt';
 import { enqueuePrintJob } from '@/services/print-jobs';
-import { getPrinterConfig } from '@/services/printer-config';
 import Link from 'next/link';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -234,49 +233,17 @@ export default function OrderCard({
   const handleWhatsAppNotification = () => {
     const phoneDigits = order.socketData?.attributes?.customer?.data?.attributes?.cellphone?.replace(/\D/g, '') || '';
     const customerPhone = phoneDigits.startsWith('55') ? phoneDigits : `55${phoneDigits}`;
-    const message = buildWhatsAppReceiptMessage(order);
+    const message = buildWhatsAppReceiptMessage(order, printerConfig);
 
     const whatsappUrl = `https://wa.me/${customerPhone}?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, '_blank');
   };
 
-  // Função para copiar impressão (formatação para WhatsApp/Telegram)
+  // Função para copiar impressão (formatação configurada para WhatsApp/Telegram)
   const handleCopyPrintFormat = () => {
-    const printText = `
-*PEDIDO #${order.id}*
-${order.time}
-
-*CLIENTE*
-Nome: ${order.customerName}
-Telefone: ${order.socketData?.attributes?.customer?.data?.attributes?.cellphone || 'N/A'}
-${order.deliveryType === 'delivery' && order.socketData?.attributes?.address?.data ? `
-📍 *ENDEREÇO*
-${order.socketData.attributes.address.data.attributes.address}${order.socketData.attributes.address.data.attributes.number ? `, ${order.socketData.attributes.address.data.attributes.number}` : ''}
-Bairro: ${order.socketData.attributes.address.data.attributes.neighborhood}
-${order.socketData.attributes.address.data.attributes.complement ? `Complemento: ${order.socketData.attributes.address.data.attributes.complement}` : ''}
-${order.socketData.attributes.address.data.attributes.distance_km != null ? `Distância: ${Number(order.socketData.attributes.address.data.attributes.distance_km).toFixed(1).replace('.', ',')} km` : ''}
-${order.socketData.attributes.address.data.attributes.latitude != null ? `Localização: https://www.google.com/maps/search/?api=1&query=${order.socketData.attributes.address.data.attributes.latitude},${order.socketData.attributes.address.data.attributes.longitude}` : ''}
-` : '*TIPO: Retirada na loja*'}
-
-🛒 *ITENS*
-${order.socketData?.attributes?.items?.data?.map((item: any) => `
-• ${orderItemQuantityLabel(item.attributes)} ${item.attributes.catalog_item?.data?.attributes?.name || item.attributes.name || 'Item não encontrado'}
-  R$ ${parseFloat(item.attributes.total_price || '0').toFixed(2)}
-  ${item.attributes.observation ? `_Obs: ${item.attributes.observation}_` : ''}
-`).join('') || 'Nenhum item'}
-
-${order.socketData?.attributes?.observation ? `📝 *OBSERVAÇÕES*
-${order.socketData.attributes.observation}
-
-` : ''}💳 *FORMA DE PAGAMENTO*
-${formatPayments(paymentsOf(order.socketData?.attributes)) || getPaymentMethodLabel(order.socketData?.attributes?.payment_method || '', order.socketData?.attributes?.manual_pix_payment_moment)}
-
-💰 *TOTAL: R$ ${order.amount.toFixed(2)}*
-    `.trim();
+    const printText = buildWhatsAppReceiptMessage(order, printerConfig);
 
     navigator.clipboard.writeText(printText).then(() => {
-      console.log('✅ Formato de impressão copiado!');
-      // Toast criativo para cópia
       toast.success('Pedido copiado com sucesso!', {
         description: 'Formato pronto para WhatsApp/Telegram',
         duration: 3000,

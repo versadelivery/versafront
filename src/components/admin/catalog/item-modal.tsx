@@ -81,6 +81,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
   // Estados - Dados básicos
   const [name, setName] = useState('');
+  const [printName, setPrintName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [itemType, setItemType] = useState<'unit' | 'weight_per_kg' | 'weight_per_g'>('unit');
@@ -179,6 +180,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
   const resetForm = () => {
     setName('');
+    setPrintName('');
     setDescription('');
     setSelectedGroupId(catalog?.data?.[0]?.id || '');
     setItemType('unit');
@@ -431,6 +433,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
     const formData = new FormData();
     formData.append('name', name.trim());
+    if (printName.trim()) formData.append('print_name', printName.trim());
     formData.append('description', description.trim());
     formData.append('catalog_group_id', selectedGroupId);
     formData.append('item_type', itemType);
@@ -534,8 +537,10 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
         if (validOptions.length === 0) return;
 
         formData.append(`catalog_item_steps_attributes[${stepIndex}][name]`, step.name.trim());
+        if (step.description.trim()) formData.append(`catalog_item_steps_attributes[${stepIndex}][description]`, step.description.trim());
         formData.append(`catalog_item_steps_attributes[${stepIndex}][required]`, step.required.toString());
         if (step.printLabel.trim()) formData.append(`catalog_item_steps_attributes[${stepIndex}][print_label]`, step.printLabel.trim());
+        formData.append(`catalog_item_steps_attributes[${stepIndex}][include_in_print]`, step.includeInPrint.toString());
         formData.append(`catalog_item_steps_attributes[${stepIndex}][position]`, String(stepIndex + 1));
         validOptions.forEach((option, optionIndex) => {
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][name]`, option.name.trim());
@@ -624,6 +629,17 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
               className={errors.name ? 'border-destructive' : ''}
             />
             {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Nome para impressão</label>
+            <Input
+              value={printName}
+              onChange={(e) => { setPrintName(e.target.value); markDirty(); }}
+              placeholder="Opcional (ex.: nome curto na comanda)"
+              maxLength={120}
+            />
+            <p className="text-xs text-muted-foreground">Se vazio, a comanda usa o nome do catálogo. O cliente continua vendo o nome do catálogo.</p>
           </div>
 
           {/* Descrição */}

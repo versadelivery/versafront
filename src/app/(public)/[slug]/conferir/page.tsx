@@ -825,6 +825,15 @@ export default function CheckoutPage() {
     return isNaN(total) ? 0 : Math.max(total, 0)
   }
 
+  const cashDueForChange = (() => {
+    if (!split.active) {
+      return paymentMethod === 'cash' ? Math.round(calculateTotal() * 100) / 100 : null
+    }
+    const cashPart = split.payments?.find((p) => p.payment_method === 'cash')
+    if (!cashPart) return null
+    return Math.max(Math.round((cashPart.amount + splitAdjustFor('cash', cashPart.amount)) * 100) / 100, 0)
+  })()
+
   const handleSubmitOrder = async () => {
     if (scheduleActive) {
       // Agendado pode ser feito com a loja fechada: vale o horário escolhido (a API confere de novo)
@@ -900,10 +909,10 @@ export default function CheckoutPage() {
     if (split.active && !split.payments) {
       errors.payment = 'Conclua a divisão do pagamento (escolha as 2 formas e os valores)'
     }
-    if (!split.active && paymentMethod === 'cash' && changeFor) {
-      const changeValue = parseFloat(changeFor)
-      if (changeValue < calculateTotal()) {
-        errors.changeFor = 'O troco deve ser maior ou igual ao total do pedido'
+    const parsedChangeFor = changeFor.trim() ? parseFloat(changeFor.replace(',', '.')) : NaN
+    if (cashDueForChange !== null && changeFor.trim()) {
+      if (!Number.isFinite(parsedChangeFor) || parsedChangeFor < cashDueForChange) {
+        errors.changeFor = `O troco deve ser maior ou igual a ${formatPrice(cashDueForChange)}`
       }
     }
     if (Object.keys(errors).length > 0) {
@@ -933,6 +942,7 @@ export default function CheckoutPage() {
         withdrawal: deliveryOption === 'pickup',
         payment_method: (split.active && split.payments ? split.payments[0].payment_method : paymentMethod) as any,
         ...(split.active && split.payments && { payments: split.payments }),
+        ...(cashDueForChange !== null && Number.isFinite(parsedChangeFor) && parsedChangeFor > 0 && { change_for: Math.round(parsedChangeFor * 100) / 100 }),
         customer_name: guestName.trim(),
         customer_phone: guestPhone.replace(/\D/g, ''),
         ...(observation.trim() && { observation: observation.trim() }),
@@ -1733,24 +1743,31 @@ export default function CheckoutPage() {
                   })}
                 </div>}
 
-                {!split.active && paymentMethod === 'cash' && (
-                  <div>
-                    <Label htmlFor="changeFor" className="text-sm font-medium text-gray-700 mb-1.5 block">Troco para</Label>
-                    <Input
-                      id="changeFor"
-                      type="number"
-                      placeholder="R$ 50,00"
-                      value={changeFor}
-                      onChange={(e) => setChangeFor(e.target.value)}
-                      className={`text-sm max-w-[180px] ${changeFor && parseFloat(changeFor) < calculateTotal() ? 'border-red-400 focus:border-red-400' : 'border-[#E5E2DD] focus:border-primary/40'}`}
-                      min={calculateTotal()}
-                      step="0.01"
-                    />
-                    {changeFor && parseFloat(changeFor) < calculateTotal() && (
-                      <p className="text-sm text-red-500 mt-1">O valor deve ser maior ou igual a {formatPrice(calculateTotal())}</p>
-                    )}
-                  </div>
-                )}
+                {cashDueForChange !== null && (() => {
+                  const parsed = changeFor.trim() ? parseFloat(changeFor.replace(',', '.')) : NaN
+                  const invalid = Boolean(changeFor.trim()) && (!Number.isFinite(parsed) || parsed < cashDueForChange)
+                  const changeBack = Number.isFinite(parsed) ? Math.max(0, parsed - cashDueForChange) : 0
+                  return (
+                    <div>
+                      <Label htmlFor="changeFor" className="text-sm font-medium text-gray-700 mb-1.5 block">Troco para</Label>
+                      <Input
+                        id="changeFor"
+                        type="number"
+                        placeholder="R$ 50,00"
+                        value={changeFor}
+                        onChange={(e) => setChangeFor(e.target.value)}
+                        className={`text-sm max-w-[180px] ${invalid ? 'border-red-400 focus:border-red-400' : 'border-[#E5E2DD] focus:border-primary/40'}`}
+                        min={cashDueForChange}
+                        step="0.01"
+                      />
+                      {invalid ? (
+                        <p className="text-sm text-red-500 mt-1">O valor deve ser maior ou igual a {formatPrice(cashDueForChange)}</p>
+                      ) : Number.isFinite(parsed) && cashDueForChange > 0 ? (
+                        <p className="text-sm text-muted-foreground mt-1">Levar de troco: {formatPrice(changeBack)}</p>
+                      ) : null}
+                    </div>
+                  )
+                })()}
               </div>
             </div>
 

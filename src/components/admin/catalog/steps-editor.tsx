@@ -25,8 +25,12 @@ export interface Step {
   uid: string;
   id?: string;
   name: string;
-  // Título que sai na comanda para esta etapa (vazio = nome da etapa, 0 = não imprime)
+  // Texto exibido apenas no catálogo/vitrine para orientar o cliente (nunca sai na comanda)
+  description: string;
+  // Título que sai na comanda para esta etapa (vazio = nome da etapa, 0 = não imprime o rótulo)
   printLabel: string;
+  // Liga/desliga a etapa inteira na comanda (inclusive a opção escolhida)
+  includeInPrint: boolean;
   required: boolean;
   options: StepOption[];
 }
@@ -37,10 +41,10 @@ let counter = 0;
 const uid = () => `s${++counter}`;
 
 export const newOption = (name = "", price = "", id?: string, description = "", active = true): StepOption => ({ uid: uid(), id, name, price, description, active });
-export const newStep = (): Step => ({ uid: uid(), name: "", printLabel: "", required: true, options: [newOption()] });
+export const newStep = (): Step => ({ uid: uid(), name: "", description: "", printLabel: "", includeInPrint: true, required: true, options: [newOption()] });
 
 interface ApiOption { id: string; attributes: { name: string; description?: string | null; active?: boolean; price?: string | number | null } }
-interface ApiStep { id: string; attributes: { name: string; print_label?: string | null; required?: boolean; options?: { data?: ApiOption[] } } }
+interface ApiStep { id: string; attributes: { name: string; description?: string | null; print_label?: string | null; include_in_print?: boolean; required?: boolean; options?: { data?: ApiOption[] } } }
 
 // Converte a resposta da API (JSON:API) em etapas editáveis, já na ordem salva
 export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
@@ -49,7 +53,9 @@ export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
     uid: uid(),
     id: step.id,
     name: step.attributes.name,
+    description: step.attributes.description ?? "",
     printLabel: step.attributes.print_label ?? "",
+    includeInPrint: step.attributes.include_in_print !== false,
     required: step.attributes.required ?? true,
     options: step.attributes.options?.data?.length
       ? step.attributes.options.data.map((o) =>
@@ -215,12 +221,26 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
 }
 
 // Campo "título na comanda": vazio imprime o padrão, texto imprime o texto, 0 não imprime o título
-export function PrintLabelField({ value, onChange, defaultLabel, label = "Título na comanda", className }: { value: string; onChange: (value: string) => void; defaultLabel: string; label?: string; className?: string }) {
+export function PrintLabelField({
+  value,
+  onChange,
+  defaultLabel,
+  label = "Título na comanda",
+  helperText = "Vazio: imprime o mesmo do catálogo. Digite 0 para não imprimir o título. O cliente também lê a comanda.",
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  defaultLabel: string;
+  label?: string;
+  helperText?: string;
+  className?: string;
+}) {
   return (
     <div className={cn("space-y-1", className)}>
       <label className="text-xs font-medium text-muted-foreground">{label}</label>
       <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={defaultLabel ? `Padrão: ${defaultLabel}` : "Padrão"} aria-label={label} maxLength={60} className="h-10 bg-white" />
-      <p className="text-xs text-muted-foreground">Vazio: imprime o mesmo do catálogo. Digite 0 para não imprimir.</p>
+      <p className="text-xs text-muted-foreground">{helperText}</p>
     </div>
   );
 }
@@ -258,7 +278,9 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
     const copy: Step = {
       uid: uid(),
       name: original.name ? `${original.name} (cópia)` : "",
+      description: original.description,
       printLabel: original.printLabel,
+      includeInPrint: original.includeInPrint,
       required: original.required,
       options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description, o.active)),
     };
@@ -294,24 +316,62 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
               <SortableRow key={step.uid} id={step.uid} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 sm:p-4 space-y-4">
                 {(stepHandle) => (
                   <>
-                    <div className="flex items-center gap-2">
-                      {stepHandle}
-                      <Input
-                        value={step.name}
-                        onChange={(e) => patchStep(step.uid, { name: e.target.value })}
-                        placeholder="Nome da etapa (ex: Escolha o pão)"
-                        aria-label="Nome da etapa"
-                        className="h-11 flex-1 bg-white text-base font-medium"
-                      />
-                      <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0" title="Duplicar etapa" aria-label="Duplicar etapa" onClick={() => duplicateStep(stepIndex)}>
-                        <Copy className="h-4 w-4 text-muted-foreground" />
-                      </Button>
-                      <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0" title="Excluir etapa" aria-label="Excluir etapa" disabled={steps.length <= 1} onClick={() => onChange(steps.filter((s) => s.uid !== step.uid))}>
-                        <Trash2 className={cn("h-4 w-4", steps.length <= 1 ? "text-muted-foreground/30" : "text-destructive")} />
-                      </Button>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground">Nome da etapa (aparece na comanda)</label>
+                      <div className="flex items-center gap-2">
+                        {stepHandle}
+                        <Input
+                          value={step.name}
+                          onChange={(e) => patchStep(step.uid, { name: e.target.value })}
+                          placeholder="Ex.: Sabor, Molho, Ponto da carne"
+                          aria-label="Nome da etapa (aparece na comanda)"
+                          className="h-11 flex-1 bg-white text-base font-medium"
+                        />
+                        <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0" title="Duplicar etapa" aria-label="Duplicar etapa" onClick={() => duplicateStep(stepIndex)}>
+                          <Copy className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                        <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0" title="Excluir etapa" aria-label="Excluir etapa" disabled={steps.length <= 1} onClick={() => onChange(steps.filter((s) => s.uid !== step.uid))}>
+                          <Trash2 className={cn("h-4 w-4", steps.length <= 1 ? "text-muted-foreground/30" : "text-destructive")} />
+                        </Button>
+                      </div>
                     </div>
 
-                    <PrintLabelField value={step.printLabel} onChange={(printLabel) => patchStep(step.uid, { printLabel })} defaultLabel={step.name.trim() || "nome da etapa"} label="Título da etapa na comanda" />
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground">Descrição da etapa (aparece só no catálogo)</label>
+                      <Input
+                        value={step.description}
+                        onChange={(e) => patchStep(step.uid, { description: e.target.value })}
+                        placeholder="Ex.: Escolha sua opção preferida (opcional)"
+                        aria-label="Descrição da etapa (aparece só no catálogo)"
+                        maxLength={500}
+                        className="h-10 bg-white"
+                      />
+                      <p className="text-xs text-muted-foreground">Opcional. Ajuda o cliente no cardápio e nunca sai impressa na comanda.</p>
+                    </div>
+
+                    <PrintLabelField
+                      value={step.printLabel}
+                      onChange={(printLabel) => patchStep(step.uid, { printLabel })}
+                      defaultLabel={step.name.trim() || "nome da etapa"}
+                      label="Título da etapa na comanda"
+                      helperText="Vazio: imprime o nome da etapa. Digite 0 para não imprimir o nome da etapa. O cliente também lê a comanda."
+                    />
+
+                    <div className="space-y-2 rounded-lg border border-gray-200 bg-white px-4 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-medium">Incluir na impressão</span>
+                        <Switch
+                          checked={step.includeInPrint}
+                          onCheckedChange={(v) => patchStep(step.uid, { includeInPrint: v })}
+                          aria-label="Incluir etapa na impressão"
+                        />
+                      </div>
+                      {!step.includeInPrint && (
+                        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                          A escolha do cliente nesta etapa não vai aparecer na comanda.
+                        </p>
+                      )}
+                    </div>
 
                     <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3">
                       <span className="text-sm font-medium">Etapa obrigatória</span>

@@ -35,6 +35,7 @@ export interface CreateOrderRequest {
     payment_method: 'manual_pix' | 'asaas_pix' | 'credit' | 'debit' | 'cash' | 'store_credit' | 'food_voucher';
     // Pagamento dividido: exatamente 2 partes que somam o total do pedido
     payments?: { payment_method: string; amount: number }[];
+    change_for?: number | null;
     customer_name?: string;
     customer_phone?: string;
     coupon_code?: string;
@@ -119,6 +120,7 @@ export interface ActionCableOrderData {
     observation?: string | null
     withdrawal: boolean
     payment_method: string
+    change_for?: string | number | null
     created_at: string
     items: {
       data: Array<{

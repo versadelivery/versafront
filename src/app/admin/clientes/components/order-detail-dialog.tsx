@@ -146,17 +146,17 @@ export default function OrderDetailDialog({
                         {ia.observation && (
                           <p className="text-xs text-muted-foreground mt-0.5 italic">{ia.observation}</p>
                         )}
-                        {extras.map((e: any) => (
-                          <p key={e.name} className="text-xs text-muted-foreground">
-                            + {e.name} ({formatCurrency(e.price)})
+                        {steps.map((step: any) => (
+                          <p key={step.step_name} className="text-xs text-muted-foreground">
+                            {step.step_name}: {step.option_name}
                           </p>
                         ))}
                         {prepareMethods.map((pm: any) => (
                           <p key={pm.name} className="text-xs text-muted-foreground">{pm.name}</p>
                         ))}
-                        {steps.map((step: any) => (
-                          <p key={step.step_name} className="text-xs text-muted-foreground">
-                            {step.step_name}: {step.option_name}
+                        {extras.map((e: any) => (
+                          <p key={e.name} className="text-xs text-muted-foreground">
+                            + {e.name} ({formatCurrency(e.price)})
                           </p>
                         ))}
                         {complements.map((c: any) => (

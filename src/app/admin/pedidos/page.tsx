@@ -1333,6 +1333,7 @@ export default function OrderManagement() {
             total: selectedOrder.amount,
             withdrawal: selectedOrder.deliveryType === 'pickup',
             payment_method: selectedOrder.socketData.attributes.payment_method,
+            change_for: selectedOrder.socketData.attributes.change_for != null ? parseFloat(String(selectedOrder.socketData.attributes.change_for)) : null,
             payments: paymentsOf(selectedOrder.socketData.attributes),
             delivery_fee: parseFloat(selectedOrder.socketData.attributes.delivery_fee || '0'),
             address: selectedOrder.socketData.attributes.address.data ? (() => {

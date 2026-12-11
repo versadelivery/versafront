@@ -3,7 +3,7 @@
 import { SPLIT_METHODS, parseMoney, round2, ruleAdjustment, formatBRL, type AdjustmentRule } from "./split-payment.ts";
 
 export interface PaymentDraftPart { method: string; amount: string }
-export interface PaymentDraft { split: boolean; method: string; parts: PaymentDraftPart[] }
+export interface PaymentDraft { split: boolean; method: string; parts: PaymentDraftPart[]; changeFor?: string }
 
 /** Todas as formas que o painel pode registrar em um pedido */
 export const PAYMENT_OPTIONS: { value: string; label: string }[] = [
@@ -20,20 +20,59 @@ export const SPLIT_OPTIONS = PAYMENT_OPTIONS.filter((o) => (SPLIT_METHODS as rea
 const toText = (n: number) => String(round2(n)).replace(".", ",");
 
 /** Rascunho a partir do pedido: `payments` traz o valor final de cada parte; a fatia (sem acréscimo) é valor - acréscimo */
-export function draftFromOrder(order: { payment_method: string; payments?: { payment_method: string; amount: number | string; adjustment_amount?: number | string }[] }): PaymentDraft {
+export function draftFromOrder(order: {
+  payment_method: string;
+  change_for?: number | string | null;
+  payments?: { payment_method: string; amount: number | string; adjustment_amount?: number | string }[];
+}): PaymentDraft {
   const parts = order.payments ?? [];
+  const rawChange = order.change_for != null && Number(order.change_for) > 0 ? toText(Number(order.change_for)) : undefined;
   if (parts.length === 2) {
     return {
       split: true,
       method: parts[0].payment_method,
       parts: parts.map((p) => ({ method: p.payment_method, amount: toText(Number(p.amount) - Number(p.adjustment_amount ?? 0)) })),
+      ...(rawChange !== undefined && { changeFor: rawChange }),
     };
   }
-  return { split: false, method: order.payment_method, parts: [{ method: "cash", amount: "" }, { method: "credit", amount: "" }] };
+  return {
+    split: false,
+    method: order.payment_method,
+    parts: [{ method: "cash", amount: "" }, { method: "credit", amount: "" }],
+    ...(rawChange !== undefined && { changeFor: rawChange }),
+  };
 }
 
+export function draftCashDue(
+  draft: PaymentDraft,
+  baseTotal: number,
+  itemsTotal: number,
+  ruleOf: RuleOf,
+): number | null {
+  if (!draft.split) {
+    if (draft.method !== "cash") return null;
+    const adj = ruleAdjustment(ruleOf("cash"), itemsTotal);
+    return Math.max(round2(baseTotal + adj), 0);
+  }
+  const cashPart = draft.parts.find((p) => p.method === "cash");
+  if (!cashPart) return null;
+  const amount = parseMoney(cashPart.amount);
+  if (!Number.isFinite(amount) || !(amount > 0)) return 0;
+  const adj = ruleAdjustment(ruleOf("cash"), itemsTotal, amount, baseTotal);
+  return Math.max(round2(amount + adj), 0);
+}
+
+const normChange = (value?: string) => {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return "";
+  const parsed = parseMoney(trimmed);
+  return Number.isFinite(parsed) ? String(parsed) : trimmed;
+};
+
 export const draftsEqual = (a: PaymentDraft, b: PaymentDraft) =>
-  a.split === b.split && (a.split
+  a.split === b.split
+  && normChange(a.changeFor) === normChange(b.changeFor)
+  && (a.split
     ? a.parts.every((p, i) => p.method === b.parts[i].method && parseMoney(p.amount) === parseMoney(b.parts[i].amount))
     : a.method === b.method);
 
@@ -50,24 +89,50 @@ export function draftAdjustment(draft: PaymentDraft, ruleOf: RuleOf, itemsTotal:
 }
 
 /** Mensagem de erro do rascunho (null = pode salvar) */
-export function draftError(draft: PaymentDraft, baseTotal: number): string | null {
-  if (!draft.split) return draft.method ? null : "Escolha a forma de pagamento";
-  const [a, b] = draft.parts;
-  if (!a.method || !b.method) return "Escolha as 2 formas de pagamento";
-  if (a.method === b.method) return "As 2 formas de pagamento devem ser diferentes";
-  const x = parseMoney(a.amount);
-  const y = parseMoney(b.amount);
-  if (!(x > 0) || !(y > 0)) return "Informe o valor das 2 formas (maior que zero)";
-  const sum = round2(x + y);
-  if (sum < round2(baseTotal)) return `Pagamento inferior ao valor do pedido: falta ${formatBRL(round2(baseTotal - sum))}`;
-  if (sum > round2(baseTotal)) return `Pagamento acima do valor do pedido: sobra ${formatBRL(round2(sum - baseTotal))}`;
+export function draftError(draft: PaymentDraft, baseTotal: number, cashDue?: number | null): string | null {
+  if (!draft.split) {
+    if (!draft.method) return "Escolha a forma de pagamento";
+  } else {
+    const [a, b] = draft.parts;
+    if (!a.method || !b.method) return "Escolha as 2 formas de pagamento";
+    if (a.method === b.method) return "As 2 formas de pagamento devem ser diferentes";
+    const x = parseMoney(a.amount);
+    const y = parseMoney(b.amount);
+    if (!(x > 0) || !(y > 0)) return "Informe o valor das 2 formas (maior que zero)";
+    const sum = round2(x + y);
+    if (sum < round2(baseTotal)) return `Pagamento inferior ao valor do pedido: falta ${formatBRL(round2(baseTotal - sum))}`;
+    if (sum > round2(baseTotal)) return `Pagamento acima do valor do pedido: sobra ${formatBRL(round2(sum - baseTotal))}`;
+  }
+
+  const hasCash = draft.split ? draft.parts.some((p) => p.method === "cash") : draft.method === "cash";
+  const rawChange = (draft.changeFor ?? "").trim();
+  if (hasCash && rawChange) {
+    const parsed = parseMoney(rawChange);
+    const due = cashDue != null ? round2(cashDue) : round2(baseTotal);
+    if (!Number.isFinite(parsed) || parsed < due) {
+      return `O valor para troco deve ser maior ou igual a ${formatBRL(due)}`;
+    }
+  }
   return null;
 }
 
 /** Campos para a API: forma única manda payment_method; dividido manda as 2 fatias (sem acréscimo) */
-export function draftPayload(draft: PaymentDraft): { payment_method: string } | { payments: { payment_method: string; amount: number }[] } {
-  if (!draft.split) return { payment_method: draft.method };
-  return { payments: draft.parts.map((p) => ({ payment_method: p.method, amount: parseMoney(p.amount) })) };
+export function draftPayload(draft: PaymentDraft): {
+  payment_method?: string;
+  payments?: { payment_method: string; amount: number }[];
+  change_for?: number | null;
+} {
+  const hasCash = draft.split ? draft.parts.some((p) => p.method === "cash") : draft.method === "cash";
+  const base = draft.split
+    ? { payments: draft.parts.map((p) => ({ payment_method: p.method, amount: parseMoney(p.amount) })) }
+    : { payment_method: draft.method };
+
+  if (draft.changeFor === undefined) return base;
+  if (!hasCash) return { ...base, change_for: null };
+  const trimmed = draft.changeFor.trim();
+  if (!trimmed) return { ...base, change_for: null };
+  const parsed = parseMoney(trimmed);
+  return { ...base, change_for: Number.isFinite(parsed) ? parsed : null };
 }
 
 /** Ao digitar o 1º valor, a 2ª fatia vira o restante (continua editável) */

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatPayments, paymentsOf, round2, type AdjustmentRule } from '@/lib/split-payment'
-import { draftAdjustment, draftError, draftFromOrder, draftPayload, draftsEqual, type PaymentDraft } from '@/lib/order-payment-draft'
+import { draftAdjustment, draftCashDue, draftError, draftFromOrder, draftPayload, draftsEqual, type PaymentDraft } from '@/lib/order-payment-draft'
 import { OrderPaymentEditor } from '@/components/admin/order-payment-editor'
 import { usePayment } from '@/app/admin/settings/payment/usePayment'
 import { useUsers } from '@/app/admin/settings/users/hooks/useUsers';
@@ -48,6 +48,8 @@ import { RouteMap } from '@/components/map/route-map';
 import { DeliveryRoute, getOrderDeliveryRoute } from '@/services/geocoding-service';
 import { ItemOptionsDialog } from '@/app/admin/pdv/item-options-dialog';
 import { useShop } from '@/hooks/use-shop';
+import { usePrinterConfig } from '@/hooks/use-printer-config';
+import { buildWhatsAppReceiptMessage } from '@/utils/order-receipt';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import { BarcodeScannerStatus } from '@/components/admin/barcode-scanner-status';
 import { toScanItem } from '@/lib/barcode/to-scan-item';
@@ -100,6 +102,7 @@ interface OrderDetailsModalProps {
     total: number;
     withdrawal: boolean;
     payment_method: string;
+    change_for?: number | null;
     /** pagamento dividido: as 2 partes (vazio/ausente = forma única) */
     payments?: { payment_method: string; amount: number | string }[];
     delivery_fee?: number;
@@ -390,7 +393,8 @@ export default function OrderDetailsModal({
       // Pagamento: só vai para a API quando o atendente mexeu; a conferência (soma = valor do pedido) é aqui e na API
       const paymentTouched = !draftsEqual(paymentDraft, draftFromOrder(order));
       if (paymentTouched) {
-        const paymentProblem = draftError(paymentDraft, baseTotal);
+        const cashDue = draftCashDue(paymentDraft, baseTotal, editedSubtotal, ruleOf);
+        const paymentProblem = draftError(paymentDraft, baseTotal, cashDue);
         if (paymentProblem) {
           toast.error(paymentProblem);
           return;
@@ -791,31 +795,13 @@ export default function OrderDetailsModal({
     }
   };
 
-  const copyOrderInfo = () => {
-    const orderInfo = `
-Pedido #${order.id}
-Cliente: ${order.customer?.name || 'Não informado'}
-Telefone: ${order.customer?.phone || 'Não informado'}
-Valor: ${formatCurrency(order.total)}
-Status: ${statusInfo.label}
-Forma de pagamento: ${paymentLabel}
-${
-  !order.withdrawal && order.address
-    ? `
-Endereço: ${order.address.address}${order.address.number ? `, ${order.address.number}` : ''}
-Bairro: ${order.address.neighborhood}
-${order.address.complement ? `Complemento: ${order.address.complement}` : ''}
-${order.address.reference ? `Referencia: ${order.address.reference}` : ''}
-${order.address.distance_km != null ? `Distancia: ${Number(order.address.distance_km).toFixed(1).replace('.', ',')} km` : ''}
-${mapsUrl ? `Localizacao: ${mapsUrl}` : ''}
-`
-    : ''
-}
-Itens:
-${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${formatCurrency(item.total_price ?? item.price * item.quantity)}`).join('\n')}
-    `.trim();
+  const { config: printerConfig } = usePrinterConfig();
 
-    navigator.clipboard.writeText(orderInfo);
+  const copyOrderInfo = () => {
+    const orderInfo = buildWhatsAppReceiptMessage(order as any, printerConfig);
+    navigator.clipboard.writeText(orderInfo).then(() => {
+      toast.success('Pedido copiado!', { description: 'Formato pronto para WhatsApp/Telegram' });
+    });
   };
 
   // Peso da linha inteira: etiqueta já soma as unidades; senão o peso é por unidade (1,6 kg x 2 = 3,2 kg)
@@ -1319,10 +1305,28 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                       />
                     </div>
                   ) : (
-                    <div className="flex items-start justify-between py-1.5">
-                      <span className="text-sm text-muted-foreground">Metodo</span>
-                      <span className="text-sm font-medium text-gray-900">{paymentLabel}</span>
-                    </div>
+                    <>
+                      <div className="flex items-start justify-between py-1.5">
+                        <span className="text-sm text-muted-foreground">Metodo</span>
+                        <span className="text-sm font-medium text-gray-900">{paymentLabel}</span>
+                      </div>
+                      {(() => {
+                        const cashPart = order.payments?.length
+                          ? order.payments.find((p) => p.payment_method === 'cash')
+                          : order.payment_method === 'cash'
+                            ? { amount: order.total }
+                            : null;
+                        const cf = Number(order.change_for || 0);
+                        if (!cashPart || !(cf > 0)) return null;
+                        const changeBack = Math.max(0, round2(cf - Number(cashPart.amount || 0)));
+                        return (
+                          <>
+                            <InfoRow label="Troco para" value={formatCurrency(cf)} />
+                            <InfoRow label="Levar de troco" value={formatCurrency(changeBack)} />
+                          </>
+                        );
+                      })()}
+                    </>
                   )}
                   {!isEditingMode && (
                     <InfoRow
@@ -1593,28 +1597,58 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                           </div>
                         </div>
 
-                        {editingItems && isWeightItem(item) && (
-                          <div className="mt-2 flex items-center gap-2">
-                            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                              Peso
-                            </span>
-                            <Input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label={`Peso de ${item.name}`}
-                              className="h-10 w-28 text-base"
-                              value={weightDrafts[item.id] ?? formatWeight(lineTotalWeight(item))}
-                              onChange={(e) => handleWeightChange(item.id, e.target.value)}
-                              onBlur={() => setWeightDrafts(prev => {
-                                const { [item.id]: _removed, ...rest } = prev;
-                                return rest;
-                              })}
-                            />
-                            <span className="text-sm text-muted-foreground">
-                              {item.item_type === 'weight_per_g' ? 'g' : 'kg'}
-                            </span>
-                          </div>
-                        )}
+                        {isWeightItem(item) && item.weight != null && (() => {
+                          const qtyUnits = Math.max(1, Number(item.quantity) || 1);
+                          const unit = item.item_type === 'weight_per_g' ? 'g' : 'kg';
+                          const totalW = lineTotalWeight(item);
+                          const avgW = Math.round((totalW / qtyUnits) * 1000) / 1000;
+                          return (
+                            <div className="mt-2 grid grid-cols-3 gap-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] p-2.5">
+                              <div>
+                                <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Unidades
+                                </span>
+                                <span className="mt-0.5 block text-sm font-medium text-gray-900">
+                                  {qtyUnits} {qtyUnits === 1 ? 'un.' : 'un.'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  {qtyUnits > 1 ? 'Peso médio' : 'Peso individual'}
+                                </span>
+                                <span className="mt-0.5 block text-sm font-medium text-gray-900">
+                                  {formatWeight(avgW)} {unit}{qtyUnits > 1 ? '/un.' : ''}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Peso total
+                                </span>
+                                {editingItems ? (
+                                  <div className="mt-0.5 flex items-center gap-1.5">
+                                    <Input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`Peso total de ${item.name}`}
+                                      className="h-8 w-24 bg-white text-sm"
+                                      value={weightDrafts[item.id] ?? formatWeight(totalW)}
+                                      onChange={(e) => handleWeightChange(item.id, e.target.value)}
+                                      onBlur={() => setWeightDrafts(prev => {
+                                        const { [item.id]: _removed, ...rest } = prev;
+                                        return rest;
+                                      })}
+                                    />
+                                    <span className="text-xs text-muted-foreground">{unit}</span>
+                                  </div>
+                                ) : (
+                                  <span className="mt-0.5 block text-sm font-semibold text-gray-900">
+                                    {formatWeight(totalW)} {unit}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Observation */}
                         {item.observation && (
@@ -1623,36 +1657,68 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                           </p>
                         )}
 
-                        {/* Extras & Complements */}
+                        {/* Montagem, Preparo e Adicionais */}
                         {editingItems ? (
                           <>
-                            {/* Editable extras */}
-                            {item.available_extras && item.available_extras.length > 0 && (
+                            {/* Editable steps (montagem) */}
+                            {item.available_steps && item.available_steps.length > 0 ? (
+                              <div className="mt-2 space-y-3">
+                                <span className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Montagem
+                                </span>
+                                {item.available_steps.map((step: any) => {
+                                  const selected = (item.selected_steps || []).find((s: any) => s.catalog_item_step_id === step.id);
+                                  return (
+                                    <div key={`step-${step.id}`}>
+                                      <span className="text-xs font-medium text-gray-700">
+                                        {step.name}{step.required ? ' *' : ''}
+                                      </span>
+                                      <div className="flex flex-wrap gap-1.5 mt-1">
+                                        {step.options.map((option: any) => {
+                                          const isSelected = selected?.catalog_item_step_option_id === option.id;
+                                          return (
+                                            <button
+                                              key={`step-${step.id}-option-${option.id}`}
+                                              type="button"
+                                              aria-pressed={isSelected}
+                                              onClick={() => handleSelectStepOption(item.id, step, option, !!isSelected)}
+                                              className={cn(
+                                                EDIT_CHIP,
+                                                isSelected
+                                                  ? 'border-primary bg-primary/10 text-primary font-semibold'
+                                                  : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
+                                              )}
+                                            >
+                                              {option.name}{option.price > 0 ? ` (+${formatCurrency(option.price)})` : ''}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      {step.required && !selected && (
+                                        <p className="mt-1 text-xs text-destructive">Escolha uma opção para esta etapa obrigatória</p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : item.selected_steps && item.selected_steps.length > 0 ? (
                               <div className="mt-2">
                                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                  Adicionais
+                                  Montagem
                                 </span>
-                                <div className="flex flex-wrap gap-1.5 mt-1">
-                                  {item.available_extras.map((extra: any) => {
-                                    const isSelected = item.selected_extras?.some((se: any) => se.id === extra.id);
-                                    return (
-                                      <button
-                                        key={`extra-${extra.id}`}
-                                        onClick={() => handleToggleExtra(item.id, extra, !!isSelected)}
-                                        className={cn(
-                                          EDIT_CHIP,
-                                          isSelected
-                                            ? 'border-primary bg-primary/10 text-primary font-semibold'
-                                            : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
-                                        )}
-                                      >
-                                        {extra.name} (+{formatCurrency(extra.price)})
-                                      </button>
-                                    );
-                                  })}
+                                <div className="space-y-1 mt-1">
+                                  {item.selected_steps.map((step: any, index: number) => (
+                                    <div key={index} className="flex items-center gap-1">
+                                      <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
+                                      <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
+                                        {step.option_name}
+                                      </span>
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
-                            )}
+                            ) : null}
+
                             {/* Editable prepare methods */}
                             {item.available_prepare_methods && item.available_prepare_methods.length > 0 && (
                               <div className="mt-2">
@@ -1691,43 +1757,32 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                                 </div>
                               </div>
                             )}
-                            {/* Editable steps (montagem) */}
-                            {item.available_steps && item.available_steps.length > 0 && (
-                              <div className="mt-2 space-y-3">
-                                {item.available_steps.map((step: any) => {
-                                  const selected = (item.selected_steps || []).find((s: any) => s.catalog_item_step_id === step.id);
-                                  return (
-                                    <div key={`step-${step.id}`}>
-                                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        {step.name}{step.required ? ' *' : ''}
-                                      </span>
-                                      <div className="flex flex-wrap gap-1.5 mt-1">
-                                        {step.options.map((option: any) => {
-                                          const isSelected = selected?.catalog_item_step_option_id === option.id;
-                                          return (
-                                            <button
-                                              key={`step-${step.id}-option-${option.id}`}
-                                              type="button"
-                                              aria-pressed={isSelected}
-                                              onClick={() => handleSelectStepOption(item.id, step, option, !!isSelected)}
-                                              className={cn(
-                                                EDIT_CHIP,
-                                                isSelected
-                                                  ? 'border-primary bg-primary/10 text-primary font-semibold'
-                                                  : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
-                                              )}
-                                            >
-                                              {option.name}{option.price > 0 ? ` (+${formatCurrency(option.price)})` : ''}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                      {step.required && !selected && (
-                                        <p className="mt-1 text-xs text-destructive">Escolha uma opção para esta etapa obrigatória</p>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+
+                            {/* Editable extras */}
+                            {item.available_extras && item.available_extras.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Adicionais
+                                </span>
+                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                  {item.available_extras.map((extra: any) => {
+                                    const isSelected = item.selected_extras?.some((se: any) => se.id === extra.id);
+                                    return (
+                                      <button
+                                        key={`extra-${extra.id}`}
+                                        onClick={() => handleToggleExtra(item.id, extra, !!isSelected)}
+                                        className={cn(
+                                          EDIT_CHIP,
+                                          isSelected
+                                            ? 'border-primary bg-primary/10 text-primary font-semibold'
+                                            : 'border-[#E5E2DD] bg-white text-gray-400 hover:border-gray-300',
+                                        )}
+                                      >
+                                        {extra.name} (+{formatCurrency(extra.price)})
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             )}
                             {/* Complementos compartilhados não são editáveis aqui, mas contam no valor */}
@@ -1739,6 +1794,42 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                           </>
                         ) : (
                           <>
+                            {item.selected_steps && item.selected_steps.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Montagem
+                                </span>
+                                <div className="space-y-1 mt-1">
+                                  {item.selected_steps.map((step: any, index: number) => (
+                                    <div key={index} className="flex items-center gap-1">
+                                      <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
+                                      <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
+                                        {step.option_name}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {item.prepare_methods && item.prepare_methods.length > 0 && (
+                              <div className="mt-2">
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Preparo
+                                </span>
+                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                  {item.prepare_methods.map((method: any, index: number) => (
+                                    <span
+                                      key={index}
+                                      className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700"
+                                    >
+                                      {method.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {((item.extras && item.extras.length > 0) ||
                               (item.complements && item.complements.length > 0)) && (
                               <div className="mt-2">
@@ -1765,44 +1856,7 @@ ${order.items.map((item) => `${orderItemQuantityLabel(item)} ${item.name} - ${fo
                                 </div>
                               </div>
                             )}
-
-                            {item.prepare_methods && item.prepare_methods.length > 0 && (
-                              <div className="mt-2">
-                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                  Preparo
-                                </span>
-                                <div className="flex flex-wrap gap-1.5 mt-1">
-                                  {item.prepare_methods.map((method: any, index: number) => (
-                                    <span
-                                      key={index}
-                                      className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700"
-                                    >
-                                      {method.name}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
                           </>
-                        )}
-
-                        {/* Steps - opções selecionadas */}
-                        {!(editingItems && item.available_steps && item.available_steps.length > 0) && item.selected_steps && item.selected_steps.length > 0 && (
-                          <div className="mt-2">
-                            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                              Opcoes
-                            </span>
-                            <div className="space-y-1 mt-1">
-                              {item.selected_steps.map((step: any, index: number) => (
-                                <div key={index} className="flex items-center gap-1">
-                                  <span className="text-xs font-medium text-gray-700">{step.step_name}:</span>
-                                  <span className="text-xs px-2 py-0.5 rounded-md border border-[#E5E2DD] bg-white text-gray-700">
-                                    {step.option_name}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
                         )}
                       </div>
                     </div>

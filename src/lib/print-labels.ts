@@ -12,13 +12,25 @@ export function printLabel(value: unknown, fallback: string): string | null {
 // "Título: texto"; sem título, só o texto
 export const withLabel = (label: string | null, text: string) => (label ? `${label}: ${text}` : text)
 
-interface PrintableStep { step_name?: string; print_label?: string | null; option_name?: string }
+export interface PrintableStep {
+  step_name?: string
+  print_label?: string | null
+  include_in_print?: boolean | null
+  option_name?: string
+}
 
-// Uma linha por etapa: "Nome da etapa: opção" (ou só a opção quando o título da etapa é "0")
+// Uma linha por etapa: "Nome da etapa: opção" (ou só a opção quando o título da etapa é "0").
+// Se include_in_print === false, a etapa inteira é omitida (tem prioridade sobre o "0").
 export function assemblyLines(steps: PrintableStep[] | undefined): string[] {
   return (steps || []).flatMap((step) => {
+    if (step.include_in_print === false) return []
     const option = String(step.option_name ?? "").trim()
     if (!option) return []
-    return [withLabel(printLabel(step.print_label, String(step.step_name ?? "").trim()), option)]
+    const stepName = String(step.step_name ?? "").trim()
+    const rawPrintLabel = step.print_label != null ? String(step.print_label).trim() : ""
+    const label = rawPrintLabel !== ""
+      ? printLabel(rawPrintLabel, stepName)
+      : (stepName === "0" ? null : (stepName || null))
+    return [withLabel(label, option)]
   })
 }
