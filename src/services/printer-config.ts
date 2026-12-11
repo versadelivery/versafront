@@ -39,7 +39,6 @@ export type PrintAutomation = 'manual' | 'automatic';
 export type PrintFontSize = BlockFontSize;
 export type PrintTrigger = string;
 export type PrintTarget = 'desktop' | 'mobile_bluetooth';
-
 export interface PrinterConfig {
   summary_enabled: boolean;
   summary_automation: PrintAutomation;
@@ -54,6 +53,8 @@ export interface PrinterConfig {
   complete_show_phone: boolean;
   print_target: PrintTarget;
   layout_config: PrinterLayoutConfig;
+  desktop_connected: boolean;
+  mobile_bluetooth_connected: boolean;
 }
 
 export function resolvePrinterConfig(raw?: Partial<PrinterConfig> | null): PrinterConfig {
@@ -77,6 +78,8 @@ export function resolvePrinterConfig(raw?: Partial<PrinterConfig> | null): Print
     complete_show_phone: layout.complete.customer_phone.enabled,
     print_target: source.print_target === 'mobile_bluetooth' ? 'mobile_bluetooth' : 'desktop',
     layout_config: layout,
+    desktop_connected: Boolean(source.desktop_connected),
+    mobile_bluetooth_connected: Boolean(source.mobile_bluetooth_connected),
   };
 }
 
@@ -88,7 +91,9 @@ export async function getPrinterConfig(): Promise<PrinterConfig> {
 }
 
 export async function updatePrinterConfig(config: PrinterConfig): Promise<PrinterConfig> {
-  const normalized = resolvePrinterConfig(config);
-  const response = await api.put('/shop_printer_configs', { shop_printer_config: normalized });
+  const { desktop_connected: _dc, mobile_bluetooth_connected: _mbc, ...payload } = resolvePrinterConfig(config);
+  void _dc;
+  void _mbc;
+  const response = await api.put('/shop_printer_configs', { shop_printer_config: payload });
   return resolvePrinterConfig(response.data.data.attributes);
 }

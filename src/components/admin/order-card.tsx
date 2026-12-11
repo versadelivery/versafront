@@ -34,9 +34,11 @@ import { User } from '@/app/admin/settings/users/services/userService';
 import CancelOrderModal from './cancel-order-modal';
 import SelectDeliveryPersonModal from './select-delivery-person-modal';
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
-import { PrinterConfig } from '@/services/printer-config';
+import { getPrinterConfig, PrinterConfig } from '@/services/printer-config';
 import { buildWhatsAppReceiptMessage, ReceiptMode } from '@/utils/order-receipt';
-import { OrderReceiptDialog } from './order-receipt-dialog';
+import { enqueuePrintJob } from '@/services/print-jobs';
+import Link from 'next/link';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 const getPaymentMethodLabel = (method: string, manualPixPaymentMoment?: string) => {
   if (method === 'manual_pix') {
@@ -129,7 +131,41 @@ export default function OrderCard({
   // Estado para controlar os modais
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showDeliveryPersonModal, setShowDeliveryPersonModal] = useState(false);
-  const [receiptMode, setReceiptMode] = useState<ReceiptMode | null>(null);
+  const [printingMode, setPrintingMode] = useState<ReceiptMode | null>(null);
+  const [printNotice, setPrintNotice] = useState<{ title: string; message: string } | null>(null);
+
+  const handlePrint = async (mode: ReceiptMode) => {
+    if (printingMode) return;
+    setPrintingMode(mode);
+    try {
+      const currentConfig = await getPrinterConfig();
+      const connected = currentConfig.print_target === 'mobile_bluetooth'
+        ? currentConfig.mobile_bluetooth_connected
+        : currentConfig.desktop_connected;
+      if (!connected) {
+        setPrintNotice({
+          title: 'Impressora não conectada',
+          message: currentConfig.print_target === 'mobile_bluetooth'
+            ? 'Abra o app Versa no Android e confirme que a impressora Bluetooth está selecionada e pronta.'
+            : 'Abra o Conector Versa no computador, entre na sua conta e selecione uma impressora.',
+        });
+        return;
+      }
+
+      await enqueuePrintJob(order.id, mode);
+      toast.success(currentConfig.print_target === 'mobile_bluetooth'
+        ? 'Pedido enviado ao app para impressão Bluetooth'
+        : 'Pedido enviado ao Conector Versa');
+    } catch (error) {
+      const apiMessage = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      setPrintNotice({
+        title: 'Impressora indisponível',
+        message: apiMessage || 'Não foi possível enviar o pedido. Verifique se o app ou o Conector Versa está conectado.',
+      });
+    } finally {
+      setPrintingMode(null);
+    }
+  };
 
   // Statuses onde o dropdown de entregador fica disponível (apenas para delivery)
   const showDeliveryDropdown = order.deliveryType === 'delivery' && ['recebidos', 'aceitos', 'em_analise', 'em_preparo', 'prontos'].includes(order.status);
@@ -525,13 +561,13 @@ export default function OrderCard({
           {!isRecebido && !isEntregue && !isCancelled && (printerConfig.summary_enabled || printerConfig.complete_enabled) && (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(100px,1fr))] gap-2">
               {printerConfig.summary_enabled && (
-                <Button variant="ghost" size="sm" className="w-full min-w-0 rounded-md border border-gray-300 cursor-pointer" onClick={() => setReceiptMode('summary')} title="Impressão resumida">
-                  <Printer className="w-4 h-4 shrink-0"/><span className="truncate">Resumida</span>
+                <Button variant="ghost" size="sm" className="w-full min-w-0 rounded-md border border-gray-300 cursor-pointer" onClick={() => void handlePrint('summary')} disabled={printingMode !== null} title="Impressão resumida">
+                  <Printer className="w-4 h-4 shrink-0"/><span className="truncate">{printingMode === 'summary' ? 'Enviando...' : 'Resumida'}</span>
                 </Button>
               )}
               {printerConfig.complete_enabled && (
-                <Button variant="ghost" size="sm" className="w-full min-w-0 rounded-md border border-gray-300 cursor-pointer" onClick={() => setReceiptMode('complete')} title="Impressão completa">
-                  <Printer className="w-4 h-4 shrink-0"/><span className="truncate">Completa</span>
+                <Button variant="ghost" size="sm" className="w-full min-w-0 rounded-md border border-gray-300 cursor-pointer" onClick={() => void handlePrint('complete')} disabled={printingMode !== null} title="Impressão completa">
+                  <Printer className="w-4 h-4 shrink-0"/><span className="truncate">{printingMode === 'complete' ? 'Enviando...' : 'Completa'}</span>
                 </Button>
               )}
             </div>
@@ -612,7 +648,18 @@ export default function OrderCard({
       onConfirm={handleConfirmDeliveryAndDispatch}
       defaultValue={defaultDeliveryPersonName || ''}
       />
-      <OrderReceiptDialog order={order} mode={receiptMode} config={printerConfig} onClose={() => setReceiptMode(null)} />
+      <Dialog open={printNotice !== null} onOpenChange={open => !open && setPrintNotice(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{printNotice?.title || 'Impressora indisponível'}</DialogTitle>
+            <DialogDescription>{printNotice?.message}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPrintNotice(null)}>Fechar</Button>
+            <Button asChild><Link href="/admin/settings/printers">Ver configurações</Link></Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

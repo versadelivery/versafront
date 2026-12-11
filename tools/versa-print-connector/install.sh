@@ -5,7 +5,7 @@ APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/versa-print-connector"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 mkdir -p "$APP_DIR/assets" "$DESKTOP_DIR" "$AUTOSTART_DIR"
-cp app.py receipt.py "$APP_DIR/"
+cp app.py receipt.py VERSION "$APP_DIR/"
 cp assets/logo-connector.png "$APP_DIR/assets/"
 
 python3 -m venv "$APP_DIR/.venv"
