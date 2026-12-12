@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -35,14 +36,17 @@ INK = "#18221D"
 MUTED = "#65716B"
 SURFACE = "#F4F7F5"
 GITHUB_RELEASES_URL = "https://api.github.com/repos/versadelivery/versafront/releases?per_page=20"
+UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000
 PAPER_OPTIONS = {"Automático (80 mm)": DEFAULT_WIDTH, "58 mm": 384, "80 mm": 576}
 if os.name == "nt":
     CONFIG_FILE = Path(os.environ["LOCALAPPDATA"]) / "VersaPrintConnector" / "config.json"
 
 
-def http(method, url, token=None, body=None, timeout=30):
+def http(method, url, token=None, body=None, timeout=30, extra_headers=None):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
     if token: headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
@@ -103,8 +107,9 @@ def print_raw(printer, data, title="VersaDelivery"):
 
 
 class Connector:
-    def __init__(self, events):
+    def __init__(self, events, version=""):
         self.events, self.stop_event, self.token = events, threading.Event(), None
+        self.version = (version or "").strip()
         self.printer = ""
         self.paper_width = DEFAULT_WIDTH
         self.worker = None
@@ -132,14 +137,16 @@ class Connector:
         self.token = None
 
     def request(self, method, path, **kwargs):
-        return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"))
+        extra_headers = {"X-Connector-Version": self.version} if self.version else None
+        return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"), extra_headers=extra_headers)
 
     def loop(self):
         self.events.put(("status", "Conectado e aguardando pedidos"))
+        next_query = urllib.parse.urlencode({"consumer": "desktop", "version": self.version}) if self.version else "consumer=desktop"
         while not self.stop_event.wait(3):
             job = None
             try:
-                status, job = self.request("GET", "/print_jobs/next")
+                status, job = self.request("GET", f"/print_jobs/next?{next_query}")
                 if status == 204:
                     continue
                 order_id = unwrap(job["order"]).get("id")
@@ -161,8 +168,9 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.tray_icon = None
         self.window_icon = None
-        self.events, self.connector = queue.Queue(), Connector(queue.Queue())
-        self.connector.events = self.events
+        self.installed_version = self.read_version()
+        self.events = queue.Queue()
+        self.connector = Connector(self.events, version=self.installed_version)
         saved = self.load_config()
         self.email = StringVar(value=saved.get("email", ""))
         self.password = StringVar()
@@ -175,7 +183,7 @@ class App:
         self.activity = []
         self.latest_release = None
         self.update_result = None
-        self.installed_version = self.read_version()
+        self.notified_update_version = None
         self.body = None
         self.build_styles()
         self.refresh_printer_names()
@@ -193,6 +201,7 @@ class App:
         else:
             self.show_login()
         self.check_for_updates()
+        self.root.after(UPDATE_CHECK_INTERVAL_MS, self.scheduled_update_check)
 
     @staticmethod
     def load_config():
@@ -443,12 +452,17 @@ class App:
     def is_newer(cls, candidate, current):
         return cls.version_tuple(candidate) > cls.version_tuple(current)
 
-    def check_for_updates(self):
+    def scheduled_update_check(self):
+        self.check_for_updates(silent=True)
+        self.root.after(UPDATE_CHECK_INTERVAL_MS, self.scheduled_update_check)
+
+    def check_for_updates(self, silent=False):
         status_widget, button = self.current_update_widgets()
-        if button:
-            button.config(state="disabled")
-        if status_widget:
-            status_widget.set("Verificando atualizações…")
+        if not silent:
+            if button:
+                button.config(state="disabled")
+            if status_widget:
+                status_widget.set("Verificando atualizações…")
 
         def check():
             try:
@@ -672,6 +686,14 @@ class App:
                 if self.is_newer(value["version"], self.installed_version):
                     self.update_result = f"Versão {value['version']} disponível"
                     self.show_update_available()
+                    if self.notified_update_version != value["version"]:
+                        self.notified_update_version = value["version"]
+                        self.show_window()
+                        if messagebox.askyesno(
+                            "Atualização do Conector Versa",
+                            f"A versão {value['version']} do Conector VersaDelivery está disponível (atual: {self.installed_version}).\n\nDeseja baixar e instalar agora para manter o layout das comandas atualizado?",
+                        ):
+                            self.install_update()
                 else:
                     self.update_result = "current"
                 if not self.is_newer(value["version"], self.installed_version) and status_widget:

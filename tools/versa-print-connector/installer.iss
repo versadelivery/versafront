@@ -38,6 +38,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\VersaPrintConnector.exe"; Description: "Abrir o Conector VersaDelivery"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\VersaPrintConnector.exe"; Parameters: "--background"; Flags: nowait skipifnotsilent
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

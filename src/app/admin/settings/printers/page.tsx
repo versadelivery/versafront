@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import {
   BLOCK_DEFINITIONS,
+  CONNECTOR_LINUX_URL,
+  CONNECTOR_WINDOWS_URL,
   DEFAULT_PRINTER_CONFIG,
   cloneViaDefaults,
   resolvePrinterConfig,
@@ -201,9 +203,24 @@ export default function PrinterSettingsPage() {
         </p>
 
         <section className="overflow-hidden rounded-md border border-[#E5E2DD] bg-white">
-          <div className="flex items-center gap-2 border-b border-[#E5E2DD] px-4 py-3.5 sm:px-5">
-            <Laptop className="h-4 w-4 text-primary" />
-            <h2 className="font-tomato text-base font-semibold text-gray-900">Conector Versa</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E2DD] px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-2">
+              <Laptop className="h-4 w-4 text-primary" />
+              <h2 className="font-tomato text-base font-semibold text-gray-900">Conector Versa</h2>
+            </div>
+            {draft.desktop_update_required ? (
+              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                Atualização necessária{draft.desktop_version ? ` · v${draft.desktop_version}` : ''}
+              </span>
+            ) : draft.desktop_connected ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                Conectado{draft.desktop_version ? ` · v${draft.desktop_version}` : ''}
+              </span>
+            ) : draft.desktop_version ? (
+              <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600">
+                Última versão: v{draft.desktop_version}
+              </span>
+            ) : null}
           </div>
           <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <p className="text-sm text-muted-foreground">
@@ -211,13 +228,13 @@ export default function PrinterSettingsPage() {
             </p>
             <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
               <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
-                <a href="https://github.com/versadelivery/versafront/releases/latest/download/VersaPrintConnectorSetup.exe">
+                <a href={CONNECTOR_WINDOWS_URL}>
                   <Download className="mr-2 h-4 w-4" />
                   Windows (.exe)
                 </a>
               </Button>
               <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
-                <a href="/downloads/versa-print-connector-linux.tar.gz" download>
+                <a href={CONNECTOR_LINUX_URL} download>
                   <Download className="mr-2 h-4 w-4" />
                   Linux
                 </a>

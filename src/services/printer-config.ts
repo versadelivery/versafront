@@ -35,6 +35,10 @@ export {
   type ViaLayoutConfig,
 };
 
+export const CONNECTOR_WINDOWS_URL =
+  'https://github.com/versadelivery/versafront/releases/latest/download/VersaPrintConnectorSetup.exe';
+export const CONNECTOR_LINUX_URL = '/downloads/versa-print-connector-linux.tar.gz';
+
 export type PrintAutomation = 'manual' | 'automatic';
 export type PrintFontSize = BlockFontSize;
 export type PrintTrigger = string;
@@ -54,6 +58,9 @@ export interface PrinterConfig {
   print_target: PrintTarget;
   layout_config: PrinterLayoutConfig;
   desktop_connected: boolean;
+  desktop_version: string | null;
+  min_desktop_connector_version: string | null;
+  desktop_update_required: boolean;
   mobile_bluetooth_connected: boolean;
 }
 
@@ -79,6 +86,9 @@ export function resolvePrinterConfig(raw?: Partial<PrinterConfig> | null): Print
     print_target: source.print_target === 'mobile_bluetooth' ? 'mobile_bluetooth' : 'desktop',
     layout_config: layout,
     desktop_connected: Boolean(source.desktop_connected),
+    desktop_version: source.desktop_version ?? null,
+    min_desktop_connector_version: source.min_desktop_connector_version ?? null,
+    desktop_update_required: Boolean(source.desktop_update_required),
     mobile_bluetooth_connected: Boolean(source.mobile_bluetooth_connected),
   };
 }
@@ -91,8 +101,18 @@ export async function getPrinterConfig(): Promise<PrinterConfig> {
 }
 
 export async function updatePrinterConfig(config: PrinterConfig): Promise<PrinterConfig> {
-  const { desktop_connected: _dc, mobile_bluetooth_connected: _mbc, ...payload } = resolvePrinterConfig(config);
+  const {
+    desktop_connected: _dc,
+    desktop_version: _dv,
+    min_desktop_connector_version: _mdcv,
+    desktop_update_required: _dur,
+    mobile_bluetooth_connected: _mbc,
+    ...payload
+  } = resolvePrinterConfig(config);
   void _dc;
+  void _dv;
+  void _mdcv;
+  void _dur;
   void _mbc;
   const response = await api.put('/shop_printer_configs', { shop_printer_config: payload });
   return resolvePrinterConfig(response.data.data.attributes);
