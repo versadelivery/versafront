@@ -779,6 +779,15 @@ export function buildReceiptLines(
       }
     }
 
+    if (blocks.item_prepare.enabled) {
+      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
+      if (merged) {
+        const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
+        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
+        emitWrapped(lines, text, blocks.item_prepare, paperWidthMm, subIndent, supportsInverted);
+      }
+    }
+
     if (blocks.item_extras.enabled) {
       const allExtras = [...(item.selected_extras || []), ...(item.complements || [])];
       const formattedExtras: string[] = [];
@@ -801,15 +810,6 @@ export function buildReceiptLines(
             ? `${customExtras}: ${joined}`
             : `${formattedExtras.length === 1 ? 'Adicional' : 'Adicionais'}: ${joined}`;
         emitWrapped(lines, text, blocks.item_extras, paperWidthMm, subIndent, supportsInverted);
-      }
-    }
-
-    if (blocks.item_prepare.enabled) {
-      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
-      if (merged) {
-        const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
-        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
-        emitWrapped(lines, text, blocks.item_prepare, paperWidthMm, subIndent, supportsInverted);
       }
     }
   }
@@ -1150,6 +1150,15 @@ export function buildConfigurableWhatsAppMessage(
       }
     }
 
+    if (blocks.item_prepare.enabled) {
+      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
+      if (merged) {
+        const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
+        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
+        itemSection.push(`   ${waFormat(text, blocks.item_prepare)}`);
+      }
+    }
+
     if (blocks.item_extras.enabled) {
       const allExtras = [...(item.selected_extras || []), ...(item.complements || [])];
       const formattedExtras: string[] = [];
@@ -1168,15 +1177,6 @@ export function buildConfigurableWhatsAppMessage(
             ? `${customExtras}: ${joined}`
             : `${formattedExtras.length === 1 ? 'Adicional' : 'Adicionais'}: ${joined}`;
         itemSection.push(`   ${waFormat(text, blocks.item_extras)}`);
-      }
-    }
-
-    if (blocks.item_prepare.enabled) {
-      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
-      if (merged) {
-        const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
-        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
-        itemSection.push(`   ${waFormat(text, blocks.item_prepare)}`);
       }
     }
   }
