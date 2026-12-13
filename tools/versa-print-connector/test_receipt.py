@@ -112,8 +112,9 @@ def test_client_via_follows_spec_formatting_and_rules():
     assert "cada" not in text
     assert "      Ponto: Ao ponto" in lines
     assert "Embalagem" not in text and "Caixa" not in text
-    assert "      Adicionais: bacon (R$ 4,00), cheddar" in lines
     assert "      Preparo: sem cebola; sem tomate" in lines
+    assert "      Adicionais: bacon (R$ 4,00), cheddar" in lines
+    assert lines.index("      Ponto: Ao ponto") < lines.index("      Preparo: sem cebola; sem tomate") < lines.index("      Adicionais: bacon (R$ 4,00), cheddar")
 
     # Client via shows real adjusted weight (1,62 kg), not requested (1,50 kg)
     assert any(l.startswith("01x   Frango Inteiro") and "10,00/kg" in l and l.endswith("16,20") for l in lines)

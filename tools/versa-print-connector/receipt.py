@@ -31,8 +31,8 @@ BLOCK_ORDER = (
     "item_unit_price",
     "item_total_price",
     "item_steps",
-    "item_extras",
     "item_prepare",
+    "item_extras",
     "order_observation",
     "financial_summary",
     "order_total",
@@ -69,8 +69,8 @@ DEFAULT_BLOCKS = {
         "item_unit_price": _block(True),
         "item_total_price": _block(True),
         "item_steps": _block(True),
-        "item_extras": _block(True),
         "item_prepare": _block(True),
+        "item_extras": _block(True),
         "order_observation": _block(True, font_size="small"),
         "financial_summary": _block(True),
         "order_total": _block(True, bold=True),
@@ -94,8 +94,8 @@ DEFAULT_BLOCKS = {
         "item_unit_price": _block(False),
         "item_total_price": _block(False),
         "item_steps": _block(True),
-        "item_extras": _block(True),
         "item_prepare": _block(True, bold=True, inverted=True),
+        "item_extras": _block(True),
         "order_observation": _block(True, bold=True),
         "financial_summary": _block(False),
         "order_total": _block(False, bold=True),
@@ -842,6 +842,15 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                 text = f"{lbl}: {opt}" if lbl else opt
                 _emit_wrapped(lines, text, blocks["item_steps"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
+        # Prepare + item observation unified
+        if blocks["item_prepare"]["enabled"]:
+            merged = merge_prepare_and_observation(item.get("selected_prepare_methods"), item.get("observation"))
+            if merged:
+                labels = item.get("print_labels") or {}
+                prep_label = print_label(labels.get("prepare"), "Preparo")
+                prep_text = f"{prep_label}: {merged}" if prep_label else merged
+                _emit_wrapped(lines, prep_text, blocks["item_prepare"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
+
         # Extras & complements
         if blocks["item_extras"]["enabled"]:
             extras_entries = list(item.get("selected_extras") or []) + list(item.get("complements") or [])
@@ -867,15 +876,6 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                     default_lbl = "Adicional" if len(formatted_extras) == 1 else "Adicionais"
                     extras_text = f"{default_lbl}: {joined}"
                 _emit_wrapped(lines, extras_text, blocks["item_extras"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
-
-        # Prepare + item observation unified
-        if blocks["item_prepare"]["enabled"]:
-            merged = merge_prepare_and_observation(item.get("selected_prepare_methods"), item.get("observation"))
-            if merged:
-                labels = item.get("print_labels") or {}
-                prep_label = print_label(labels.get("prepare"), "Preparo")
-                prep_text = f"{prep_label}: {merged}" if prep_label else merged
-                _emit_wrapped(lines, prep_text, blocks["item_prepare"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
     # --- Post-items section ---
     post_lines = []

@@ -23,8 +23,9 @@ test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', (
   assert.ok(text.includes('UNID.') && text.includes('DESCRIÇÃO') && text.includes('$ / un') && text.includes('VALOR'));
   assert.ok(lines.some((l) => l.startsWith('02x   X-Burger Artesanal') && l.includes('24,00/un') && l.endsWith('56,00')));
   assert.ok(!text.includes('cada'));
-  assert.ok(lines.includes('      Adicionais: bacon (R$ 4,00), cheddar'));
   assert.ok(lines.includes('      Preparo: sem cebola; sem tomate'));
+  assert.ok(lines.includes('      Adicionais: bacon (R$ 4,00), cheddar'));
+  assert.ok(lines.indexOf('      Preparo: sem cebola; sem tomate') < lines.indexOf('      Adicionais: bacon (R$ 4,00), cheddar'));
   assert.ok(lines.some((l) => l.startsWith('01x   Pizza Média') && !l.includes('/un') && l.endsWith('25,99')));
   assert.ok(lines.includes('      Sabor: Mista'));
   assert.ok(!text.includes('R$ 0,00') && !text.includes(' 0,00/'));
