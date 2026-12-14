@@ -36,13 +36,204 @@ INK = "#18221D"
 MUTED = "#65716B"
 SURFACE = "#F4F7F5"
 GITHUB_RELEASES_URL = "https://api.github.com/repos/versadelivery/versafront/releases?per_page=20"
-UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000
+LATEST_VERSION_URL = "https://github.com/versadelivery/versafront/releases/latest/download/versa-print-connector-version.txt"
+LATEST_WINDOWS_URL = "https://github.com/versadelivery/versafront/releases/latest/download/VersaPrintConnectorSetup.exe"
+LATEST_LINUX_URL = "https://github.com/versadelivery/versafront/releases/latest/download/versa-print-connector-linux.tar.gz"
+LATEST_RELEASE_PAGE_URL = "https://github.com/versadelivery/versafront/releases/latest"
+UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
+SERVER_HINT_COOLDOWN_SECONDS = 10 * 60
+AUTO_UPDATE_RETRY_COOLDOWN_SECONDS = 15 * 60
+AUTO_UPDATE_MAX_ATTEMPTS_PER_VERSION = 3
+MIN_WINDOWS_INSTALLER_BYTES = 100 * 1024
+SINGLE_INSTANCE_MUTEX_NAME = "Local\\VersaPrintConnectorSingleInstance"
 PAPER_OPTIONS = {"Automático (80 mm)": DEFAULT_WIDTH, "58 mm": 384, "80 mm": 576}
 if os.name == "nt":
     CONFIG_FILE = Path(os.environ["LOCALAPPDATA"]) / "VersaPrintConnector" / "config.json"
 
 
-def http(method, url, token=None, body=None, timeout=30, extra_headers=None):
+def parse_version_tuple(value):
+    text = str(value or "").strip().lstrip("vV")
+    if not text:
+        return None
+    parts = text.split(".")
+    if not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def is_newer_version(candidate, current):
+    cand = parse_version_tuple(candidate)
+    curr = parse_version_tuple(current)
+    if cand is None or curr is None:
+        return False
+    max_len = max(len(cand), len(curr))
+    cand_padded = cand + (0,) * (max_len - len(cand))
+    curr_padded = curr + (0,) * (max_len - len(curr))
+    return cand_padded > curr_padded
+
+
+def should_auto_update(version, config, now=None):
+    if not parse_version_tuple(version):
+        return False
+    attempt = (config or {}).get("auto_update_attempt")
+    if not isinstance(attempt, dict) or attempt.get("version") != version:
+        return True
+    try:
+        attempts = int(attempt.get("attempts") or 0)
+        last_at = float(attempt.get("at") or 0)
+    except (TypeError, ValueError):
+        return True
+    if attempts >= AUTO_UPDATE_MAX_ATTEMPTS_PER_VERSION:
+        return False
+    current_time = time.time() if now is None else float(now)
+    return (current_time - last_at) >= AUTO_UPDATE_RETRY_COOLDOWN_SECONDS
+
+
+def record_auto_update_attempt(config_file, version, now=None):
+    current_time = time.time() if now is None else float(now)
+    try:
+        saved = json.loads(Path(config_file).read_text()) if Path(config_file).exists() else {}
+        if not isinstance(saved, dict):
+            saved = {}
+    except Exception:
+        saved = {}
+    previous = saved.get("auto_update_attempt")
+    attempts = 1
+    if isinstance(previous, dict) and previous.get("version") == version:
+        try:
+            attempts = int(previous.get("attempts") or 0) + 1
+        except (TypeError, ValueError):
+            attempts = 1
+    saved["auto_update_attempt"] = {"version": version, "at": current_time, "attempts": attempts}
+    Path(config_file).parent.mkdir(parents=True, exist_ok=True)
+    Path(config_file).write_text(json.dumps(saved))
+
+
+def clear_auto_update_attempt(config_file, installed_version=None):
+    try:
+        path = Path(config_file)
+        if not path.exists():
+            return
+        saved = json.loads(path.read_text())
+        if not isinstance(saved, dict) or "auto_update_attempt" not in saved:
+            return
+        attempt = saved.get("auto_update_attempt")
+        if installed_version is not None and isinstance(attempt, dict):
+            target = attempt.get("version")
+            if target and is_newer_version(target, installed_version):
+                return
+        saved.pop("auto_update_attempt", None)
+        path.write_text(json.dumps(saved))
+    except Exception:
+        pass
+
+
+def validate_windows_installer(payload):
+    if not isinstance(payload, (bytes, bytearray)) or len(payload) < MIN_WINDOWS_INSTALLER_BYTES or payload[:2] != b"MZ":
+        raise RuntimeError("O instalador baixado está incompleto ou corrompido.")
+
+
+def fetch_latest_release(platform_name=None, opener=urllib.request.urlopen):
+    target_platform = os.name if platform_name is None else platform_name
+    headers = {"User-Agent": "VersaPrintConnector"}
+    try:
+        req = urllib.request.Request(LATEST_VERSION_URL, headers=headers)
+        with opener(req, timeout=12) as response:
+            direct_version = response.read().decode("utf-8", errors="replace").strip()
+        if parse_version_tuple(direct_version):
+            return {
+                "version": direct_version,
+                "url": LATEST_WINDOWS_URL if target_platform == "nt" else LATEST_LINUX_URL,
+                "release_url": LATEST_RELEASE_PAGE_URL,
+            }
+    except Exception:
+        pass
+
+    api_headers = {"Accept": "application/vnd.github+json", "User-Agent": "VersaPrintConnector"}
+    request = urllib.request.Request(GITHUB_RELEASES_URL, headers=api_headers)
+    with opener(request, timeout=12) as response:
+        releases = json.loads(response.read())
+    release = next((item for item in releases if item.get("tag_name", "").startswith("versa-print-connector-")), None)
+    if not release:
+        raise RuntimeError("Ainda não há uma versão publicada para o conector.")
+    assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+    version_url = assets.get("versa-print-connector-version.txt")
+    version = ""
+    if version_url:
+        with opener(urllib.request.Request(version_url, headers=headers), timeout=12) as response:
+            version = response.read().decode("utf-8", errors="replace").strip()
+    if not version:
+        version = release.get("name", "").rsplit(" ", 1)[-1].rstrip(")")
+    package_name = "VersaPrintConnectorSetup.exe" if target_platform == "nt" else "versa-print-connector-linux.tar.gz"
+    package_url = assets.get(package_name)
+    if not parse_version_tuple(version) or not package_url:
+        raise RuntimeError("A versão mais recente ainda não tem um instalador disponível para este sistema.")
+    return {"version": version, "url": package_url, "release_url": release.get("html_url") or LATEST_RELEASE_PAGE_URL}
+
+
+def write_windows_silent_updater_script(installer_path, script_dir=None, log_path=None):
+    target_dir = Path(tempfile.gettempdir()) if script_dir is None else Path(script_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    script_path = target_dir / "versa-print-connector-update.cmd"
+    installer_escaped = str(installer_path).replace("%", "%%")
+    log_flag = ""
+    if log_path:
+        log_escaped = str(log_path).replace("%", "%%")
+        log_flag = f' /LOG="{log_escaped}"'
+    content = (
+        "@echo off\r\n"
+        "chcp 65001 >nul\r\n"
+        "ping -n 3 127.0.0.1 >nul\r\n"
+        f'"{installer_escaped}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS{log_flag}\r\n'
+        f'del /f /q "{installer_escaped}" >nul 2>&1\r\n'
+        'del /f /q "%~f0" >nul 2>&1\r\n'
+    )
+    script_path.write_bytes(content.encode("utf-8"))
+    return script_path
+
+
+def acquire_single_instance_mutex(mutex_name=SINGLE_INSTANCE_MUTEX_NAME, wait_seconds=6.0):
+    if os.name != "nt":
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    deadline = time.monotonic() + max(0.0, float(wait_seconds))
+    while True:
+        ctypes.set_last_error(0)
+        handle = kernel32.CreateMutexW(None, False, mutex_name)
+        err = ctypes.get_last_error()
+        if handle and err != 183:
+            return handle
+        if handle:
+            kernel32.CloseHandle(handle)
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.3)
+
+
+def release_single_instance_mutex(handle):
+    if os.name != "nt" or not handle or handle is True:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+
+
+def http(method, url, token=None, body=None, timeout=30, extra_headers=None, return_headers=False):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
     if extra_headers:
@@ -52,7 +243,10 @@ def http(method, url, token=None, body=None, timeout=30, extra_headers=None):
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read()
-            return response.status, json.loads(raw) if raw else None
+            payload = json.loads(raw) if raw else None
+            if return_headers:
+                return response.status, payload, dict(response.headers.items())
+            return response.status, payload
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")
         raise RuntimeError(f"API respondeu {error.code}: {detail}") from error
@@ -113,6 +307,12 @@ class Connector:
         self.printer = ""
         self.paper_width = DEFAULT_WIDTH
         self.worker = None
+        self.printing = threading.Event()
+        self._last_hint_version = None
+        self._last_hint_at = 0.0
+
+    def is_printing(self):
+        return self.printing.is_set()
 
     def login(self, email, password):
         self.stop_event.set()
@@ -132,13 +332,43 @@ class Connector:
             self.worker = threading.Thread(target=self.loop, daemon=True)
             self.worker.start()
 
-    def stop(self):
+    def stop(self, wait=False):
         self.stop_event.set()
+        if wait and self.worker and self.worker.is_alive() and self.worker is not threading.current_thread():
+            self.worker.join(timeout=4)
         self.token = None
 
     def request(self, method, path, **kwargs):
         extra_headers = {"X-Connector-Version": self.version} if self.version else None
         return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"), extra_headers=extra_headers)
+
+    def request_with_headers(self, method, path, **kwargs):
+        extra_headers = {"X-Connector-Version": self.version} if self.version else None
+        return http(
+            method,
+            f"{self.api_url}{path}",
+            token=self.token,
+            body=kwargs.get("json"),
+            extra_headers=extra_headers,
+            return_headers=True,
+        )
+
+    def _handle_server_headers(self, headers):
+        if not headers:
+            return
+        min_version = ""
+        for key, val in headers.items():
+            if str(key).lower() == "x-min-connector-version":
+                min_version = str(val or "").strip()
+                break
+        if not min_version or not is_newer_version(min_version, self.version):
+            return
+        now = time.monotonic()
+        if min_version == self._last_hint_version and (now - self._last_hint_at) < SERVER_HINT_COOLDOWN_SECONDS:
+            return
+        self._last_hint_version = min_version
+        self._last_hint_at = now
+        self.events.put(("server_update_hint", min_version))
 
     def loop(self):
         self.events.put(("status", "Conectado e aguardando pedidos"))
@@ -146,14 +376,19 @@ class Connector:
         while not self.stop_event.wait(3):
             job = None
             try:
-                status, job = self.request("GET", f"/print_jobs/next?{next_query}")
+                status, job, headers = self.request_with_headers("GET", f"/print_jobs/next?{next_query}")
+                self._handle_server_headers(headers)
                 if status == 204:
                     continue
-                order_id = unwrap(job["order"]).get("id")
-                self.events.put(("log", f'Imprimindo pedido #{order_id} ({job["receipt_mode"]})'))
-                print_raw(self.printer, escpos(build_receipt(job, self.paper_width), self.paper_width), f'Versa-{job["id"]}')
-                self.request("PATCH", f'/print_jobs/{job["id"]}/complete')
-                self.events.put(("log", "Impressão enviada com sucesso"))
+                self.printing.set()
+                try:
+                    order_id = unwrap(job["order"]).get("id")
+                    self.events.put(("log", f'Imprimindo pedido #{order_id} ({job["receipt_mode"]})'))
+                    print_raw(self.printer, escpos(build_receipt(job, self.paper_width), self.paper_width), f'Versa-{job["id"]}')
+                    self.request("PATCH", f'/print_jobs/{job["id"]}/complete')
+                    self.events.put(("log", "Impressão enviada com sucesso"))
+                finally:
+                    self.printing.clear()
             except Exception as error:
                 if job and job.get("id"):
                     try: self.request("PATCH", f'/print_jobs/{job["id"]}/fail', json={"error": str(error)})
@@ -162,13 +397,16 @@ class Connector:
 
 
 class App:
-    def __init__(self, start_in_background=False):
+    def __init__(self, start_in_background=False, instance_mutex=None):
         self.root = Tk(); self.root.title("VersaDelivery · Impressão")
         self.root.geometry("820x680"); self.root.minsize(680, 580); self.root.configure(bg=SURFACE)
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
+        self.instance_mutex = instance_mutex
+        self._quitting = False
         self.tray_icon = None
         self.window_icon = None
         self.installed_version = self.read_version()
+        clear_auto_update_attempt(CONFIG_FILE, self.installed_version)
         self.events = queue.Queue()
         self.connector = Connector(self.events, version=self.installed_version)
         saved = self.load_config()
@@ -183,7 +421,9 @@ class App:
         self.activity = []
         self.latest_release = None
         self.update_result = None
-        self.notified_update_version = None
+        self.update_checking = False
+        self.update_downloading = False
+        self.pending_update = None
         self.body = None
         self.build_styles()
         self.refresh_printer_names()
@@ -200,7 +440,7 @@ class App:
             self.root.after(150, lambda: self.login(automatic=True))
         else:
             self.show_login()
-        self.check_for_updates()
+        self.check_for_updates(silent=True)
         self.root.after(UPDATE_CHECK_INTERVAL_MS, self.scheduled_update_check)
 
     @staticmethod
@@ -319,10 +559,13 @@ class App:
         self.update_button = ttk.Button(bottom, text="Verificar atualizações", style="Secondary.TButton", command=self.check_for_updates)
         self.update_button.pack(side=RIGHT)
         ttk.Button(bottom, text="Minimizar", style="Secondary.TButton", command=self.minimize).pack(side=RIGHT, padx=(0, 8))
-        if self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
+        if self.update_downloading and self.latest_release:
+            self.update_status.set(f"Atualizando automaticamente para {self.latest_release['version']}…")
+            self.update_button.config(text="Atualizando…", state="disabled")
+        elif self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
             self.show_update_available()
         elif self.update_result == "current":
-            self.update_status.set(f"Você já está na versão mais recente ({self.installed_version})")
+            self.update_status.set(f"Atualização automática ativa · versão {self.installed_version}")
         elif self.update_result:
             self.update_status.set(self.update_result)
 
@@ -378,8 +621,10 @@ class App:
         version = ttk.Frame(shell, style="Card.TFrame", padding=16); version.pack(fill=X, pady=(14, 0))
         ttk.Label(version, text=f"Conector VersaDelivery · versão {self.installed_version}", style="Card.TLabel").pack(side=LEFT)
         settings_update_message = "Verificando atualizações…"
-        if self.update_result == "current":
-            settings_update_message = f"Você já está na versão mais recente ({self.installed_version})"
+        if self.update_downloading and self.latest_release:
+            settings_update_message = f"Atualizando automaticamente para {self.latest_release['version']}…"
+        elif self.update_result == "current":
+            settings_update_message = f"Atualização automática ativa · versão {self.installed_version}"
         elif self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
             settings_update_message = f"Versão {self.latest_release['version']} disponível"
         elif self.update_result:
@@ -388,7 +633,9 @@ class App:
         ttk.Label(version, textvariable=self.settings_update_status, style="Muted.TLabel").pack(side=LEFT, padx=(14, 0))
         self.settings_update_button = ttk.Button(version, text="Verificar atualização", style="Secondary.TButton", command=self.check_for_updates)
         self.settings_update_button.pack(side=RIGHT)
-        if self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
+        if self.update_downloading:
+            self.settings_update_button.config(text="Atualizando…", state="disabled")
+        elif self.latest_release and self.is_newer(self.latest_release["version"], self.installed_version):
             self.show_update_available()
 
     def refresh_printer_names(self):
@@ -443,20 +690,20 @@ class App:
 
     @staticmethod
     def version_tuple(value):
-        try:
-            return tuple(int(part) for part in value.strip().lstrip("v").split("."))
-        except Exception:
-            return (0,)
+        return parse_version_tuple(value) or (0,)
 
     @classmethod
     def is_newer(cls, candidate, current):
-        return cls.version_tuple(candidate) > cls.version_tuple(current)
+        return is_newer_version(candidate, current)
 
     def scheduled_update_check(self):
         self.check_for_updates(silent=True)
         self.root.after(UPDATE_CHECK_INTERVAL_MS, self.scheduled_update_check)
 
     def check_for_updates(self, silent=False):
+        if self.update_checking or self.update_downloading or self.pending_update:
+            return
+        self.update_checking = True
         status_widget, button = self.current_update_widgets()
         if not silent:
             if button:
@@ -466,48 +713,59 @@ class App:
 
         def check():
             try:
-                request = urllib.request.Request(GITHUB_RELEASES_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "VersaPrintConnector"})
-                with urllib.request.urlopen(request, timeout=12) as response:
-                    releases = json.loads(response.read())
-                release = next((item for item in releases if item.get("tag_name", "").startswith("versa-print-connector-")), None)
-                if not release:
-                    raise RuntimeError("Ainda não há uma versão publicada para o conector.")
-                assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
-                version_url = assets.get("versa-print-connector-version.txt")
-                version = ""
-                if version_url:
-                    with urllib.request.urlopen(version_url, timeout=12) as response:
-                        version = response.read().decode().strip()
-                if not version:
-                    version = release.get("name", "").rsplit(" ", 1)[-1].rstrip(")")
-                package_name = "VersaPrintConnectorSetup.exe" if os.name == "nt" else "versa-print-connector-linux.tar.gz"
-                package_url = assets.get(package_name)
-                if not version or not package_url:
-                    raise RuntimeError("A versão mais recente ainda não tem um instalador disponível para este sistema.")
-                self.events.put(("update_checked", {"version": version, "url": package_url, "release_url": release.get("html_url")}))
+                release = fetch_latest_release()
+                self.events.put(("update_checked", release))
             except Exception as error:
-                self.events.put(("update_check_error", str(error)))
+                self.events.put(("update_check_error", {"message": str(error), "silent": silent}))
         threading.Thread(target=check, daemon=True).start()
 
-    def install_update(self):
-        if not self.latest_release:
-            self.check_for_updates()
+    def maybe_start_auto_update(self):
+        if not self.logged_in or self.update_downloading or self.pending_update or not self.latest_release:
             return
+        target_version = self.latest_release.get("version")
+        if not is_newer_version(target_version, self.installed_version):
+            return
+        if not should_auto_update(target_version, self.load_config()):
+            self.add_activity(
+                f"Atualização automática para {target_version} pausada após tentativas recentes; clique em 'Atualizar agora' se quiser tentar manualmente."
+            )
+            return
+        self.add_activity(f"Atualização automática: baixando versão {target_version} em segundo plano…")
+        self.install_update(automatic=True)
+
+    def install_update(self, automatic=False):
+        if self.update_downloading or self.pending_update:
+            return
+        if not self.latest_release:
+            self.check_for_updates(silent=automatic)
+            return
+        self.update_downloading = True
+        target_version = self.latest_release["version"]
+        if not automatic:
+            clear_auto_update_attempt(CONFIG_FILE)
         status_widget, button = self.current_update_widgets()
         if button:
-            button.config(state="disabled", text="Baixando atualização…")
+            button.config(state="disabled", text="Atualizando…" if automatic else "Baixando atualização…")
         if status_widget:
-            status_widget.set(f"Baixando versão {self.latest_release['version']}…")
+            status_widget.set(
+                f"Atualizando automaticamente para {target_version}…" if automatic else f"Baixando versão {target_version}…"
+            )
+
+        url = self.latest_release["url"]
 
         def download():
             try:
-                request = urllib.request.Request(self.latest_release["url"], headers={"User-Agent": "VersaPrintConnector"})
-                with urllib.request.urlopen(request, timeout=60) as response:
+                request = urllib.request.Request(url, headers={"User-Agent": "VersaPrintConnector"})
+                with urllib.request.urlopen(request, timeout=90) as response:
                     payload = response.read()
                 if os.name == "nt":
-                    path = Path(tempfile.gettempdir()) / "VersaPrintConnectorSetup.exe"
-                    path.write_bytes(payload)
-                    self.events.put(("update_ready", {"installer": str(path)}))
+                    validate_windows_installer(payload)
+                    temp_dir = Path(tempfile.gettempdir())
+                    part_path = temp_dir / f"VersaPrintConnectorSetup-{target_version}.exe.part"
+                    final_path = temp_dir / f"VersaPrintConnectorSetup-{target_version}.exe"
+                    part_path.write_bytes(payload)
+                    os.replace(part_path, final_path)
+                    self.events.put(("update_ready", {"installer": str(final_path), "version": target_version, "automatic": automatic}))
                     return
                 stage = Path(tempfile.mkdtemp(prefix="versa-print-connector-update-"))
                 expected = {"app.py", "receipt.py", "VERSION", "assets/logo-connector.png", "assets/versa-icon.png"}
@@ -527,21 +785,58 @@ class App:
                 if not all((stage / name).is_file() for name in ("app.py", "receipt.py", "VERSION")):
                     shutil.rmtree(stage, ignore_errors=True)
                     raise RuntimeError("O pacote baixado está incompleto.")
-                self.events.put(("update_ready", {"stage": str(stage)}))
+                self.events.put(("update_ready", {"stage": str(stage), "version": target_version, "automatic": automatic}))
             except Exception as error:
-                self.events.put(("update_error", str(error)))
+                self.events.put(("update_error", {"message": str(error), "version": target_version, "automatic": automatic}))
         threading.Thread(target=download, daemon=True).start()
 
+    def try_apply_pending_update(self):
+        if not self.pending_update:
+            return
+        if self.connector.is_printing():
+            self.root.after(1000, self.try_apply_pending_update)
+            return
+        payload = self.pending_update
+        self.pending_update = None
+        self.launch_update(payload)
+
     def launch_update(self, payload):
+        version = payload.get("version") or (self.latest_release or {}).get("version") or ""
+        if version:
+            record_auto_update_attempt(CONFIG_FILE, version)
+        self.add_activity(f"Instalando versão {version} em segundo plano; o conector vai reiniciar automaticamente…")
+        status_widget, button = self.current_update_widgets()
+        if status_widget:
+            status_widget.set(f"Instalando versão {version}… reiniciando")
+        if button:
+            button.config(state="disabled", text="Reiniciando…")
+        self.connector.stop(wait=True)
         if os.name == "nt":
-            subprocess.Popen([payload["installer"], "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            log_path = Path(tempfile.gettempdir()) / "versa-print-connector-update.log"
+            script_path = write_windows_silent_updater_script(payload["installer"], log_path=log_path)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+            subprocess.Popen(
+                ["cmd.exe", "/c", str(script_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=flags,
+            )
             self.quit()
             return
         app_dir = Path(__file__).resolve().parent
         stage = payload["stage"]
         updater = Path(stage) / "apply_update.py"
-        updater.write_text('''import shutil, subprocess, sys, time\nfrom pathlib import Path\nstage, app_dir, python = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]\ntime.sleep(1)\nfor relative in ("app.py", "receipt.py", "VERSION", "assets/logo-connector.png", "assets/versa-icon.png"):\n    source = stage / relative\n    if source.is_file():\n        target = app_dir / relative\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(source, target)\nsubprocess.Popen([python, str(app_dir / "app.py"), "--background"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)\nshutil.rmtree(stage, ignore_errors=True)\n''')
-        subprocess.Popen([sys.executable, str(updater), stage, str(app_dir), sys.executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        updater.write_text('''import shutil, subprocess, sys, time\nfrom pathlib import Path\nstage, app_dir, python = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]\ntime.sleep(1.5)\nfor relative in ("app.py", "receipt.py", "VERSION", "assets/logo-connector.png", "assets/versa-icon.png"):\n    source = stage / relative\n    if source.is_file():\n        target = app_dir / relative\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(source, target)\nsubprocess.Popen([python, str(app_dir / "app.py"), "--background"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)\nshutil.rmtree(stage, ignore_errors=True)\n''')
+        subprocess.Popen(
+            [sys.executable, str(updater), stage, str(app_dir), sys.executable],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
         self.quit()
 
     def add_activity(self, message):
@@ -621,10 +916,21 @@ class App:
         self.root.focus_force()
 
     def quit(self):
+        if self._quitting:
+            return
+        self._quitting = True
         self.connector.stop()
         if self.tray_icon:
-            self.tray_icon.stop()
-        self.root.destroy()
+            try:
+                self.tray_icon.stop()
+            except Exception:
+                pass
+        release_single_instance_mutex(self.instance_mutex)
+        self.instance_mutex = None
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
 
     def test(self):
         if not self.printer.get():
@@ -671,6 +977,7 @@ class App:
                 self.show_dashboard("Conectado e aguardando pedidos" if self.connected else "Conta conectada")
                 if automatic and self.start_in_background and self.connected:
                     self.root.after(700, self.minimize)
+                self.maybe_start_auto_update()
             elif kind == "login_error":
                 error, automatic = value
                 self.connector.stop()
@@ -680,43 +987,66 @@ class App:
                 self.show_window()
             elif kind == "log":
                 self.add_activity(value)
+            elif kind == "server_update_hint":
+                self.add_activity(f"Nova versão recomendada pelo servidor (mínima {value}); verificando atualização automática…")
+                self.check_for_updates(silent=True)
             elif kind == "update_checked":
+                self.update_checking = False
                 self.latest_release = value
                 status_widget, button = self.current_update_widgets()
                 if self.is_newer(value["version"], self.installed_version):
                     self.update_result = f"Versão {value['version']} disponível"
                     self.show_update_available()
-                    if self.notified_update_version != value["version"]:
-                        self.notified_update_version = value["version"]
-                        self.show_window()
-                        if messagebox.askyesno(
-                            "Atualização do Conector Versa",
-                            f"A versão {value['version']} do Conector VersaDelivery está disponível (atual: {self.installed_version}).\n\nDeseja baixar e instalar agora para manter o layout das comandas atualizado?",
-                        ):
-                            self.install_update()
+                    self.maybe_start_auto_update()
                 else:
                     self.update_result = "current"
-                if not self.is_newer(value["version"], self.installed_version) and status_widget:
-                    status_widget.set(f"Você já está na versão mais recente ({self.installed_version})")
-                    button.config(text="Verificar novamente", state="normal", style="Secondary.TButton")
-            elif kind == "update_check_error":
-                self.update_result = f"Não foi possível verificar: {value}"
-                status_widget, button = self.current_update_widgets()
-                if status_widget:
-                    status_widget.set(self.update_result)
-                    button.config(text="Tentar novamente", state="normal", style="Secondary.TButton")
-            elif kind == "update_ready":
-                if messagebox.askyesno("Atualização pronta", f"Instalar a versão {self.latest_release['version']} agora? O conector vai reiniciar."):
-                    self.launch_update(value)
-                else:
-                    _, button = self.current_update_widgets()
+                    if status_widget:
+                        status_widget.set(f"Atualização automática ativa · versão {self.installed_version}")
                     if button:
-                        button.config(text="Atualizar agora", state="normal", style="Primary.TButton")
+                        button.config(text="Verificar novamente", state="normal", style="Secondary.TButton")
+            elif kind == "update_check_error":
+                self.update_checking = False
+                message = value["message"] if isinstance(value, dict) else str(value)
+                silent_err = value.get("silent", False) if isinstance(value, dict) else False
+                self.update_result = f"Não foi possível verificar: {message}"
+                if not silent_err:
+                    status_widget, button = self.current_update_widgets()
+                    if status_widget:
+                        status_widget.set(self.update_result)
+                    if button:
+                        button.config(text="Tentar novamente", state="normal", style="Secondary.TButton")
+            elif kind == "update_ready":
+                self.update_downloading = False
+                if self.connector.is_printing():
+                    self.pending_update = value
+                    self.add_activity("Atualização baixada; aguardando término da impressão atual para reiniciar…")
+                    status_widget, _ = self.current_update_widgets()
+                    if status_widget:
+                        status_widget.set("Aguardando fim da impressão para atualizar…")
+                    self.root.after(1000, self.try_apply_pending_update)
+                else:
+                    self.launch_update(value)
+                    return
             elif kind == "update_error":
-                messagebox.showerror("Falha na atualização", value)
-                _, button = self.current_update_widgets()
-                if button:
-                    button.config(text="Tentar novamente", state="normal", style="Secondary.TButton")
+                self.update_downloading = False
+                message = value["message"] if isinstance(value, dict) else str(value)
+                version = value.get("version", "") if isinstance(value, dict) else ""
+                automatic_err = value.get("automatic", False) if isinstance(value, dict) else False
+                if automatic_err and version:
+                    record_auto_update_attempt(CONFIG_FILE, version)
+                    self.add_activity(f"Falha na atualização automática ({version}): {message}")
+                    status_widget, button = self.current_update_widgets()
+                    if status_widget:
+                        status_widget.set("Falha na atualização automática; tentaremos novamente")
+                    if button:
+                        button.config(text="Atualizar agora", command=self.install_update, state="normal", style="Primary.TButton")
+                else:
+                    messagebox.showerror("Falha na atualização", message)
+                    status_widget, button = self.current_update_widgets()
+                    if status_widget:
+                        status_widget.set("Falha ao baixar atualização")
+                    if button:
+                        button.config(text="Tentar novamente", command=self.install_update, state="normal", style="Secondary.TButton")
             else:
                 self.add_activity(str(value))
         self.root.after(250, self.process_events)
@@ -725,4 +1055,19 @@ class App:
 
 
 if __name__ == "__main__":
-    App(start_in_background="--background" in sys.argv).run()
+    bg = "--background" in sys.argv
+    mutex = acquire_single_instance_mutex(wait_seconds=6.0 if bg else 1.5)
+    if mutex is None:
+        if not bg:
+            try:
+                root = Tk()
+                root.withdraw()
+                messagebox.showinfo(
+                    "Conector VersaDelivery",
+                    "O Conector VersaDelivery já está aberto em segundo plano (ícone perto do relógio do Windows).",
+                )
+                root.destroy()
+            except Exception:
+                pass
+        sys.exit(0)
+    App(start_in_background=bg, instance_mutex=mutex).run()
