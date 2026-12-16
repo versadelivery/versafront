@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { X, User, Mail, Shield, Loader2 } from "lucide-react";
+import { X, User, Mail, Shield, Loader2, Phone } from "lucide-react";
 import { User as UserType } from "../services/userService";
 import { toast } from "sonner";
 
@@ -42,6 +42,11 @@ const userRoles = [
     value: "delivery_man",
     label: "Entregador",
     description: "Gestão de entregas e pedidos"
+  },
+  {
+    value: "external_delivery_man",
+    label: "Entregador sem app",
+    description: "Entregador avulso sem acesso ao aplicativo"
   }
 ];
 
@@ -59,6 +64,7 @@ export default function UserModal({
   const [formData, setFormData] = useState({
     name: "",
     email: "",
+    phone: "",
     role: "",
     password: "",
     confirmPassword: ""
@@ -67,6 +73,9 @@ export default function UserModal({
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  const isExternalDeliverer = formData.role === "external_delivery_man";
+  const needsPassword = !isExternalDeliverer && (!isEdit || user?.attributes.role === "external_delivery_man");
 
   const isLastOwner = isEdit && user?.attributes.role === 'owner' &&
     users.filter(u => u.attributes.role === 'owner').length <= 1;
@@ -77,6 +86,7 @@ export default function UserModal({
       setFormData({
         name: user.attributes.name || "",
         email: user.attributes.email || "",
+        phone: user.attributes.phone || "",
         role: user.attributes.role || "",
         password: "",
         confirmPassword: ""
@@ -85,6 +95,7 @@ export default function UserModal({
       setFormData({
         name: "",
         email: "",
+        phone: "",
         role: "",
         password: "",
         confirmPassword: ""
@@ -103,10 +114,12 @@ export default function UserModal({
       newErrors.name = "Nome é obrigatório";
     }
 
-    if (!formData.email.trim()) {
-      newErrors.email = "E-mail é obrigatório";
-    } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
-      newErrors.email = "E-mail inválido";
+    if (!isExternalDeliverer) {
+      if (!formData.email.trim()) {
+        newErrors.email = "E-mail é obrigatório";
+      } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
+        newErrors.email = "E-mail inválido";
+      }
     }
 
     if (!formData.role) {
@@ -117,7 +130,7 @@ export default function UserModal({
       newErrors.role = "Não é possível alterar a função do último proprietário";
     }
 
-    if (!isEdit) {
+    if (needsPassword) {
       if (!formData.password) {
         newErrors.password = "Senha é obrigatória";
       } else if (formData.password.length < 6) {
@@ -139,18 +152,24 @@ export default function UserModal({
 
     setIsSubmitting(true);
     try {
-      const userData = {
-        name: formData.name,
-        email: formData.email,
-        role: formData.role,
-        ...((!isEdit) && { password: formData.password })
-      };
+      const userData = isExternalDeliverer
+        ? {
+            name: formData.name.trim(),
+            phone: formData.phone.trim() || null,
+            role: formData.role
+          }
+        : {
+            name: formData.name.trim(),
+            email: formData.email.trim(),
+            role: formData.role,
+            ...(needsPassword && { password: formData.password })
+          };
 
       await onSave(userData);
       onClose();
     } catch (error: any) {
       const message = error.message || '';
-      if (message.toLowerCase().includes('email') || message.toLowerCase().includes('e-mail') || message.toLowerCase().includes('already') || message.toLowerCase().includes('já')) {
+      if (!isExternalDeliverer && (message.toLowerCase().includes('email') || message.toLowerCase().includes('e-mail') || message.toLowerCase().includes('already') || message.toLowerCase().includes('já'))) {
         setErrors(prev => ({ ...prev, email: "Este e-mail já está cadastrado" }));
       } else {
         toast.error(message || 'Erro ao salvar usuário');
@@ -191,7 +210,8 @@ export default function UserModal({
     const colors: Record<string, string> = {
       owner: "text-red-600",
       employee: "text-blue-600",
-      delivery_man: "text-purple-600"
+      delivery_man: "text-purple-600",
+      external_delivery_man: "text-amber-700"
     };
     return colors[role] || "text-gray-600";
   };
@@ -282,25 +302,6 @@ export default function UserModal({
                 {errors.name && <p className="text-xs text-red-500">{errors.name}</p>}
               </div>
 
-              {/* Email */}
-              <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-sm font-medium">
-                  E-mail
-                </Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="joao@exemplo.com"
-                    value={formData.email}
-                    onChange={(e) => handleChange("email", e.target.value)}
-                    className={`pl-10 h-10 rounded-md border-[#E5E2DD] ${errors.email ? "border-red-400 focus:border-red-400" : ""}`}
-                  />
-                </div>
-                {errors.email && <p className="text-xs text-red-500">{errors.email}</p>}
-              </div>
-
               {/* Funcao */}
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">
@@ -317,7 +318,7 @@ export default function UserModal({
                       <SelectValue placeholder="Selecione a função" />
                     </div>
                   </SelectTrigger>
-                  <SelectContent className="rounded-md border border-[#E5E2DD]">
+                  <SelectContent className="bg-white rounded-md border border-[#E5E2DD]">
                     {userRoles.map((role) => (
                       <SelectItem key={role.value} value={role.value}>
                         <div className="flex flex-col items-start">
@@ -335,38 +336,84 @@ export default function UserModal({
                 {errors.role && <p className="text-xs text-red-500">{errors.role}</p>}
               </div>
 
-              {/* Senhas (apenas para criação) */}
-              {!isEdit && (
-                <>
+              {isExternalDeliverer ? (
+                <div className="space-y-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="password" className="text-sm font-medium">
-                      Senha
+                    <Label htmlFor="phone" className="text-sm font-medium">
+                      Telefone <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
                     </Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      placeholder="Mínimo 6 caracteres"
-                      value={formData.password}
-                      onChange={(e) => handleChange("password", e.target.value)}
-                      className={`h-10 rounded-md border-[#E5E2DD] ${errors.password ? "border-red-400 focus:border-red-400" : ""}`}
-                    />
-                    {errors.password && <p className="text-xs text-red-500">{errors.password}</p>}
+                    <div className="relative">
+                      <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                      <Input
+                        id="phone"
+                        type="tel"
+                        placeholder="Ex: (85) 99999-9999"
+                        value={formData.phone}
+                        onChange={(e) => handleChange("phone", e.target.value)}
+                        maxLength={20}
+                        className="pl-10 h-10 rounded-md border-[#E5E2DD]"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    Entregador avulso sem acesso ao aplicativo. Você poderá vinculá-lo aos pedidos, acompanhar suas entregas e imprimir o nome dele na comanda.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Email */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="email" className="text-sm font-medium">
+                      E-mail
+                    </Label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                      <Input
+                        id="email"
+                        type="email"
+                        placeholder="joao@exemplo.com"
+                        value={formData.email}
+                        onChange={(e) => handleChange("email", e.target.value)}
+                        className={`pl-10 h-10 rounded-md border-[#E5E2DD] ${errors.email ? "border-red-400 focus:border-red-400" : ""}`}
+                      />
+                    </div>
+                    {errors.email && <p className="text-xs text-red-500">{errors.email}</p>}
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="confirmPassword" className="text-sm font-medium">
-                      Confirmar senha
-                    </Label>
-                    <Input
-                      id="confirmPassword"
-                      type="password"
-                      placeholder="Digite a senha novamente"
-                      value={formData.confirmPassword}
-                      onChange={(e) => handleChange("confirmPassword", e.target.value)}
-                      className={`h-10 rounded-md border-[#E5E2DD] ${errors.confirmPassword ? "border-red-400 focus:border-red-400" : ""}`}
-                    />
-                    {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword}</p>}
-                  </div>
+                  {/* Senhas */}
+                  {needsPassword && (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="password" className="text-sm font-medium">
+                          Senha
+                        </Label>
+                        <Input
+                          id="password"
+                          type="password"
+                          placeholder="Mínimo 6 caracteres"
+                          value={formData.password}
+                          onChange={(e) => handleChange("password", e.target.value)}
+                          className={`h-10 rounded-md border-[#E5E2DD] ${errors.password ? "border-red-400 focus:border-red-400" : ""}`}
+                        />
+                        {errors.password && <p className="text-xs text-red-500">{errors.password}</p>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="confirmPassword" className="text-sm font-medium">
+                          Confirmar senha
+                        </Label>
+                        <Input
+                          id="confirmPassword"
+                          type="password"
+                          placeholder="Digite a senha novamente"
+                          value={formData.confirmPassword}
+                          onChange={(e) => handleChange("confirmPassword", e.target.value)}
+                          className={`h-10 rounded-md border-[#E5E2DD] ${errors.confirmPassword ? "border-red-400 focus:border-red-400" : ""}`}
+                        />
+                        {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword}</p>}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 
