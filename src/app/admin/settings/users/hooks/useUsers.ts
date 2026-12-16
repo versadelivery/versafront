@@ -78,7 +78,8 @@ export function useUsers() {
     const roleMap = {
       'owner': 'Proprietário',
       'employee': 'Funcionário',
-      'delivery_man': 'Entregador'
+      'delivery_man': 'Entregador',
+      'external_delivery_man': 'Entregador sem app'
     };
     return roleMap[role as keyof typeof roleMap] || role;
   };

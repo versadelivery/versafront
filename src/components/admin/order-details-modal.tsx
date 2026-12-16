@@ -236,7 +236,7 @@ export default function OrderDetailsModal({
   onCancelOrder,
 }: OrderDetailsModalProps) {
   const { users, loading: loadingUsers } = useUsers();
-  const deliveryPeople = users.filter((u: any) => u.attributes?.role === 'delivery_man');
+  const deliveryPeople = users.filter((u: any) => u.attributes?.role === 'delivery_man' || u.attributes?.role === 'external_delivery_man');
   const statusInfo = getStatusInfo(order.status);
   const paymentLabel = formatPayments(order.payments) || getPaymentMethodLabel(order.payment_method);
   const deliveryFee = order.delivery_fee ?? 0;

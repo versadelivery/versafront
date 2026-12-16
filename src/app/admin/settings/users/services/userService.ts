@@ -1,12 +1,18 @@
 import api from "@/api/config";
 
+export type UserRole = 'owner' | 'employee' | 'delivery_man' | 'external_delivery_man';
+
+export const isDelivererRole = (role?: string | null): boolean =>
+  role === 'delivery_man' || role === 'external_delivery_man';
+
 export interface User {
   id: string;
   type: string;
   attributes: {
     name: string;
-    email: string;
-    role: 'owner' | 'employee' | 'delivery_man';
+    email: string | null;
+    phone?: string | null;
+    role: UserRole;
     created_at?: string;
     updated_at?: string;
     shop?: any; // Incluindo shop caso venha nos dados
@@ -16,17 +22,20 @@ export interface User {
 export interface CreateUserRequest {
   user: {
     name: string;
-    email: string;
-    password: string;
-    role: 'owner' | 'employee' | 'delivery_man';
+    email?: string | null;
+    phone?: string | null;
+    password?: string;
+    role: UserRole;
   };
 }
 
 export interface UpdateUserRequest {
   user: {
     name?: string;
-    email?: string;
-    role?: 'owner' | 'employee' | 'delivery_man';
+    email?: string | null;
+    phone?: string | null;
+    password?: string;
+    role?: UserRole;
   };
 }
 

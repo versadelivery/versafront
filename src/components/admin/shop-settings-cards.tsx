@@ -77,7 +77,7 @@ export function DefaultDelivererCard() {
   const { ready, draft, set, dirty, saving, save, reset } = useShopDraft((s) => ({ default_delivery_person_id: s.default_delivery_person_id ?? null }));
   const { users, loading } = useUsers();
   if (!ready) return null;
-  const deliveryPeople = users.filter((u: any) => u.attributes?.role === "delivery_man");
+  const deliveryPeople = users.filter((u: any) => u.attributes?.role === "delivery_man" || u.attributes?.role === "external_delivery_man");
   const value = draft.default_delivery_person_id ? String(draft.default_delivery_person_id) : "none";
   return (
     <ShopSettingCard

@@ -40,16 +40,20 @@ export default function UsersManagementPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [initialDeleteConfirm, setInitialDeleteConfirm] = useState(false);
 
-  const filteredUsers = users.filter((user: any) =>
-    user.attributes.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    user.attributes.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredUsers = users.filter((user: any) => {
+    const query = searchTerm.toLowerCase();
+    const email = (user.attributes.email || "").toLowerCase();
+    const phone = (user.attributes.phone || "").toLowerCase();
+    const name = (user.attributes.name || "").toLowerCase();
+    return email.includes(query) || phone.includes(query) || name.includes(query);
+  });
 
   const getRoleBadgeStyle = (role: string) => {
     const styles: Record<string, string> = {
       owner: "bg-white border-red-400 text-red-700",
       employee: "bg-white border-blue-400 text-blue-700",
-      delivery_man: "bg-white border-purple-400 text-purple-700"
+      delivery_man: "bg-white border-purple-400 text-purple-700",
+      external_delivery_man: "bg-white border-amber-400 text-amber-700"
     };
     return styles[role] || "bg-white border-[#E5E2DD] text-gray-700";
   };
@@ -58,7 +62,8 @@ export default function UsersManagementPage() {
     const labels: Record<string, string> = {
       owner: "Proprietário",
       employee: "Funcionário",
-      delivery_man: "Entregador"
+      delivery_man: "Entregador",
+      external_delivery_man: "Entregador sem app"
     };
     return labels[role] || role;
   };
@@ -151,7 +156,7 @@ export default function UsersManagementPage() {
               <TableHeader>
                 <TableRow className="border-b border-[#E5E2DD]">
                   <TableHead className="font-medium text-sm text-muted-foreground py-3">ID</TableHead>
-                  <TableHead className="font-medium text-sm text-muted-foreground py-3">E-mail</TableHead>
+                  <TableHead className="font-medium text-sm text-muted-foreground py-3">E-mail / Telefone</TableHead>
                   <TableHead className="font-medium text-sm text-muted-foreground py-3">Nome</TableHead>
                   <TableHead className="font-medium text-sm text-muted-foreground py-3">Tipo</TableHead>
                   <TableHead className="font-medium text-sm text-muted-foreground py-3 text-center">Ações</TableHead>
@@ -177,7 +182,9 @@ export default function UsersManagementPage() {
                         #{user.id}
                       </TableCell>
                       <TableCell className="text-sm py-3.5">
-                        {user.attributes.email}
+                        {user.attributes.email || user.attributes.phone || (
+                          <span className="text-muted-foreground">Sem acesso ao app</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-sm py-3.5 text-muted-foreground">
                         {user.attributes.name === "-" ? "Não informado" : user.attributes.name}

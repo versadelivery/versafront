@@ -122,7 +122,7 @@ export default function OrderCard({
   // Timer ativo (preparo ou entrega)
   const timer = prepTimer || deliveryTimer;
   const hasActiveTimer = !!timer;
-  const deliveryPeople = users.filter((u: User) => u.attributes.role === 'delivery_man');
+  const deliveryPeople = users.filter((u: User) => u.attributes.role === 'delivery_man' || u.attributes.role === 'external_delivery_man');
 
   const isRecebido = order.status === 'recebidos';
   const isEntregue = order.status === 'entregue';
