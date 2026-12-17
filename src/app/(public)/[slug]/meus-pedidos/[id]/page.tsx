@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import PublicLoading from "@/components/public-loading";
+import { ManualPixCard } from "@/components/public/manual-pix-card";
 import { describeSchedule, SCHEDULE_PRICE_NOTICE } from "@/lib/scheduling";
 import { unitPriceFromTotal } from "@/lib/unit-price"
 
@@ -202,6 +203,8 @@ export default function OrderDetailsPage() {
     pickup_adjustment_amount: parseFloat((orderData.attributes as any).pickup_adjustment_amount ?? '0'),
     manual_adjustment: parseFloat((orderData.attributes as any).manual_adjustment ?? '0'),
     coupon_code: (orderData.attributes as any).coupon_code ?? null,
+    manual_pix_key: (orderData.attributes as any).manual_pix_key ?? null,
+    manual_pix_payment_moment: (orderData.attributes as any).manual_pix_payment_moment ?? null,
     asaas_pix_code: (orderData.attributes as any).asaas_pix_code ?? null,
     asaas_pix_expires_at: (orderData.attributes as any).asaas_pix_expires_at ?? null,
     paid_at: (orderData.attributes as any).paid_at ?? null,
@@ -219,11 +222,13 @@ export default function OrderDetailsPage() {
   const manualAdjustment = order.manual_adjustment ?? 0;
   const total = Math.max(subtotal + deliveryFee - discountAmount + paymentAdjustment + pickupAdjustment + manualAdjustment, 0);
 
-  const handleWhatsApp = (context?: 'pix') => {
+  const handleWhatsApp = (context?: 'pix' | 'receipt') => {
     if (!order.shop.phone) return;
     const msg = context === 'pix'
       ? encodeURIComponent(`Olá! Fiz um pedido #${order.id} via PIX mas não recebi o código para pagamento. Pode me ajudar?`)
-      : encodeURIComponent(`Olá! Tenho uma dúvida sobre o pedido #${order.id}.`);
+      : context === 'receipt'
+        ? encodeURIComponent(`Olá! Segue o comprovante de pagamento PIX do pedido #${order.id}.`)
+        : encodeURIComponent(`Olá! Tenho uma dúvida sobre o pedido #${order.id}.`);
     window.open(`https://wa.me/${order.shop.phone.replace(/\D/g, '')}?text=${msg}`, '_blank');
   };
 
@@ -285,6 +290,20 @@ export default function OrderDetailsPage() {
               </div>
             </div>
           </div>
+
+          <ManualPixCard
+            orderId={order.id}
+            paymentMethod={order.payment_method}
+            payments={order.payments}
+            manualPixKey={order.manual_pix_key}
+            manualPixPaymentMoment={order.manual_pix_payment_moment}
+            paidAt={order.paid_at}
+            status={order.status}
+            withdrawal={order.withdrawal}
+            hasVariableWeightItems={order.items.some((item: any) => item.item_type === 'weight_per_kg' || item.item_type === 'weight_per_g')}
+            shopPhone={order.shop.phone}
+            onSendReceipt={() => handleWhatsApp('receipt')}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* Items */}
@@ -432,25 +451,6 @@ export default function OrderDetailsPage() {
                       )}
                     </div>
                   </div>
-                </InfoCard>
-              )}
-
-              {/* PIX Direto */}
-              {order.payment_method === 'manual_pix' && (
-                <InfoCard title="Pagamento PIX">
-                  <p className="text-sm text-muted-foreground mb-3">
-                    Envie o comprovante de pagamento ao estabelecimento.
-                  </p>
-                  {order.shop.phone && (
-                    <Button
-                      onClick={() => handleWhatsApp()}
-                      size="sm"
-                      className="w-full rounded-md bg-green-600 hover:bg-green-700 text-white gap-2"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Enviar comprovante (WhatsApp)
-                    </Button>
-                  )}
                 </InfoCard>
               )}
 

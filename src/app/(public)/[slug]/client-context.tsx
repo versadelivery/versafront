@@ -27,6 +27,8 @@ interface ShopPaymentConfig {
   store_credit: boolean;
   asaas_pix: boolean;
   manual_pix: boolean;
+  manual_pix_payment_moment?: 'on_delivery' | 'on_order' | null;
+  pix_key?: string | null;
   allow_split_payment?: boolean;
 }
 
