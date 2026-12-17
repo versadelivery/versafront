@@ -70,6 +70,8 @@ export interface ShopResponse {
             debit: boolean
             credit: boolean
             manual_pix: boolean
+            manual_pix_payment_moment?: 'on_delivery' | 'on_order' | null
+            pix_key?: string | null
             food_voucher: boolean
             store_credit: boolean
             asaas_pix: boolean

@@ -3,7 +3,7 @@
 import {
   CreditCard, Wallet, QrCode, Truck, ChevronDown, ChevronUp,
   Plus, Minus, X, CheckCircle2, Store, Clock, AlertTriangle,
-  ChevronLeft, ShoppingCart, Package, User, Phone, Tag, Loader2, Copy, ExternalLink, MessageSquare, CalendarClock
+  ChevronLeft, ShoppingCart, Package, User, Phone, Tag, Loader2, Copy, ExternalLink, MessageSquare, CalendarClock, Scale
 } from 'lucide-react'
 import { SchedulePicker } from '@/components/scheduling/schedule-picker'
 import { useSchedulingSlots } from '@/hooks/use-scheduling-slots'
@@ -1765,6 +1765,44 @@ export default function CheckoutPage() {
                       ) : Number.isFinite(parsed) && cashDueForChange > 0 ? (
                         <p className="text-sm text-muted-foreground mt-1">Levar de troco: {formatPrice(changeBack)}</p>
                       ) : null}
+                    </div>
+                  )
+                })()}
+
+                {(() => {
+                  const selectedManualPix = split.active
+                    ? Boolean(split.payments?.some((p) => p.payment_method === 'manual_pix'))
+                    : paymentMethod === 'manual_pix'
+                  if (!selectedManualPix || !shopPaymentConfig?.manual_pix || shopPaymentConfig?.asaas_pix) return null
+
+                  const isOnOrder = shopPaymentConfig.manual_pix_payment_moment === 'on_order' && Boolean(shopPaymentConfig.pix_key?.trim())
+                  const hasVariableWeightInCart = cartItems.some(
+                    (item) => item.itemType === 'weight_per_kg' || item.itemType === 'weight_per_g'
+                  )
+
+                  return (
+                    <div className="space-y-2 pt-1" data-testid="checkout-manual-pix-info">
+                      <div className="rounded-md bg-[#FAF9F7] border border-[#E5E2DD] px-3.5 py-2.5 flex items-start gap-2.5">
+                        <QrCode className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {isOnOrder
+                            ? 'A chave PIX da loja será exibida com botão para copiar assim que você finalizar o pedido.'
+                            : deliveryOption === 'pickup'
+                              ? 'Você realizará o pagamento via PIX no momento da retirada na loja.'
+                              : 'Você realizará o pagamento via PIX no momento da entrega.'}
+                        </p>
+                      </div>
+                      {isOnOrder && hasVariableWeightInCart && (
+                        <div
+                          className="rounded-md bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2.5"
+                          data-testid="checkout-manual-pix-variable-weight-notice"
+                        >
+                          <Scale className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <p className="text-xs text-amber-900 leading-relaxed">
+                            <span className="font-semibold">Pedido com peso variável:</span> após finalizar, aguarde a loja confirmar a pesagem real e o valor atualizado antes de realizar o PIX.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )
                 })()}
