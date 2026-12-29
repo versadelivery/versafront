@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CatalogItem } from './types';
-import { Utensils, PlusCircle, ChevronRight, Scale, Layers } from 'lucide-react';
+import { Package, PlusCircle, ChevronRight, Scale, Layers } from 'lucide-react';
 import { formatPrice } from './format-price';
 import ProductModal from './product-detail';
 
@@ -66,7 +66,7 @@ const ItemCard: React.FC<ItemCardProps> = ({ item, onClick, className }) => {
                 />
               ) : (
                 <div className="absolute top-0 left-0 w-full h-full flex items-center justify-center bg-gray-100">
-                  <Utensils className="w-12 h-12 text-gray-300" />
+                  <Package className="w-12 h-12 text-gray-300" />
                 </div>
               )}
 

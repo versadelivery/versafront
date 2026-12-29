@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ClientOrderData } from "@/lib/client-cable";
 import { orderApiUrl, orderPath, tokenFromLocation } from "@/lib/order-token";
 import { orderObservations } from "@/lib/order-observations";
+import { formatStreetAndNumber } from "@/utils/address-number";
 import { formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -457,7 +458,7 @@ export default function OrderDetailsPage() {
                   <div className="flex items-start gap-2">
                     <MapPin className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                     <div className="text-base space-y-0.5">
-                      <p className="font-medium text-foreground">{order.address.address}{order.address.number && `, ${order.address.number}`}</p>
+                      <p className="font-medium text-foreground">{formatStreetAndNumber(order.address.address, order.address.number)}</p>
                       {order.address.neighborhood && (
                         <p className="text-muted-foreground">{order.address.neighborhood}</p>
                       )}

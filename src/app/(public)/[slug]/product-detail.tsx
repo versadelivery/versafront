@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/sheet";
 import { CatalogItem } from "./types";
 import { formatPrice } from "./format-price";
-import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
+import { Minus, Plus, Package, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
 import { useKnownNeighborhood } from "@/hooks/use-known-neighborhood";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
@@ -419,7 +419,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-gray-50">
-                <Utensils className="w-16 h-16 text-gray-200" />
+                <Package className="w-16 h-16 text-gray-200" />
               </div>
             )}
 

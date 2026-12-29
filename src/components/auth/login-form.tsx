@@ -26,7 +26,7 @@ export function LoginForm({
         value={formData.email}
         onChange={handleChange}
         onBlur={handleBlur}
-        placeholder="johndoe@mail.com"
+        placeholder="seu@email.com"
         label="Email"
         error={touched?.email ? errors?.email : undefined}
       />

@@ -97,7 +97,7 @@ function LoginForm() {
               id="email"
               type="email"
               {...registerForm("email")}
-              placeholder="johndoe@mail.com"
+              placeholder="seu@email.com"
               className="h-14 rounded-md border-[#E5E2DD] focus:border-primary/40 text-base placeholder:text-gray-400"
             />
             {errors.email && (

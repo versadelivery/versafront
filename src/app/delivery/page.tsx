@@ -7,6 +7,7 @@ import { MapPin, Phone, Package, LogOut, RefreshCw, Truck, CheckCircle2, XSquare
 import { Button } from '@/components/ui/button'
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
 import { orderObservations } from '@/lib/order-observations';
+import { formatStreetAndNumber } from '@/utils/address-number';
 
 const statusLabel: Record<string, string> = {
   ready: 'Pronto para entrega',
@@ -64,7 +65,7 @@ function OrderCard({
         <div className="flex items-start gap-2 text-sm text-gray-600 bg-gray-50 rounded-lg p-2">
           <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
           <div>
-            <p>{addr.address}{addr.number && `, ${addr.number}`}</p>
+            <p>{formatStreetAndNumber(addr.address, addr.number)}</p>
             {addr.neighborhood && <p className="text-xs text-gray-400">{addr.neighborhood}</p>}
             {addr.complement && <p className="text-xs text-gray-400">{addr.complement}</p>}
             {addr.reference && <p className="text-xs text-gray-400">Ref: {addr.reference}</p>}

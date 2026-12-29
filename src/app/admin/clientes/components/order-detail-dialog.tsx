@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
 import { orderObservations } from '@/lib/order-observations';
+import { formatStreetAndNumber } from '@/utils/address-number';
 
 const statusLabels: Record<string, string> = {
   received: "Recebido",
@@ -182,7 +183,7 @@ export default function OrderDetailDialog({
                 <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">
                   Endereço de entrega
                 </p>
-                <p className="font-medium text-gray-900">{[address.address, address.number].filter(Boolean).join(', ')}</p>
+                <p className="font-medium text-gray-900">{formatStreetAndNumber(address.address, address.number)}</p>
                 <p className="text-muted-foreground">{address.neighborhood}</p>
                 {address.complement && (
                   <p className="text-muted-foreground">Complemento: {address.complement}</p>

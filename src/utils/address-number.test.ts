@@ -33,3 +33,20 @@ test('legacy "Rua, 123" is split, a filled number is never overwritten', async (
   assert.deepEqual(splitStreetNumber('Rua Sem Numero', ''), { street: 'Rua Sem Numero', number: '' })
   assert.deepEqual(splitStreetNumber('Rua 7 de Setembro', ''), { street: 'Rua 7 de Setembro', number: '' })
 })
+
+test('formatStreetAndNumber evita duplicar número já presente no endereço do mapa', async () => {
+  const { formatStreetAndNumber } = await import('./address-number.ts')
+  assert.equal(formatStreetAndNumber('Rua das Flores', '125'), 'Rua das Flores, 125')
+  assert.equal(formatStreetAndNumber('Rua das Flores', ''), 'Rua das Flores')
+  assert.equal(formatStreetAndNumber('', '125'), '125')
+  assert.equal(
+    formatStreetAndNumber('Avenida Paulista, 1578, Avenida Paulista, São Paulo', '1578'),
+    'Avenida Paulista, 1578, Avenida Paulista, São Paulo',
+  )
+  assert.equal(formatStreetAndNumber('Rua das Flores, 125', '125'), 'Rua das Flores, 125')
+  assert.equal(formatStreetAndNumber('Av. Paulista, nº 1578 - Bela Vista', '1578'), 'Av. Paulista, nº 1578 - Bela Vista')
+  assert.equal(formatStreetAndNumber('Av. Brasil, s/n, Centro', 'S/N'), 'Av. Brasil, s/n, Centro')
+  assert.equal(formatStreetAndNumber('Rua 7 de Setembro', '7'), 'Rua 7 de Setembro, 7')
+  assert.equal(formatStreetAndNumber('Rua 15 de Novembro, Centro', '15'), 'Rua 15 de Novembro, Centro, 15')
+  assert.equal(formatStreetAndNumber('Rua das Flores, 125', '125A'), 'Rua das Flores, 125, 125A')
+})

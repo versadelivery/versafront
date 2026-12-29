@@ -1,6 +1,7 @@
 'use client';
 
 import { formatPayments, paymentsOf } from '@/lib/split-payment'
+import { formatStreetAndNumber } from '@/utils/address-number'
 import React, { useState, useEffect, useRef } from 'react';
 import { useUsers } from '@/app/admin/settings/users/hooks/useUsers';
 import { Card, CardContent } from '@/components/ui/card';
@@ -412,8 +413,7 @@ export default function OrderCard({
                 <MapPin className="w-3 h-3 text-gray-700 mt-0.5 flex-shrink-0" />
                 <div className="min-w-0">
                   <div className="truncate">
-                    {address.address}
-                    {address.number && `, ${address.number}`}
+                    {formatStreetAndNumber(address.address, address.number)}
                   </div>
                   {address.complement && (
                     <div className="text-gray-700 truncate">{address.complement}</div>

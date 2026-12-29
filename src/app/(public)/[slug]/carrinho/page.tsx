@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, Clock, Utensils, ShoppingCart, ChevronDown, Truck } from "lucide-react"
+import { ArrowLeft, Clock, Package, ShoppingCart, ChevronDown, Truck } from "lucide-react"
 import { useCart } from "../cart/cart-context"
 import { useClient } from "../client-context"
 import {
@@ -297,7 +297,7 @@ export default function CartPage() {
                               <img src={attrs.image_url} alt={attrs.name} className="w-full h-full object-contain" />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
-                                <Utensils className="w-5 h-5 text-gray-300" />
+                                <Package className="w-5 h-5 text-gray-300" />
                               </div>
                             )}
                           </div>

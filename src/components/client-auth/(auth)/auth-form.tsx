@@ -64,7 +64,7 @@ export function AuthForm({ onClose }: AuthFormProps) {
             label="Email"
             className='shadow-sm rounded-sm bg-transparent w-full p-8 border pr-10 placeholder:text-foreground/40'
             type="email"
-            placeholder='johndoe@mail.com'
+            placeholder='seu@email.com'
             icon={<Mail className="h-4 w-4" />}
             error={loginForm.formState.errors.customer?.email?.message}
             {...loginForm.register('customer.email')}
@@ -95,7 +95,7 @@ export function AuthForm({ onClose }: AuthFormProps) {
         <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-4">
           <FormField
             label="Nome"
-            placeholder='John Doe'
+            placeholder='Seu nome'
             icon={<User className="h-4 w-4" />}
             className='shadow-sm rounded-sm bg-transparent w-full p-8 border pr-10 placeholder:text-foreground/40'
             error={registerForm.formState.errors.customer?.name?.message}
@@ -104,7 +104,7 @@ export function AuthForm({ onClose }: AuthFormProps) {
 
           <FormField
             label="Email"
-            placeholder='johndoe@mail.com'
+            placeholder='seu@email.com'
             type="email"
             icon={<Mail className="h-4 w-4" />}
             className='shadow-sm rounded-sm bg-transparent w-full p-8 border pr-10 placeholder:text-foreground/40'

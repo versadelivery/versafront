@@ -1,7 +1,7 @@
 "use client"
 
 import React, { memo, useMemo } from 'react';
-import { Utensils } from 'lucide-react';
+import { Package } from 'lucide-react';
 import { useKnownNeighborhood } from '@/hooks/use-known-neighborhood';
 import { formatPrice } from '../format-price';
 import { CatalogItem } from '../types';
@@ -174,7 +174,7 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center min-h-[100px]">
-                  <Utensils className="w-8 h-8" style={{ color: theme.textMuted }} />
+                  <Package className="w-8 h-8" style={{ color: theme.textMuted }} />
                 </div>
               )}
               <Tags attributes={attributes} />
@@ -211,7 +211,7 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <Utensils className="w-8 h-8" style={{ color: theme.textMuted }} />
+                <Package className="w-8 h-8" style={{ color: theme.textMuted }} />
               </div>
             )}
 
