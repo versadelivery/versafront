@@ -937,10 +937,10 @@ class App:
             messagebox.showwarning("Impressora necessária", "Escolha uma impressora nas configurações antes de testar.")
             return
         item = {"attributes": {
-            "name": "X-Burger Artesanal", "item_type": "unit", "quantity": 1, "price": 28.0, "total_price": 28.0,
-            "selected_prepare_methods": [{"name": "Bem passado"}],
-            "selected_steps": [{"step_name": "Pão", "option_name": "Brioche", "include_in_print": True}],
-            "selected_extras": [{"name": "bacon", "price": 4.0}], "complements": [],
+            "name": "Galinha Matriz", "item_type": "unit", "quantity": 1, "price": 28.0, "total_price": 28.0,
+            "selected_prepare_methods": [{"name": "Corte padrão - Coxa cortada"}],
+            "selected_steps": [{"step_name": "Montagem", "option_name": "Inteira", "include_in_print": True}],
+            "selected_extras": [{"name": "Tempero da casa", "price": 4.0}], "complements": [],
             "observation": "Conector funcionando",
         }}
         attributes = {

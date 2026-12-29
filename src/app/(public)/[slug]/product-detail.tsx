@@ -712,7 +712,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                   </div>
                   <Textarea
                     id="item-observation"
-                    placeholder="Ex: sem cebola, bem passado"
+                    placeholder="Ex: sem miúdos, cortar em pedaços menores"
                     value={observation}
                     onChange={(event) => setObservation(event.target.value)}
                     maxLength={300}

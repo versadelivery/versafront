@@ -1608,7 +1608,7 @@ export default function PDVPage() {
                             id={`item-observation-${item.id}`}
                             value={item.observation ?? ""}
                             onChange={(e) => setItemObservation(item.id, e.target.value)}
-                            placeholder="Ex: sem cebola, bem passado"
+                            placeholder="Ex: sem miúdos, cortar em pedaços menores"
                             maxLength={300}
                             className="h-9 bg-white"
                           />
@@ -1846,7 +1846,7 @@ export default function PDVPage() {
                   id="notes"
                   value={notes}
                   onChange={(e: any) => setNotes(e.target.value)}
-                  placeholder="Ex: enviar talheres, embalar para presente"
+                  placeholder="Ex: embalar separado, ligar ao chegar"
                   rows={3}
                 />
               </div>

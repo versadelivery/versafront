@@ -625,7 +625,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
             <Input
               value={name}
               onChange={(e) => { setName(e.target.value); clearError('name'); markDirty(); }}
-              placeholder="Ex: Hambúrguer Artesanal"
+              placeholder="Ex: Galinha Matriz"
               className={errors.name ? 'border-destructive' : ''}
             />
             {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
@@ -952,7 +952,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                   <Input
                     value={method.name}
                     onChange={(e) => handlePrepareMethodChange(index, e.target.value)}
-                    placeholder="Ex: Mal passado, Ao ponto..."
+                    placeholder="Ex: Corte padrão - Coxa cortada..."
                     className="flex-1"
                   />
                   <Button

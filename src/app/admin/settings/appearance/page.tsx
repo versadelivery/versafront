@@ -666,7 +666,7 @@ export default function AppearanceSettingsPage() {
 
                   {/* Categories nav mockup */}
                   <div className="flex gap-2 overflow-hidden">
-                    {["Destaques", "Pizzas", "Bebidas"].map((cat, i) => (
+                    {["Destaques", "Aves", "Bovinos"].map((cat, i) => (
                       <div
                         key={cat}
                         className="px-3 py-1 rounded-md text-xs whitespace-nowrap font-medium"

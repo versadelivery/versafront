@@ -102,7 +102,7 @@ export function ComplementGroupModal({ isOpen, onOpenChange, groupId }: Compleme
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ex: Adicionais de Hambúrguer"
+              placeholder="Ex: Adicionais de Aves"
               className="h-11 text-base"
             />
           </div>

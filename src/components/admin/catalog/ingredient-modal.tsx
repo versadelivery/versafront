@@ -77,7 +77,7 @@ export function IngredientModal({ isOpen, onOpenChange, ingredient }: Ingredient
                 setName(e.target.value);
                 setError("");
               }}
-              placeholder="Ex: Tomate, Queijo, Bacon..."
+              placeholder="Ex: Tempero da casa, Sal, Pimenta do reino..."
               autoFocus
             />
             {error && <p className="text-xs text-destructive">{error}</p>}

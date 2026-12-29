@@ -66,7 +66,7 @@ export function ComplementManagement() {
           <ListChecks className="h-10 w-10 text-muted-foreground" />
           <h3 className="font-tomato text-base font-semibold">Nenhuma lista encontrada</h3>
           <p className="text-sm text-muted-foreground text-center max-w-xs">
-            Crie sua primeira lista de adicionais (ex: Adicionais de Hambúrguer) para começar.
+            Crie sua primeira lista de adicionais (ex: Adicionais de Aves) para começar.
           </p>
           <Button onClick={handleCreate} variant="outline" className="gap-2 border border-gray-300 cursor-pointer">
             <Plus className="h-4 w-4" />

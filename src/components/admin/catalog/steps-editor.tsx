@@ -163,7 +163,7 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                       <Input
                         value={option.description}
                         onChange={(e) => patch(option.uid, { description: e.target.value })}
-                        placeholder="Descrição (opcional, ex.: molho, mussarela, nata)"
+                        placeholder="Descrição (opcional, ex.: metade da ave)"
                         aria-label="Descrição da opção"
                         className="h-9 min-w-0 col-start-2 col-span-2 row-start-3 sm:col-span-3 text-sm"
                       />
@@ -323,7 +323,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
                         <Input
                           value={step.name}
                           onChange={(e) => patchStep(step.uid, { name: e.target.value })}
-                          placeholder="Ex.: Sabor, Molho, Ponto da carne"
+                          placeholder="Ex.: Montagem, Preparo, Corte"
                           aria-label="Nome da etapa (aparece na comanda)"
                           className="h-11 flex-1 bg-white text-base font-medium"
                         />

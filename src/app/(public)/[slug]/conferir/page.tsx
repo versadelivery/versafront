@@ -1841,7 +1841,7 @@ export default function CheckoutPage() {
                   <Label htmlFor="order-observation" className="text-sm font-medium text-gray-700 mb-1.5 block">Observação do pedido</Label>
                   <Textarea
                     id="order-observation"
-                    placeholder="Ex: enviar talheres, embalar para presente"
+                    placeholder="Ex: embalar separado, ligar ao chegar"
                     value={observation}
                     onChange={(e) => setObservation(e.target.value)}
                     maxLength={500}

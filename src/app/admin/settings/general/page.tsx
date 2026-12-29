@@ -311,7 +311,7 @@ export default function GeneralSettingsPage() {
                       name="name"
                       value={formData.name || ""}
                       onChange={handleInputChange}
-                      placeholder="Grata Pizza"
+                      placeholder="Açougue Central"
                       className={`h-10 text-base rounded-md border-[#E5E2DD] focus-visible:ring-primary ${fieldErrors.name ? "border-red-400 focus-visible:ring-red-400" : ""}`}
                     />
                     {fieldErrors.name && <p className="text-xs text-red-500">{fieldErrors.name}</p>}

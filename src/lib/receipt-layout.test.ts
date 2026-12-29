@@ -16,21 +16,21 @@ test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', (
   const text = plainTextReceipt(order, 'complete', { paperWidthMm: 80 });
   const lines = text.split('\n');
 
-  assert.match(lines[0], /Bistrô da Praça/);
+  assert.match(lines[0], /Açougue da Praça/);
   assert.ok(text.includes('PEDIDO #1048 · DELIVERY'));
   assert.ok(text.includes('02/12/2026 19:42 · Ana Souza · (11) 99999-1234'));
   assert.ok(text.includes('Rua das Flores, 125 - Jardim América'));
   assert.ok(text.includes('ap. 34 · Ref.: portão preto'));
   assert.ok(text.includes('Entregador: Marcos'));
   assert.ok(text.includes('UNID.') && text.includes('DESCRIÇÃO') && text.includes('$ / un') && text.includes('VALOR'));
-  assert.ok(lines.some((l) => l.startsWith('02x   X-Burger Artesanal') && l.includes('24,00/un') && l.endsWith('56,00')));
+  assert.ok(lines.some((l) => l.startsWith('02x   Galinha Matriz') && l.includes('24,00/un') && l.endsWith('56,00')));
   assert.ok(!text.includes('cada'));
-  assert.ok(lines.includes('      Preparo: sem cebola'));
-  assert.ok(lines.includes('      Obs. do item: sem tomate'));
-  assert.ok(lines.includes('      Adicionais: bacon (R$ 4,00), cheddar'));
-  assert.ok(lines.indexOf('      Obs. do item: sem tomate') < lines.indexOf('      Adicionais: bacon (R$ 4,00), cheddar'));
-  assert.ok(lines.some((l) => l.startsWith('01x   Pizza Média') && !l.includes('/un') && l.endsWith('25,99')));
-  assert.ok(lines.includes('      Sabor: Mista'));
+  assert.ok(lines.includes('      Preparo: Corte padrão - Coxa cortada'));
+  assert.ok(lines.includes('      Obs. do item: sem miúdos'));
+  assert.ok(text.includes('      Adicionais: Tempero da casa (R$ 4,00), Sal e pimenta do\n      reino'));
+  assert.ok(lines.indexOf('      Obs. do item: sem miúdos') < lines.indexOf('      Adicionais: Tempero da casa (R$ 4,00), Sal e pimenta do'));
+  assert.ok(lines.some((l) => l.startsWith('01x   Galo Matriz') && !l.includes('/un') && l.endsWith('25,99')));
+  assert.ok(lines.includes('      Montagem: Inteira'));
   assert.ok(!text.includes('R$ 0,00') && !text.includes(' 0,00/'));
   assert.ok(text.includes('Produtos:'));
   assert.ok(text.includes('R$ 99,99'));
@@ -51,14 +51,14 @@ test('via de produção oculta dados do cliente e destaca preparo invertido', ()
   const lines = buildReceiptLines(order, 'summary', { paperWidthMm: 80 });
   const text = plainTextReceipt(order, 'summary', { paperWidthMm: 80 });
 
-  assert.ok(!text.includes('Bistrô da Praça'));
+  assert.ok(!text.includes('Açougue da Praça'));
   assert.ok(!text.includes('CNPJ'));
   assert.ok(!text.includes('(11) 99999-1234'));
   assert.ok(!text.includes('Rua das Flores'));
   assert.ok(!text.includes('R$ 56,00'));
   assert.ok(!text.includes('Pagamento:'));
   assert.ok(!text.includes('UNID.'));
-  assert.ok(text.includes('    Adicionais: bacon, cheddar'));
+  assert.ok(text.includes('    Adicionais: Tempero da casa, Sal e pimenta do reino'));
   assert.ok(!text.includes('R$ 4,00'));
 
   const prep = lines.find((l) => l.segments.some((s) => s.text.includes('Obs. do item:')));
@@ -70,7 +70,7 @@ test('via de produção oculta dados do cliente e destaca preparo invertido', ()
 test('observação do pedido, da entrega e do item saem separadas e rotuladas em toda via', () => {
   const order = buildSamplePreviewOrder('delivery');
   // Texto único da API para clientes antigos: nunca sai junto dos campos novos
-  order.attributes.observation = 'enviar talheres\nOBS. DA ENTREGA: entregar na portaria';
+  order.attributes.observation = 'ligar ao chegar\nOBS. DA ENTREGA: entregar na portaria';
   // Layout salvo antes do bloco novo: a escolha da loja fica e a entrega entra com o padrão
   const oldLayout = { complete: { order_observation: { enabled: true, bold: true, inverted: false, centered: false, font_size: 'medium' } } } as any;
   for (const text of [
@@ -79,10 +79,10 @@ test('observação do pedido, da entrega e do item saem separadas e rotuladas em
     plainTextReceipt(order, 'summary', { paperWidthMm: 58 }),
     buildConfigurableWhatsAppMessage(order),
   ]) {
-    assert.equal(text.split('Obs. do pedido: enviar talheres').length, 2);
+    assert.equal(text.split('Obs. do pedido: ligar ao chegar').length, 2);
     assert.equal(text.split('Obs. da entrega: entregar na portaria').length, 2);
     assert.ok(!text.includes('OBS. DA ENTREGA'));
-    assert.ok(text.includes('Obs. do item: sem tomate'));
+    assert.ok(text.includes('Obs. do item: sem miúdos'));
   }
 
   const pickup = buildSamplePreviewOrder('pickup');
@@ -233,13 +233,13 @@ test('item por peso com 2+ unidades imprime unidades, peso total e peso médio; 
 
   assert.ok(clientLines.some((l) => l.startsWith('02x   Galinha Matriz') && l.includes('16,00/kg') && l.endsWith('52,80')));
   assert.ok(clientText.includes('      Peso: 3,30 kg (Peso médio: 1,65 kg/un.)'));
-  assert.ok(clientLines.some((l) => l.startsWith('01x   Frango Abatido') && l.includes('16,00/kg') && l.endsWith('25,60')));
+  assert.ok(clientLines.some((l) => l.startsWith('01x   Galo Matriz') && l.includes('16,00/kg') && l.endsWith('25,60')));
   assert.ok(clientText.includes('      Peso: 1,60 kg'));
   assert.equal(clientText.split('Peso médio').length - 1, 1);
 
   assert.ok(prodText.includes('02x Galinha Matriz'));
   assert.ok(prodText.includes('    Peso: 3,20 kg (Peso médio: 1,60 kg/un.)'));
-  assert.ok(prodText.includes('01x Frango Abatido'));
+  assert.ok(prodText.includes('01x Galo Matriz'));
   assert.ok(prodText.includes('    Peso: 1,60 kg'));
   assert.equal(prodText.split('Peso médio').length - 1, 1);
   assert.ok(!prodText.includes('Escolha:'));
