@@ -1,5 +1,6 @@
 "use client"
 
+import { acceptsScheduling } from '@/lib/scheduling'
 import { useState, useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { RotateCcw, AlertTriangle, ArrowRight, Clock } from "lucide-react"
@@ -60,7 +61,7 @@ export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogPr
   }, [ordersData, shopId])
 
   // Status de abertura da loja, reativo via React Query → contexto
-  const shopIsOpen = shop?.data?.attributes?.shop_status?.is_open ?? true
+  const shopIsOpen = (shop?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shop?.data?.attributes)
 
   // Validação reativa: recomputa sempre que o shop (React Query) ou o pedido mudar
   const validation = useMemo(() => {

@@ -3,16 +3,20 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchShopBySlug } from '@/app/(public)/[slug]/slug-service';
+import { acceptsScheduling } from '@/lib/scheduling';
 
 interface ShopStatusContextType {
   isOpen: boolean;
   loading: boolean;
+  // Fechada mas com agendamento: o carrinho segue para o checkout, que só deixa agendar
+  canSchedule: boolean;
   checkStatus: () => void;
 }
 
 const ShopStatusContext = createContext<ShopStatusContextType>({
   isOpen: true,
   loading: true,
+  canSchedule: false,
   checkStatus: () => {}
 });
 
@@ -67,13 +71,14 @@ export const ShopStatusProvider: React.FC<ShopStatusProviderProps> = ({ children
 
   const isOpen = shopData?.data?.attributes?.shop_status?.is_open ?? true;
   const loading = !!slug && isLoading && !shopData;
+  const canSchedule = acceptsScheduling(shopData?.data?.attributes);
 
   const checkStatus = () => {
     if (slug) queryClient.invalidateQueries({ queryKey: ['shop', slug] });
   };
 
   return (
-    <ShopStatusContext.Provider value={{ isOpen, loading, checkStatus }}>
+    <ShopStatusContext.Provider value={{ isOpen, loading, canSchedule, checkStatus }}>
       {children}
     </ShopStatusContext.Provider>
   );

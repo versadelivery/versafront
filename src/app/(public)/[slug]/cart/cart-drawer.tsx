@@ -38,7 +38,8 @@ export function CartDrawer() {
     updateItemQuantity,
     clearCart
   } = useCart()
-  const { isOpen: isShopOpen, loading: shopStatusLoading } = useShopStatusContext()
+  const { isOpen: isShopOpen, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
+  const isShopClosed = !isShopOpen && !canSchedule && !shopStatusLoading
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
   const params = useParams()
@@ -80,7 +81,7 @@ export function CartDrawer() {
   const hasUnavailableItems = items.some(item => isItemUnavailable(item))
 
   const handleCheckout = () => {
-    if (!isShopOpen) return
+    if (!isShopOpen && !canSchedule) return
     if (hasUnavailableItems) {
       toast.error('Remova os itens indisponíveis antes de continuar.')
       return
@@ -344,7 +345,7 @@ export function CartDrawer() {
                   <span className="font-bold">{formatPrice(totalPrice)}</span>
                 </div>
                 
-                {!isShopOpen && !shopStatusLoading && (
+                {isShopClosed && (
                   <Alert className="mb-4 border-amber-200 bg-amber-50">
                     <Clock className="h-4 w-4 text-amber-600" />
                     <AlertDescription className="text-amber-800">
@@ -364,9 +365,9 @@ export function CartDrawer() {
                   <Button
                     className="flex-1"
                     onClick={handleCheckout}
-                    disabled={!isShopOpen || shopStatusLoading || hasUnavailableItems}
+                    disabled={isShopClosed || shopStatusLoading || hasUnavailableItems}
                   >
-                    {!isShopOpen && !shopStatusLoading ? 'Loja Fechada' : hasUnavailableItems ? 'Remova itens indisponíveis' : 'Finalizar Compra'}
+                    {isShopClosed ? 'Loja Fechada' : hasUnavailableItems ? 'Remova itens indisponíveis' : 'Finalizar Compra'}
                   </Button>
                 </div>
               </div>

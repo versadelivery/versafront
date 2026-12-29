@@ -1,5 +1,6 @@
 "use client"
 
+import { acceptsScheduling } from '@/lib/scheduling'
 import { useState, useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { RotateCcw, AlertTriangle, ShoppingCart, Truck, Store, Clock } from "lucide-react"
@@ -29,7 +30,7 @@ export default function ReorderCardOrders({ order }: ReorderCardOrdersProps) {
   })
 
   // Status da loja: aberta ou fechada (vem do mesmo shopData, atualizado a cada 60s)
-  const shopIsOpen = shopData?.data?.attributes?.shop_status?.is_open ?? true
+  const shopIsOpen = (shopData?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shopData?.data?.attributes)
 
   // Recomputa disponibilidade toda vez que o catálogo ou o pedido mudar
   const validation: OrderValidation = useMemo(

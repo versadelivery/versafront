@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  acceptsScheduling,
   addDays,
   describeSchedule,
   formatDayLabel,
@@ -69,4 +70,10 @@ test("isSlotAvailable only accepts a time still offered", () => {
 test("inShopZone reads any ISO on the shop clock (UTC or with offset)", () => {
   assert.deepEqual(inShopZone("2026-11-13T12:00:00.000-03:00"), { date: "2026-11-13", time: "12:00" })
   assert.deepEqual(inShopZone("2026-11-14T02:30:00Z"), { date: "2026-11-13", time: "23:30" })
+})
+
+test("acceptsScheduling keeps a closed shop taking orders only when scheduling is on", () => {
+  assert.equal(acceptsScheduling({ scheduling_mode: "delivery_only" }), true)
+  assert.equal(acceptsScheduling({ scheduling_mode: "disabled" }), false)
+  assert.equal(acceptsScheduling(undefined), false)
 })

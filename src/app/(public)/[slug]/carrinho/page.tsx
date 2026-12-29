@@ -45,7 +45,8 @@ export default function CartPage() {
     updateItemQuantity,
     clearCart,
   } = useCart()
-  const { isOpen: isShopOpen, loading: shopStatusLoading } = useShopStatusContext()
+  const { isOpen: isShopOpen, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
+  const isShopClosed = !isShopOpen && !canSchedule && !shopStatusLoading
   const { shop: contextShop } = useClient()
   const router = useRouter()
   const params = useParams()
@@ -133,7 +134,7 @@ export default function CartPage() {
   const hasUnavailableItems = items.some(item => isItemUnavailable(item))
 
   const handleCheckout = () => {
-    if (!isShopOpen) return
+    if (!isShopOpen && !canSchedule) return
     if (hasUnavailableItems) return
     router.push(`/${slug}/conferir`)
   }
@@ -452,7 +453,7 @@ export default function CartPage() {
 
             {/* Right: Summary */}
             <div className="lg:sticky lg:top-20">
-              {!isShopOpen && !shopStatusLoading && (
+              {isShopClosed && (
                 <div className="bg-amber-50 border border-amber-200 rounded-md px-5 py-4 flex items-start gap-3 mb-4">
                   <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-amber-800">
@@ -496,10 +497,10 @@ export default function CartPage() {
               <div className="relative group mt-4">
                 <button
                   onClick={handleCheckout}
-                  disabled={!isShopOpen || shopStatusLoading || hasUnavailableItems}
+                  disabled={isShopClosed || shopStatusLoading || hasUnavailableItems}
                   className="w-full h-13 bg-primary hover:bg-primary/90 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-semibold text-base rounded-md transition-colors flex items-center justify-center cursor-pointer"
                 >
-                  {!isShopOpen && !shopStatusLoading
+                  {isShopClosed
                     ? 'Loja Fechada'
                     : hasUnavailableItems
                     ? 'Remova itens indisponíveis'

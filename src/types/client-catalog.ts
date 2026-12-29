@@ -9,6 +9,7 @@ export interface ShopResponse {
       address?: string | null
       image_url?: string | null
       welcome_message?: string | null
+      scheduling_mode?: "disabled" | "delivery_and_pickup" | "delivery_only" | "pickup_only"
       banner_text?: string | null
       banner_active?: boolean
       header_color?: string | null

@@ -10,6 +10,11 @@ export const SCHEDULING_MODE_OPTIONS: { value: SchedulingMode; label: string; de
   { value: "pickup_only", label: "Só retirada", description: "Agendamento apenas para retirada na loja." },
 ]
 
+// Loja que agenda recebe pedido mesmo fechada; o checkout e a API decidem o horário e o tipo (entrega/retirada)
+export function acceptsScheduling(attributes?: { scheduling_mode?: SchedulingMode }): boolean {
+  return !!attributes?.scheduling_mode && attributes.scheduling_mode !== "disabled"
+}
+
 export interface SchedulingDay {
   date: string // "2026-11-13"
   slots: string[] // ["2026-11-13T12:00:00-03:00", ...]
