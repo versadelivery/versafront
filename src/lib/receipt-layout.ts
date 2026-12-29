@@ -12,6 +12,7 @@ import {
 } from './printer-layout-schema.ts';
 import { printLabel } from './print-labels.ts';
 import { orderObservations } from './order-observations.ts';
+import { formatStreetAndNumber } from '../utils/address-number.ts';
 
 export interface ReceiptSegment {
   text: string;
@@ -645,7 +646,7 @@ export function buildReceiptLines(
     const neighborhood = String(address.neighborhood ?? '').trim();
     const complement = String(address.complement ?? '').trim();
     const reference = String(address.reference ?? '').trim();
-    const streetPart = [street, number].filter(Boolean).join(', ');
+    const streetPart = formatStreetAndNumber(street, number);
     const line1 = [streetPart, neighborhood].filter(Boolean).join(' - ');
     const line2 = [complement, reference ? `Ref.: ${reference}` : ''].filter(Boolean).join(' · ');
     if (line1) emitWrapped(lines, line1, blocks.customer_address, paperWidthMm, '', supportsInverted);
@@ -1055,7 +1056,7 @@ export function buildConfigurableWhatsAppMessage(
     const neighborhood = String(address.neighborhood ?? '').trim();
     const complement = String(address.complement ?? '').trim();
     const reference = String(address.reference ?? '').trim();
-    const streetPart = [street, number].filter(Boolean).join(', ');
+    const streetPart = formatStreetAndNumber(street, number);
     const line1 = [streetPart, neighborhood].filter(Boolean).join(' - ');
     const line2 = [complement, reference ? `Ref.: ${reference}` : ''].filter(Boolean).join(' · ');
     if (line1) headerLines.push(`📍 ${waFormat(line1, blocks.customer_address)}`);

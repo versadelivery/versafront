@@ -114,7 +114,7 @@ function AuthForm() {
                     id="name"
                     type="text"
                     {...registerForm("name" as any)}
-                    placeholder="John Doe"
+                    placeholder="Seu nome"
                     className="rounded-xs bg-transparent w-full p-8 border border-black/10 pr-10 placeholder:text-foreground/40"
                   />
                   {(errors as any).name && (
@@ -150,7 +150,7 @@ function AuthForm() {
                 id="email"
                 type="email"
                 {...registerForm("email")}
-                placeholder="johndoe@mail.com"
+                placeholder="seu@email.com"
                 className="rounded-xs bg-transparent w-full p-8 border border-black/10 pr-10 placeholder:text-foreground/40"
               />
               {errors.email && (

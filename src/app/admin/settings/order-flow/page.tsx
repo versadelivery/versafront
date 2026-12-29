@@ -64,7 +64,7 @@ const presets: Preset[] = [
   {
     id: "delivery",
     name: "Delivery Padrão",
-    description: "Fluxo comum para restaurantes com delivery",
+    description: "Fluxo comum para lojas com delivery",
     statuses: ["received", "accepted", "in_preparation", "ready", "left_for_delivery", "delivered"],
   },
   {

@@ -27,3 +27,25 @@ export const splitStreetNumber = (
   if (!match) return { street: baseStreet, number: '' }
   return { street: match[1].trim(), number: normalizeAddressNumber(match[2]) }
 }
+
+// Evita duplicar o número quando o endereço vindo do mapa já inclui o mesmo número
+// (ex.: "Avenida Paulista, 1578, Avenida Paulista, São Paulo" + número "1578").
+export const formatStreetAndNumber = (
+  address: string | null | undefined,
+  number: string | null | undefined,
+): string => {
+  const street = (address ?? '').trim()
+  const num = (number ?? '').trim()
+  if (!street) return num
+  if (!num) return street
+
+  const normalizedNum = normalizeAddressNumber(num).toLowerCase()
+  const alreadyPresent = street
+    .split(/\s*,\s*|\s+-\s+/)
+    .some((segment) => {
+      const cleaned = segment.trim().replace(/^n[º°.]?\s*/i, '')
+      return normalizeAddressNumber(cleaned).toLowerCase() === normalizedNum
+    })
+
+  return alreadyPresent ? street : `${street}, ${num}`
+}
