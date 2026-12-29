@@ -133,7 +133,7 @@ export function ItemCard({ item, layout = 'grid' }: ItemCardProps) {
                 alt={item.name}
                 fill
                 sizes="48px"
-                className="object-cover"
+                className="object-contain"
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
@@ -221,14 +221,14 @@ export function ItemCard({ item, layout = 'grid' }: ItemCardProps) {
         onClick={() => setIsDetailsOpen(true)}
       >
         {/* Imagem */}
-        <div className="relative h-32 w-full">
+        <div className="relative mx-auto aspect-square w-full max-w-60">
           {item.image ? (
             <Image
               src={fixImageUrl(item.image) || ''}
               alt={item.name}
               fill
               sizes="(max-width: 768px) 100vw, 33vw"
-              className="object-cover"
+              className="object-contain"
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-[#F0EFEB]">

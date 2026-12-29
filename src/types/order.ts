@@ -298,6 +298,7 @@ export interface CustomerOrder {
   id: string;
   type: "order";
   attributes: {
+    public_token?: string | null;
     id: number;
     status: string;
     total_price: string | null;

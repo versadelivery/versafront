@@ -26,3 +26,19 @@ test("reorder com sabor removido do catálogo fica indisponível", () => {
   assert.equal(r.allAvailable, false)
   assert.equal(r.cartItems.length, 0)
 })
+
+const weighed = { data: { attributes: { catalog_groups: [{ id: "1", attributes: { active: true, items: [{ id: "8", attributes: {
+  active: true, price: 100, price_with_discount: null, item_type: "weight_per_kg", min_weight: "0.5", max_weight: "2",
+  extra: { data: [] }, prepare_method: { data: [] }, shared_complements: { data: [] }, steps: { data: [] },
+} }] } }] } } }
+const weighedOrder = (attrs: object) => ({ attributes: { items: { data: [{ attributes: {
+  quantity: 1, catalog_item: { data: { id: "8", attributes: { name: "Carne" } } }, ...attrs,
+} }] } } }) as any
+
+test("reorder usa o peso pedido, não o da balança, dentro dos limites do item", () => {
+  const weight = (attrs: object) => validateOrder(weighedOrder(attrs), weighed).cartItems[0].weight
+  assert.equal(weight({ weight: "0.48", weight_total: true, requested_weight: "0.5" }), 0.5)
+  assert.equal(weight({ weight: "0.48" }), 0.5)
+  assert.equal(weight({ weight: "2.1" }), 2)
+  assert.equal(weight({ weight: "1.2", requested_weight: "1.4", quantity: 2, requested_weight_total: true }), 0.7)
+})

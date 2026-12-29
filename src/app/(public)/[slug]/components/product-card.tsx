@@ -162,12 +162,12 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
             </div>
 
             {/* Image right */}
-            <div className="relative w-28 sm:w-36 min-h-[112px] sm:min-h-[144px] self-stretch flex-shrink-0 overflow-hidden" style={{ backgroundColor: theme.subtleBg }}>
+            <div className="relative h-28 w-28 sm:h-36 sm:w-36 self-center flex-shrink-0 overflow-hidden" style={{ backgroundColor: theme.subtleBg }}>
               {hasImage ? (
                 <img
                   src={attributes.image_url!}
                   alt={attributes.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                   onError={(e) => {
                     (e.target as HTMLImageElement).style.display = 'none';
                   }}
@@ -199,12 +199,12 @@ const ProductCard = memo(function ProductCard({ item, index, layout = 'grid', gr
           }}
         >
           {/* Image */}
-          <div className="relative aspect-[4/3] w-full flex-shrink-0 overflow-hidden" style={{ backgroundColor: theme.subtleBg }}>
+          <div className="relative aspect-square w-full flex-shrink-0 overflow-hidden" style={{ backgroundColor: theme.subtleBg }}>
             {hasImage ? (
               <img
                 src={attributes.image_url!}
                 alt={attributes.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                 onError={(e) => {
                   (e.target as HTMLImageElement).style.display = 'none';
                 }}

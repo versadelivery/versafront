@@ -4,6 +4,7 @@ import { formatPayments, paymentsOf } from '@/lib/split-payment'
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ClientOrderData } from "@/lib/client-cable";
+import { orderApiUrl, orderPath, tokenFromLocation } from "@/lib/order-token";
 import { formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -93,7 +94,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
     const fetchOrder = async () => {
       try {
         const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-        const res = await fetch(`${baseUrl}/orders/${id}`, {
+        const res = await fetch(orderApiUrl(baseUrl, id, tokenFromLocation()), {
           headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' }
         });
         if (!res.ok) throw new Error('Pedido não encontrado');
@@ -142,6 +143,24 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
             <Button onClick={() => router.push('/pedidos')} variant="outline" className="rounded-md">
               Ver todos os pedidos
             </Button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // Link sem o código secreto: a API só manda o andamento
+  if ((orderData.attributes as any).restricted) {
+    const restricted = statusConfig[orderData.attributes.status] ?? statusConfig.received;
+    return (
+      <>
+        {nav}
+        <div className="min-h-screen bg-[#FAF9F7] flex items-center justify-center px-4">
+          <div className="text-center max-w-sm space-y-2" data-testid="order-restricted">
+            <p className="font-tomato text-lg font-bold text-gray-900">Pedido #{id}: {restricted.label}</p>
+            <p className="text-sm text-muted-foreground">
+              Para ver os detalhes, abra o pedido por &quot;Meus Pedidos&quot; ou pelo link recebido ao finalizar a compra.
+            </p>
           </div>
         </div>
       </>
@@ -298,7 +317,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
                           <img
                             src={item.image}
                             alt={item.name}
-                            className="w-14 h-14 rounded-md object-cover flex-shrink-0 bg-[#F0EFEB]"
+                            className="w-14 h-14 rounded-md object-contain flex-shrink-0 bg-[#F0EFEB]"
                           />
                         ) : (
                           <div className="w-14 h-14 rounded-md bg-[#F0EFEB] flex items-center justify-center flex-shrink-0">
@@ -512,7 +531,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
                       </Button>
                     )}
                     <Button
-                      onClick={() => router.push(`/pedidos/${order.id}`)}
+                      onClick={() => router.push(orderPath(`/pedidos/${order.id}`, orderData.attributes.public_token))}
                       size="sm"
                       variant="outline"
                       className="w-full rounded-md gap-2 border-[#E5E2DD]"

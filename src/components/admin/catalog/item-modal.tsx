@@ -768,10 +768,10 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
             <button
               type="button"
               onClick={handleSelectImage}
-              className="w-full border border-dashed border-gray-300 rounded-lg h-28 flex flex-col items-center justify-center gap-2 hover:bg-muted/30 transition-colors overflow-hidden"
+              className="mx-auto aspect-square w-40 border border-dashed border-gray-300 rounded-lg flex flex-col items-center justify-center gap-2 hover:bg-muted/30 transition-colors overflow-hidden"
             >
               {previewImage ? (
-                <Image src={previewImage} alt="Preview" width={200} height={112} className="w-full h-full object-cover" />
+                <Image src={previewImage} alt="Preview" width={200} height={200} className="w-full h-full object-contain" />
               ) : (
                 <>
                   <Camera className="h-6 w-6 text-muted-foreground" />

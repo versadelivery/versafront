@@ -4,6 +4,7 @@ import { formatPayments, paymentsOf } from '@/lib/split-payment'
 import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from "next/navigation";
 import { getOrdersByPhone } from "@/services/order-service";
+import { orderPath } from "@/lib/order-token";
 import { CustomerOrder } from "@/types/order";
 import { useQuery } from "@tanstack/react-query";
 import { formatCurrency } from "@/lib/utils";
@@ -254,7 +255,7 @@ export default function MeusPedidosPage() {
                       size="sm"
                       variant="ghost"
                       className="text-sm font-semibold text-primary hover:text-primary hover:bg-primary/5 flex-shrink-0 px-3 h-9"
-                      onClick={() => router.push(`/${slug}/meus-pedidos/${order.id}`)}
+                      onClick={() => router.push(orderPath(`/${slug}/meus-pedidos/${order.id}`, order.attributes.public_token))}
                     >
                       Detalhes
                       <ArrowRight className="w-4 h-4 ml-1" />

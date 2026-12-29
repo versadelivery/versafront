@@ -39,6 +39,7 @@ import { hasAddressNumber, normalizeAddressNumber, splitStreetNumber } from '@/u
 import { SplitPaymentPicker, type SplitValue } from '@/components/payments/split-payment-picker'
 import { sortByPaymentOrder } from '@/lib/payment-order'
 import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
+import { orderApiUrl, orderPath } from '@/lib/order-token'
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
 import { saveKnownNeighborhood } from '@/hooks/use-known-neighborhood'
 
@@ -180,7 +181,8 @@ function PixSuccessScreen({ onComplete }: { onComplete: () => void }) {
     />
   )
 }
-function PixPaymentScreen({ pixCode, expiresAt, orderId, shopSlug, onPaymentConfirmed }: {
+function PixPaymentScreen({ pixCode, expiresAt, orderId, orderToken, shopSlug, onPaymentConfirmed }: {
+  orderToken?: string | null
   pixCode: string
   expiresAt: string | null
   orderId: string
@@ -203,7 +205,7 @@ function PixPaymentScreen({ pixCode, expiresAt, orderId, shopSlug, onPaymentConf
 
   const navigateToTracking = () => {
     try { sessionStorage.removeItem('pix_pending') } catch {}
-    router.push(`/${shopSlug}/meus-pedidos/${orderId}`)
+    router.push(orderPath(`/${shopSlug}/meus-pedidos/${orderId}`, orderToken))
   }
 
   // Polling: redireciona automaticamente quando pagamento for confirmado
@@ -211,7 +213,7 @@ function PixPaymentScreen({ pixCode, expiresAt, orderId, shopSlug, onPaymentConf
     const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
     const check = async () => {
       try {
-        const res = await fetch(`${baseUrl}/orders/${orderId}`, {
+        const res = await fetch(orderApiUrl(baseUrl, orderId, orderToken), {
           headers: { 'ngrok-skip-browser-warning': 'true' }
         })
         if (!res.ok) return
@@ -425,8 +427,8 @@ export default function CheckoutPage() {
   const [couponDiscount, setCouponDiscount] = useState(0)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [orderCompleted, setOrderCompleted] = useState(false)
-  const [pixData, setPixData] = useState<{ code: string; expiresAt: string | null; orderId: string } | null>(null)
-  const [pixPaidOrderId, setPixPaidOrderId] = useState<string | null>(null)
+  const [pixData, setPixData] = useState<{ code: string; expiresAt: string | null; orderId: string; orderToken?: string | null } | null>(null)
+  const [pixPaidOrderPath, setPixPaidOrderPath] = useState<string | null>(null)
 
   // Restaurar pixData do sessionStorage em caso de refresh na tela de PIX
   useEffect(() => {
@@ -789,19 +791,10 @@ export default function CheckoutPage() {
     )
   }
 
-  const calculatePickupAdjustment = (): number => {
-    if (deliveryOption !== 'pickup' || !shopDeliveryConfig) return 0
-    const adjustmentType = shopDeliveryConfig.pickup_adjustment_type as string
-    if (!adjustmentType || adjustmentType === 'none') return 0
-    const value = Number(shopDeliveryConfig.pickup_adjustment_value) || 0
-    if (value <= 0) return 0
-    const amount = shopDeliveryConfig.pickup_value_type === 'percentage'
-      ? (totalPrice || 0) * (value / 100)
-      : value
-    return adjustmentType === 'discount' ? -amount : amount
-  }
-
-  const pickupAdjustment = calculatePickupAdjustment()
+  const pickupAdjustment = deliveryOption !== 'pickup' || !shopDeliveryConfig ? 0 : ruleAdjustment(
+    { type: shopDeliveryConfig.pickup_adjustment_type as string, value: shopDeliveryConfig.pickup_adjustment_value as string, valueType: shopDeliveryConfig.pickup_value_type as string },
+    totalPrice || 0,
+  )
 
   const getPaymentAdjustmentBadge = (method: PaymentMethod): { label: string; color: string } | null => {
     if (!shopPaymentConfig) return null
@@ -993,7 +986,7 @@ export default function CheckoutPage() {
 
       if (paymentMethod === 'asaas_pix') {
         if (response.pix_code) {
-          const newPixData = { code: response.pix_code, expiresAt: response.pix_expires_at ?? null, orderId: String(orderId) }
+          const newPixData = { code: response.pix_code, expiresAt: response.pix_expires_at ?? null, orderId: String(orderId), orderToken: response.order_token }
           setPixData(newPixData)
           try { sessionStorage.setItem('pix_pending', JSON.stringify(newPixData)) } catch {}
           setIsSubmitting(false)
@@ -1002,13 +995,13 @@ export default function CheckoutPage() {
         // PIX gerado sem código, pedido criado mas geração de PIX falhou
         toast.warning('Pedido criado! Houve um problema ao gerar o código PIX. Entre em contato com a loja para combinar o pagamento.')
         setOrderCompleted(true)
-        if (orderId) router.push(`/${storeSlug}/meus-pedidos/${orderId}`)
+        if (orderId) router.push(orderPath(`/${storeSlug}/meus-pedidos/${orderId}`, response.order_token))
         return
       }
 
       if (scheduleActive && scheduledFor) setScheduledLabel(describeSchedule(scheduledFor))
       setOrderCompleted(true)
-      if (orderId) setTimeout(() => router.push(`/${storeSlug}/meus-pedidos/${orderId}`), 3500)
+      if (orderId) setTimeout(() => router.push(orderPath(`/${storeSlug}/meus-pedidos/${orderId}`, response.order_token)), 3500)
     } catch (error: any) {
       console.error('Erro ao enviar pedido:', error)
       const data = error.response?.data
@@ -1125,8 +1118,8 @@ export default function CheckoutPage() {
     return <OrderSuccessScreen onComplete={() => {}} scheduledLabel={scheduledLabel || undefined} />
   }
 
-  if (pixPaidOrderId) {
-    return <PixSuccessScreen onComplete={() => router.push(`/${storeSlug}/meus-pedidos/${pixPaidOrderId}`)} />
+  if (pixPaidOrderPath) {
+    return <PixSuccessScreen onComplete={() => router.push(pixPaidOrderPath)} />
   }
 
   if (pixData) {
@@ -1135,10 +1128,11 @@ export default function CheckoutPage() {
         pixCode={pixData.code}
         expiresAt={pixData.expiresAt}
         orderId={pixData.orderId}
+        orderToken={pixData.orderToken}
         shopSlug={storeSlug}
         onPaymentConfirmed={() => {
           setPixData(null)
-          setPixPaidOrderId(pixData.orderId)
+          setPixPaidOrderPath(orderPath(`/${storeSlug}/meus-pedidos/${pixData.orderId}`, pixData.orderToken))
         }}
       />
     )
@@ -1287,7 +1281,7 @@ export default function CheckoutPage() {
                             <img
                               src={item.image}
                               alt={item.name}
-                              className="h-16 w-16 rounded-md object-cover bg-[#F0EFEB]"
+                              className="h-16 w-16 rounded-md object-contain bg-[#F0EFEB]"
                             />
                           ) : (
                             <div className="h-16 w-16 rounded-md border border-[#E5E2DD] flex items-center justify-center">

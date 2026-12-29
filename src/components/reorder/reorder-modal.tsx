@@ -88,7 +88,7 @@ export function ReorderModal({
                   }`}
                 >
                   {image ? (
-                    <img src={image} alt={name} className="w-full h-full object-cover" />
+                    <img src={image} alt={name} className="w-full h-full object-contain bg-[#F0EFEB]" />
                   ) : (
                     <div className="w-full h-full bg-[#F0EFEB] flex items-center justify-center">
                       <ShoppingCart className="w-4 h-4 text-gray-300" />

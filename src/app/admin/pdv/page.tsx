@@ -600,9 +600,14 @@ export default function PDVPage() {
     setCouponDiscount(discount);
   }, [cartTotal, appliedCoupon]);
 
-  const orderTotal = Math.max(cartTotal - couponDiscount + paymentAdjustment + deliveryFee, 0);
+  // Desconto/acréscimo de retirada: a API aplica em todo pedido sem entrega (retirada, balcão e mesa)
+  const pickupAdj = !orderType || (orderType === "delivery" && !isTableOrder) ? 0 : ruleAdjustment(
+    { type: deliveryConfig?.pickup_adjustment_type, value: deliveryConfig?.pickup_adjustment_value, valueType: deliveryConfig?.pickup_value_type },
+    cartTotal,
+  );
+  const orderTotal = Math.max(cartTotal - couponDiscount + paymentAdjustment + deliveryFee + pickupAdj, 0);
   // Valor a dividir entre as 2 formas: o pedido sem acréscimo/desconto de forma de pagamento
-  const splitBase = Math.max(cartTotal - couponDiscount + deliveryFee, 0);
+  const splitBase = Math.max(cartTotal - couponDiscount + deliveryFee + pickupAdj, 0);
   const splitAdjustFor = (method: SplitMethod, amount: number) => {
     const attrs = paymentMethodsData?.data?.attributes as Record<string, unknown> | undefined;
     if (!attrs) return 0;
@@ -1447,13 +1452,13 @@ export default function PDVPage() {
                         className="flex items-start gap-3 p-3 border border-[#E5E2DD] rounded-md hover:bg-[#FAF9F7] transition-colors"
                       >
                         {item.image_url && (
-                          <div className="w-11 h-11 relative flex-shrink-0 rounded-md overflow-hidden">
+                          <div className="w-11 h-11 relative flex-shrink-0 rounded-md overflow-hidden bg-[#F0EFEB]">
                             <Image
                               src={item.image_url}
                               alt={item.name}
                               fill
                               sizes="44px"
-                              className="object-cover"
+                              className="object-contain"
                             />
                           </div>
                         )}
@@ -1611,6 +1616,12 @@ export default function PDVPage() {
                       <div className="flex justify-between items-center text-sm text-muted-foreground">
                         <span>Taxa de entrega:</span>
                         <span className="font-medium">Calculando...</span>
+                      </div>
+                    )}
+                    {pickupAdj !== 0 && (
+                      <div className={`flex justify-between items-center text-sm ${pickupAdj < 0 ? "text-green-600" : "text-orange-600"}`}>
+                        <span>{pickupAdj < 0 ? "Desc." : "Acresc."} retirada:</span>
+                        <span>{pickupAdj < 0 ? "- " : "+ "}{formatPrice(Math.abs(pickupAdj))}</span>
                       </div>
                     )}
                     {paymentAdjustment !== 0 && (

@@ -171,7 +171,12 @@ export async function generateCatalogPdf(
         try {
           const imgData = await loadImageAsBase64(attrs.image_url);
           if (imgData) {
-            doc.addImage(imgData, "JPEG", margin, y, 20, 20);
+            // cabe inteira no quadrado de 20mm, sem esticar nem cortar
+            const { width, height } = doc.getImageProperties(imgData);
+            const scale = 20 / Math.max(width, height);
+            const w = width * scale;
+            const h = height * scale;
+            doc.addImage(imgData, "JPEG", margin + (20 - w) / 2, y + (20 - h) / 2, w, h);
           }
         } catch {
           // Skip image on error

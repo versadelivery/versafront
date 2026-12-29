@@ -143,11 +143,11 @@ export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogPr
 
         {/* ── Imagem direita ── */}
         <div
-          className="relative w-20 sm:w-28 flex-shrink-0 overflow-hidden"
+          className="relative aspect-square w-20 sm:w-28 self-center flex-shrink-0 overflow-hidden"
           style={{ backgroundColor: theme.subtleBg }}
         >
           {firstImage ? (
-            <img src={firstImage} alt="" className="w-full h-full object-cover" />
+            <img src={firstImage} alt="" className="absolute inset-0 w-full h-full object-contain" />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
               <RotateCcw className="w-8 h-8 opacity-20" style={{ color: theme.text }} />

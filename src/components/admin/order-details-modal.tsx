@@ -417,11 +417,6 @@ export default function OrderDetailsModal({
         const itemChange: any = { id: editedItem.id };
         let hasChange = false;
 
-        if (Number(editedItem.price) !== Number(originalItem.price)) {
-          itemChange.price = editedItem.price;
-          hasChange = true;
-        }
-
         // A API só grava weight_confirmed junto com o peso, então confirmar sem mudar o peso também envia o peso
         const confirmedNow = !!editedItem.weight_confirmed && !originalItem.weight_confirmed;
         if (isWeightItem(editedItem) && (Number(editedItem.weight) !== Number(originalItem.weight) || confirmedNow)) {
@@ -480,7 +475,6 @@ export default function OrderDetailsModal({
         changes.new_items = newItemsToAdd.map((ni: any) => ({
           catalog_item_id: ni.catalog_item_id,
           quantity: ni.quantity,
-          price: ni.price,
           extras_ids: ni.extras_ids || [],
           prepare_methods_ids: ni.prepare_methods_ids || [],
           selected_shared_complements_ids: ni.selected_shared_complements_ids || [],
@@ -936,18 +930,7 @@ export default function OrderDetailsModal({
           updated.total = newValue as number;
         }
       } else if (type === 'item') {
-        if (field.startsWith('price_')) {
-          const itemId = field.replace('price_', '');
-          const newItems = [...updated.items];
-          const itemIndex = newItems.findIndex((item: any) => item.id === itemId);
-          if (itemIndex !== -1) {
-            newItems[itemIndex] = {
-              ...newItems[itemIndex],
-              price: (newValue as number) / newItems[itemIndex].quantity,
-            };
-            updated.items = newItems;
-          }
-        } else if (field.startsWith('quantity_')) {
+        if (field.startsWith('quantity_')) {
           const itemId = field.replace('quantity_', '');
           const newItems = [...updated.items];
           const itemIndex = newItems.findIndex((item: any) => item.id === itemId);
@@ -1545,7 +1528,7 @@ export default function OrderDetailsModal({
                         <img
                           src={item.image}
                           alt={item.name}
-                          className="w-14 h-14 object-cover rounded-md bg-[#F0EFEB] flex-shrink-0"
+                          className="w-14 h-14 object-contain rounded-md bg-[#F0EFEB] flex-shrink-0"
                           onError={(e: any) => {
                             e.currentTarget.style.display = 'none';
                           }}
@@ -1940,7 +1923,7 @@ export default function OrderDetailsModal({
                                 <img
                                   src={item.attributes.image_url}
                                   alt={item.attributes.name}
-                                  className="w-10 h-10 object-cover rounded-md bg-[#F0EFEB]"
+                                  className="w-10 h-10 object-contain rounded-md bg-[#F0EFEB]"
                                 />
                               )}
                               <span className="text-sm font-medium text-gray-900">

@@ -77,11 +77,19 @@ function getShopFromStorage(): any {
 
 // ─── Price calculator ─────────────────────────────────────────────────────────
 
-// Peso da etiqueta (weight_total) é o de todas as unidades: o carrinho guarda o peso por unidade
-function unitWeight(attrs: CustomerOrderItem["attributes"]): number {
-  const weight = Number(attrs.weight) || 0
+// Repete o peso que o cliente PEDIU (não o conferido na balança), dentro dos limites atuais do item.
+// Peso de etiqueta (weight_total) é o de todas as unidades: o carrinho guarda o peso por unidade.
+function unitWeight(catalogItem: CatalogItem, attrs: CustomerOrderItem["attributes"]): number {
+  const extra = attrs as { weight_total?: boolean; requested_weight?: string | number | null; requested_weight_total?: boolean }
+  const requested = Number(extra.requested_weight) || 0
+  const total = requested ? extra.requested_weight_total : extra.weight_total
   const quantity = Number(attrs.quantity) || 1
-  return (attrs as { weight_total?: boolean }).weight_total && quantity > 1 ? Math.round((weight / quantity) * 1000) / 1000 : weight
+  let weight = requested || Number(attrs.weight) || 0
+  if (total && quantity > 1) weight = Math.round((weight / quantity) * 1000) / 1000
+  const a = catalogItem.attributes as { item_type?: string; min_weight?: string | number | null; max_weight?: string | number | null }
+  const min = Number(a.min_weight) || (a.item_type === "weight_per_g" ? 100 : 0.1)
+  const max = Number(a.max_weight) || Infinity
+  return Math.min(Math.max(weight, min), max)
 }
 
 // Mesma conta do detalhe do produto e da API (CalculateTotal): (base + adicionais + complementos + etapas) × quantidade.
@@ -114,7 +122,7 @@ function calcTotalPrice(
 
   return lineTotal({
     basePrice: base,
-    weight: isWeight && attrs.weight ? unitWeight(attrs) : undefined,
+    weight: isWeight && attrs.weight ? unitWeight(catalogItem, attrs) : undefined,
     extras,
     complements,
     steps,
@@ -169,7 +177,7 @@ function toCartItem(catalogItem: CatalogItem, attrs: CustomerOrderItem["attribut
     ...catalogItem,
     cartId: crypto.randomUUID(),
     quantity: attrs.quantity,
-    weight: isWeight && attrs.weight ? unitWeight(attrs) : undefined,
+    weight: isWeight && attrs.weight ? unitWeight(catalogItem, attrs) : undefined,
     selectedExtras: validExtras,
     selectedMethods: validMethods,
     selectedOptions: validOptions,

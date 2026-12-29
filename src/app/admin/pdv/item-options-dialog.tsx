@@ -430,13 +430,13 @@ export function ItemOptionsDialog({
         <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-white">
           {/* Imagem do produto */}
           {wizard && current > 0 ? null : attrs.image_url ? (
-            <div className="relative h-32 w-full border-b border-neutral-200 bg-neutral-100 sm:h-48 [@media(max-height:700px)]:hidden">
+            <div className="relative mx-auto aspect-square h-40 border-b border-neutral-200 bg-neutral-100 sm:h-48 [@media(max-height:700px)]:hidden">
               <Image
                 src={attrs.image_url}
                 alt={attrs.name}
                 fill
                 sizes="640px"
-                className="object-cover"
+                className="object-contain"
               />
               {hasDiscount && (
                 <div className="absolute top-3 right-3">

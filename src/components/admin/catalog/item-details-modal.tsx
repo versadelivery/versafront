@@ -140,13 +140,13 @@ export function ItemDetailsModal({ id, isOpen, onClose }: ItemDetailsModalProps)
         <div className="flex-1 overflow-y-auto overflow-x-hidden bg-[#FAF9F7]">
           {/* Imagem */}
           {hasImage && (
-            <div className="relative h-48 w-full bg-[#F0EFEB]">
+            <div className="relative mx-auto aspect-square w-full max-w-[min(20rem,45svh)] bg-[#F0EFEB]">
               <Image
                 src={fixImageUrl(attrs.image_url) || ''}
                 alt={attrs.name}
                 fill
                 sizes="640px"
-                className="object-cover"
+                className="object-contain"
                 unoptimized
               />
             </div>

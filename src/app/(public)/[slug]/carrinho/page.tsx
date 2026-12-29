@@ -292,7 +292,7 @@ export default function CartPage() {
                         <div className="flex items-start gap-3.5">
                           <div className="w-14 h-14 sm:w-16 sm:h-16 bg-[#F0EFEB] rounded-md overflow-hidden flex-shrink-0">
                             {attrs.image_url ? (
-                              <img src={attrs.image_url} alt={attrs.name} className="w-full h-full object-cover" />
+                              <img src={attrs.image_url} alt={attrs.name} className="w-full h-full object-contain" />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
                                 <Utensils className="w-5 h-5 text-gray-300" />

@@ -21,7 +21,7 @@ export function CategoryThumb({ name, src, file, className, iconClassName }: { n
   return (
     <span className={cn("relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#F0EFEB]", className)}>
       {shown ? (
-        <Image src={shown} alt={name} fill sizes="64px" className="object-cover" loading="lazy" unoptimized />
+        <Image src={shown} alt={name} fill sizes="64px" className="object-contain" loading="lazy" unoptimized />
       ) : (
         <Icon aria-hidden="true" strokeWidth={1.5} className={cn("size-1/2 text-muted-foreground/40", iconClassName)} />
       )}

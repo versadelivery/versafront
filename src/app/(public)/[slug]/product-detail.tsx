@@ -406,12 +406,12 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
           )}
 
           {/* Hero image */}
-          <div className={cn("relative w-full bg-gray-100", hasSteps ? "aspect-[16/9] max-h-[26svh] sm:max-h-[30svh]" : "aspect-[16/10] max-h-[26svh] sm:aspect-[4/3] sm:max-h-none", (!showHeader || !attributes.image_url) && "hidden")}>
+          <div className={cn("relative mx-auto aspect-square w-full max-w-[55svh] shrink-0 bg-gray-100", (!showHeader || !attributes.image_url) && "hidden")}>
             {attributes.image_url ? (
               <img
                 src={attributes.image_url}
                 alt={attributes.name}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-gray-50">
@@ -436,18 +436,18 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
           </div>
 
           {/* Item info */}
-          <div className={cn("px-5 pt-4 pb-3 sm:pt-5 sm:pb-4", !showHeader && "hidden")}>
+          <div className={cn("px-5 pt-3 pb-2", !showHeader && "hidden")}>
             {wiz.wizard && (
               <div className="mb-2">
                 <StepProgress count={pages.length} current={wiz.current} className="mb-1.5" />
                 <p className="text-xs font-medium text-gray-500">Etapa {wiz.current + 1} de {pages.length}</p>
               </div>
             )}
-            <h2 className="font-tomato text-[22px] font-bold text-gray-900 leading-tight">
+            <h2 className="font-tomato text-xl font-bold text-gray-900 leading-tight">
               {attributes.name}
             </h2>
 
-            <div className="flex items-baseline gap-2.5 mt-2">
+            <div className="flex items-baseline gap-2.5 mt-1">
               <span className="text-base font-medium text-gray-900">
                 {hasStartingPrice ? `A partir de ${formatPrice(startingPrice)}` : formatPrice(hasDiscount ? attributes.price_with_discount! : attributes.price)}
               </span>
@@ -464,13 +464,13 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             </div>
 
             {attributes.description && (
-              <p className="mt-2 sm:mt-3 text-sm text-gray-500 leading-relaxed line-clamp-3 [@media(max-height:700px)]:line-clamp-2 sm:line-clamp-none">
+              <p className="mt-1.5 text-sm text-gray-500 leading-snug line-clamp-3 [@media(max-height:700px)]:line-clamp-2 sm:line-clamp-none">
                 {attributes.description}
               </p>
             )}
 
             {freeDeliveryDetail && (
-              <p className="mt-3 text-xs font-medium text-[#006B33]">{freeDeliveryDetail}</p>
+              <p className="mt-1.5 text-xs font-medium text-[#006B33]">{freeDeliveryDetail}</p>
             )}
           </div>
 
@@ -479,8 +479,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Weight picker */}
             {isWeightBased && (
-              <div id="site-pg-weight" className={pgClass("weight", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
-                <div className="px-5 py-3 sm:py-4">
+              <div id="site-pg-weight" className={pgClass("weight", "border-t-4 border-[#E5E2DD]")}>
+                <div className="px-5 py-2.5">
                   <div className="flex items-center justify-between mb-2 sm:mb-3">
                     <h3 className="font-tomato text-base font-bold text-gray-900">
                       Quanto você gostaria?
@@ -521,8 +521,8 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
               attributes.steps.data.map(step => {
                 const isRequired = step.attributes.required !== false;
                 return (
-                  <div key={step.id} id={"site-pg-step:" + step.id} className={pgClass("step:" + step.id, "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
-                    <div className="px-5 py-3 sm:py-4">
+                  <div key={step.id} id={"site-pg-step:" + step.id} className={pgClass("step:" + step.id, "border-t-4 border-[#E5E2DD]")}>
+                    <div className="px-5 py-2.5">
                       <div className="flex items-center justify-between mb-1">
                         <h3 className="font-tomato text-base font-bold text-gray-900">{step.attributes.name}</h3>
                         <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-md">
@@ -532,7 +532,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                       {step.attributes.description?.trim() && (
                         <p className="text-sm text-gray-600 mb-1">{step.attributes.description}</p>
                       )}
-                      <p className="text-sm text-gray-400 mb-4">Selecione 1 opção</p>
+                      <p className="text-sm text-gray-400 mb-1">Selecione 1 opção</p>
                       <div className="space-y-0">
                         {step.attributes.options.data.map((option, idx) => {
                           const optionPrice = parseFloat(option.attributes.price || '0');
@@ -551,7 +551,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                                 });
                                 if (!deselect) wiz.advanceFrom("step:" + step.id);
                               }}
-                              className={`flex items-center justify-between gap-3 py-3 sm:py-3.5 cursor-pointer ${
+                              className={`flex items-center justify-between gap-3 py-3 cursor-pointer ${
                                 idx < step.attributes.options.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                               }`}
                             >
@@ -581,15 +581,15 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Prepare Methods */}
             {hasMethods && (
-              <div id="site-pg-methods" className={pgClass("methods", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
-                <div className="px-5 py-3 sm:py-4">
+              <div id="site-pg-methods" className={pgClass("methods", "border-t-4 border-[#E5E2DD]")}>
+                <div className="px-5 py-2.5">
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="font-tomato text-base font-bold text-gray-900">Modo de Preparo</h3>
                     <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-md">
                       Opcional
                     </span>
                   </div>
-                  <p className="text-sm text-gray-400 mb-4">{prepareMethodsLimit ? `Selecione até ${prepareMethodsLimit} modo(s)` : 'Selecione como deseja'}</p>
+                  <p className="text-sm text-gray-400 mb-1">{prepareMethodsLimit ? `Selecione até ${prepareMethodsLimit} modo(s)` : 'Selecione como deseja'}</p>
                   <div className="space-y-0">
                     {attributes.prepare_method.data.map((method, idx) => (
                       <div
@@ -597,7 +597,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                         onClick={() =>
                           togglePrepareMethod(method.id)
                         }
-                        className={`flex items-center gap-3 py-3 sm:py-3.5 cursor-pointer ${
+                        className={`flex items-center gap-3 py-3 cursor-pointer ${
                           idx < attributes.prepare_method.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                         }`}
                       >
@@ -612,15 +612,15 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
 
             {/* Extras */}
             {hasExtras && (
-              <div id="site-pg-extras" className={pgClass("extras", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
-                <div className="px-5 py-3 sm:py-4">
+              <div id="site-pg-extras" className={pgClass("extras", "border-t-4 border-[#E5E2DD]")}>
+                <div className="px-5 py-2.5">
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="font-tomato text-base font-bold text-gray-900">Adicionais</h3>
                     <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-md">
                       Opcional
                     </span>
                   </div>
-                  <p className="text-sm text-gray-400 mb-4">Selecione os itens que deseja</p>
+                  <p className="text-sm text-gray-400 mb-1">Selecione os itens que deseja</p>
                   <div className="space-y-0">
                     {attributes.extra.data.map((extra, idx) => (
                       <div
@@ -632,7 +632,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                               : [...prev, extra.id]
                           )
                         }
-                        className={`flex items-center justify-between py-3 sm:py-3.5 cursor-pointer ${
+                        className={`flex items-center justify-between py-3 cursor-pointer ${
                           idx < attributes.extra.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                         }`}
                       >
@@ -653,15 +653,15 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             {/* Shared Complements */}
             {attributes.shared_complements?.data?.length > 0 &&
               attributes.shared_complements.data.map((group, groupIdx) => (
-                <div key={group.id} id={groupIdx === 0 ? "site-pg-shared" : undefined} className={pgClass("shared", "border-t-4 sm:border-t-[6px] border-[#E5E2DD]")}>
-                  <div className="px-5 py-3 sm:py-4">
+                <div key={group.id} id={groupIdx === 0 ? "site-pg-shared" : undefined} className={pgClass("shared", "border-t-4 border-[#E5E2DD]")}>
+                  <div className="px-5 py-2.5">
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-tomato text-base font-bold text-gray-900">{group.attributes.name}</h3>
                       <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-md">
                         Opcional
                       </span>
                     </div>
-                    <p className="text-sm text-gray-400 mb-4">Selecione os itens que deseja</p>
+                    <p className="text-sm text-gray-400 mb-1">Selecione os itens que deseja</p>
                     <div className="space-y-0">
                       {group.attributes.options.map((option, idx) => (
                         <div
@@ -673,7 +673,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                                 : [...prev, option.id.toString()]
                             )
                           }
-                          className={`flex items-center justify-between py-3 sm:py-3.5 cursor-pointer ${
+                          className={`flex items-center justify-between py-3 cursor-pointer ${
                             idx < group.attributes.options.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                           }`}
                         >
@@ -724,7 +724,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             {!isWeightBased && (
               <div className="flex items-center rounded-full border border-gray-300 overflow-hidden flex-shrink-0">
                 <button
-                  className="h-10 w-10 flex items-center justify-center hover:bg-gray-50 disabled:opacity-30 transition-colors cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center hover:bg-gray-50 disabled:opacity-30 transition-colors cursor-pointer"
                   onClick={() => setQuantity(prev => Math.max(1, prev - 1))}
                   disabled={quantity <= 1}
                 >
@@ -732,7 +732,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                 </button>
                 <span className="w-8 text-center font-bold text-base text-gray-900">{quantity}</span>
                 <button
-                  className="h-10 w-10 flex items-center justify-center hover:bg-gray-50 transition-colors cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center hover:bg-gray-50 transition-colors cursor-pointer"
                   onClick={() => setQuantity(prev => prev + 1)}
                 >
                   <Plus className="h-4 w-4 text-gray-700" />

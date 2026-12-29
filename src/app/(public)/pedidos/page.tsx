@@ -4,6 +4,7 @@ import { formatPayments, paymentsOf } from '@/lib/split-payment'
 import React, { useEffect, useState } from 'react';
 import { useRouter } from "next/navigation";
 import { getOrdersByPhone } from "@/services/order-service";
+import { orderPath } from "@/lib/order-token";
 import { CustomerOrder } from "@/types/order";
 import { useCustomerOrdersWebSocket } from "@/hooks/use-customer-orders-websocket";
 import { formatCurrency } from "@/lib/utils";
@@ -270,7 +271,7 @@ export default function OrdersPage() {
                       size="sm"
                       variant="ghost"
                       className="text-sm font-semibold text-primary hover:text-primary hover:bg-primary/5 flex-shrink-0 px-3 h-9"
-                      onClick={() => router.push(`/pedidos/${order.id}`)}
+                      onClick={() => router.push(orderPath(`/pedidos/${order.id}`, order.attributes.public_token))}
                     >
                       Detalhes
                       <ArrowRight className="w-4 h-4 ml-1" />
