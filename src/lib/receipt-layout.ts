@@ -47,10 +47,15 @@ export interface ReceiptRenderOptions {
   legacyVisibility?: LegacyVisibilityFlags;
 }
 
+// Iguais no web, no app e no conector (receipt.py). Enchem o papel com letra de 9 pontos de largura
+// no médio e 7 no pequeno (1 ponto = 1/8 mm). Menos colunas = letra maior em todos os caminhos.
 const PAPER_COLUMNS: Record<PaperWidthMm, Record<BlockFontSize, number>> = {
-  80: { medium: 48, small: 64 },
-  58: { medium: 32, small: 42 },
+  80: { medium: 62, small: 80 },
+  58: { medium: 41, small: 53 },
 };
+
+// Altura da letra em pontos, para fonte monoespaçada com avanço de 0,6 em.
+export const RECEIPT_FONT_DOTS: Record<BlockFontSize, number> = { medium: 15, small: 11.6 };
 
 const PAYMENT_LABELS: Record<string, string> = {
   cash: 'Dinheiro',
@@ -129,7 +134,8 @@ export function wrapWords(text: string, maxCols: number, indent = ''): string[] 
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const available = Math.max(4, maxCols - indent.length);
-  const words = clean.split(' ');
+  // "R$ 10,00" conta como uma palavra só: o valor nunca se parte entre duas linhas.
+  const words = clean.match(/(?:\S*R\$ )?\S+/g) ?? [];
   const out: string[] = [];
   let current = '';
 
@@ -184,7 +190,7 @@ interface ItemTableSpec {
   subIndent: string;
 }
 
-function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm): ItemTableSpec {
+function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm, items: any[]): ItemTableSpec {
   const activeSizes: BlockFontSize[] = (
     ['item_quantity_unit', 'item_name', 'item_unit_price', 'item_total_price'] as const
   )
@@ -211,10 +217,13 @@ function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm): Ite
       subIndent: showQty ? '    ' : '',
     };
   }
-  const qtyW = showQty ? (cols < 46 ? 5 : 6) : 0;
-  const unitW = showUnit ? 10 : 0;
+  // As colunas de valor crescem com o maior valor do pedido, para ele nunca passar da margem.
+  const longest = (min: number, lengthOf: (item: any) => number) =>
+    Math.max(min, ...items.map((raw) => lengthOf(unwrapAttrs(raw))));
+  const qtyW = showQty ? 6 : 0;
+  const unitW = showUnit ? longest(10, (i) => formatMoneyPlain(i.price_with_discount || i.price).length + 3) : 0;
   const unitGap = showUnit ? 1 : 0;
-  const totalW = showTotal ? (cols < 46 ? 7 : 8) : 0;
+  const totalW = showTotal ? longest(8, (i) => formatMoneyPlain(i.total_price).length) : 0;
   const totalGap = showTotal ? 1 : 0;
   const descW = Math.max(10, cols - qtyW - unitGap - unitW - totalGap - totalW);
   return {
@@ -235,8 +244,7 @@ function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm): Ite
 function emitTableHeader(linesOut: ReceiptRenderLine[], spec: ItemTableSpec) {
   let headerText = '';
   if (spec.showQty) {
-    const label = spec.qtyW <= 5 ? 'UNID' : 'UNID.';
-    headerText += label.padEnd(spec.qtyW, ' ');
+    headerText += 'UNID.'.padEnd(spec.qtyW, ' ');
   }
   headerText += 'DESCRIÇÃO'.padEnd(spec.descW, ' ');
   if (spec.showUnit) {
@@ -657,7 +665,7 @@ export function buildReceiptLines(
   }
 
   const items: any[] = Array.isArray(attrs.items?.data) ? attrs.items.data : Array.isArray(attrs.items) ? attrs.items : [];
-  const tableSpec = itemTableSpec(blocks, paperWidthMm);
+  const tableSpec = itemTableSpec(blocks, paperWidthMm, items);
   if (lines.length > 0 && items.length > 0) {
     if (blocks.items_title.enabled) {
       const tStyle = withInvertedFallback(blocks.items_title, supportsInverted);
@@ -953,29 +961,27 @@ export function renderReceiptHtml(
   }).join('');
 
   const pageMm = paperWidthMm;
-  const contentMm = paperWidthMm === 58 ? 50 : 72;
-  const medCols = paperWidthMm === 58 ? 32 : 48;
-  // Exact monospace character sizing matching 48/64 cols on 80mm and 32/42 cols on 58mm
-  const medFontPx = paperWidthMm === 58 ? 10.4 : 10.2;
-  const smlFontPx = paperWidthMm === 58 ? 7.9 : 7.65;
+  const medCols = columnsFor(paperWidthMm, 'medium');
+  const smallEm = (RECEIPT_FONT_DOTS.small / RECEIPT_FONT_DOTS.medium).toFixed(4);
+  const printFontMm = RECEIPT_FONT_DOTS.medium / 8;
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pedido #${escapeHtml(order.id)}</title><style>
 @page { size: ${pageMm}mm auto; margin: 2mm 0; }
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-body { width: calc(${medCols}ch + 16px); max-width: 100%; margin: 0 auto; padding: 8px; font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace; font-size: ${medFontPx}px; }
+body { width: calc(${medCols}ch + 16px); max-width: 100%; margin: 0 auto; padding: 8px; font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace; font-size: min(7.9px, (100vw - 16px) / ${(medCols * 0.6).toFixed(1)}); }
 .row { white-space: pre; line-height: 1.24; margin: 0; padding: 0; }
-.sz-m { font-size: ${medFontPx}px; }
-.sz-s { font-size: ${smlFontPx}px; }
+.sz-m { font-size: 1em; }
+.sz-s { font-size: ${smallEm}em; }
 .rule { letter-spacing: 0; overflow: hidden; }
 .ctr { text-align: center; }
 .b { font-weight: 700; }
-.inv { background: #000; color: #fff; padding: 1px 3px; }
-.inv-inline { background: #000; color: #fff; padding: 0 2px; }
+.inv { background: #000; color: #fff; margin: 0 -0.3em; padding: 1px 0.3em; }
+.inv-inline { background: #000; color: #fff; margin: 0 -0.1em; padding: 0 0.1em; }
 .pair { display: flex; justify-content: space-between; gap: 1ch; }
 .lhs { white-space: pre; }
 .rhs { white-space: pre; flex-shrink: 0; }
-@media print { body { width: ${contentMm}mm; padding: 2mm 1mm; } .sz-m { font-size: 9.1px; } .sz-s { font-size: 6.8px; } }
+@media print { body { width: calc(${medCols}ch + 2mm); padding: 2mm 1mm; font-size: ${printFontMm}mm; } }
 </style></head><body>${bodyRows}</body></html>`;
 }
 

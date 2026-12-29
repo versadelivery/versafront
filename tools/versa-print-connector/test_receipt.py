@@ -1,9 +1,12 @@
 import pytest
+import receipt
 from receipt import (
+    BLOCK_ORDER,
     DEFAULT_BLOCKS,
     NO_CENTER_BLOCKS,
     build_receipt,
     build_receipt_lines,
+    columns_for,
     escpos,
     plain_text_receipt,
     resolve_blocks,
@@ -243,7 +246,7 @@ def test_58mm_wraps_without_mid_word_breaks_and_generates_escpos():
     assert "(R$ 10,00/kg)" in text_58
     assert "cada" not in text_58
     for line in text_58.splitlines():
-        assert len(line) <= 42
+        assert len(line) <= 53
     raw_bytes = escpos(build_receipt(job, 384), 384)
     assert raw_bytes.startswith(b"\x1b@")
     assert b"\x1d\x76\x30\x00" in raw_bytes
@@ -300,3 +303,36 @@ def test_weight_item_multi_unit_shows_units_total_and_average_weight():
     assert "01x Frango Individual" in prod_lines
     assert "    Peso: 1,60 kg" in prod_lines
     assert prod_text.count("Peso médio") == 1
+
+
+def test_font_is_smaller_than_the_old_columns(monkeypatch):
+    new = {(w, s): receipt._calibrated_font_px(w, s)[0] for w in (576, 384) for s in ("medium", "small")}
+    monkeypatch.setattr(receipt, "PAPER_COLUMNS", {576: {"medium": 48, "small": 64}, 384: {"medium": 32, "small": 42}})
+    receipt._calibrated_font_px.cache_clear()
+    old = {key: receipt._calibrated_font_px(*key)[0] for key in new}
+    receipt._calibrated_font_px.cache_clear()
+    for key in new:
+        assert new[key] < old[key], (key, old[key], new[key])
+    for width in (576, 384):
+        assert new[(width, "small")] < new[(width, "medium")]
+
+
+@pytest.mark.parametrize("width", [576, 384])
+@pytest.mark.parametrize("font_size", ["medium", "small"])
+def test_large_values_fit_and_never_split(width, font_size):
+    order = sample_order(
+        items=[{"name": "Pizza grande especial da casa com muçarela, calabresa e azeitona", "quantity": 100, "price": 12345.67, "total_price": 123456.78}],
+        total_price=123456.78,
+        payments=[
+            {"payment_method": "cash", "amount": 23456.78},
+            {"payment_method": "credit", "amount": 50000},
+            {"payment_method": "manual_pix", "amount": 50000},
+        ],
+    )
+    blocks = {key: {"font_size": font_size} for key in BLOCK_ORDER}
+    job = {"receipt_mode": "complete", "order": order, "receipt_options": {"blocks": blocks}}
+    text = plain_text_receipt(job, width)
+    assert "123.456,78" in text
+    for line in text.splitlines():
+        assert len(line.lstrip()) <= columns_for(width, font_size), line
+        assert not line.endswith("R$"), line

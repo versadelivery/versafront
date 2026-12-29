@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { PrinterConfig, PrintFontSize, type PaperWidthMm } from '@/services/printer-config';
+import type { PrinterConfig, PrintFontSize, PaperWidthMm } from '@/services/printer-config';
 import {
   buildConfigurableWhatsAppMessage,
   buildReceiptLines,
-  columnsFor,
   plainTextReceipt,
+  RECEIPT_FONT_DOTS,
   renderReceiptHtml,
   type ReceiptOrderInput,
-} from '@/lib/receipt-layout';
+} from '../lib/receipt-layout.ts';
 
 export type ReceiptMode = 'summary' | 'complete';
 export type ReceiptOrder = ReceiptOrderInput;
@@ -75,31 +75,32 @@ export async function downloadOrderReceipt(
     legacyVisibility: configOrVisibility,
   }).split('\n');
 
-  const marginMm = 3;
+  // Mesma área útil da impressora térmica (70 mm no papel de 80, 48 mm no de 58).
+  const marginMm = 5;
   const usableWidth = paperWidthMm - marginMm * 2;
   let totalHeightMm = 8;
   const rowMetrics = renderedLines.map((entry, idx) => {
-    const pt = entry.fontSize === 'small' ? 7.2 : 9.4;
-    const lineH = entry.fontSize === 'small' ? 3.2 : 4.0;
+    const fontMm = RECEIPT_FONT_DOTS[entry.fontSize] / 8;
+    const pt = (fontMm * 72) / 25.4;
+    const lineH = fontMm * 1.24;
     const y = totalHeightMm;
     totalHeightMm += lineH;
-    return { entry, text: textLines[idx] ?? '', pt, lineH, y };
+    return { entry, text: textLines[idx] ?? '', pt, fontMm, lineH, y };
   });
 
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [paperWidthMm, Math.max(60, totalHeightMm + 6)] });
+  // Página mais baixa que larga: o jsPDF inverte as medidas e corta a direita do cupom.
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [paperWidthMm, Math.max(paperWidthMm, totalHeightMm + 6)] });
   for (const row of rowMetrics) {
     pdf.setFont('courier', row.entry.bold ? 'bold' : 'normal');
     pdf.setFontSize(row.pt);
     if (row.entry.inverted) {
       pdf.setFillColor(0, 0, 0);
-      pdf.rect(marginMm, row.y - row.lineH + 1, usableWidth, row.lineH, 'F');
+      pdf.rect(marginMm, row.y - row.fontMm * 0.9, usableWidth, row.lineH, 'F');
       pdf.setTextColor(255, 255, 255);
     } else {
       pdf.setTextColor(0, 0, 0);
     }
-    const cols = columnsFor(paperWidthMm, row.entry.fontSize);
-    const display = row.text.slice(0, cols);
-    pdf.text(display, marginMm, row.y);
+    pdf.text(row.text, marginMm, row.y);
   }
   pdf.save(`pedido-${order.id}-${mode === 'summary' ? 'producao' : 'cliente'}.pdf`);
 }

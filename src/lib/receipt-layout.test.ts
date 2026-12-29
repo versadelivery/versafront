@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   buildConfigurableWhatsAppMessage,
   buildReceiptLines,
   buildSamplePreviewOrder,
   plainTextReceipt,
+  columnsFor,
   renderReceiptHtml,
 } from './receipt-layout.ts';
 import { NO_CENTER_BLOCKS, resolveViaLayout } from './printer-layout-schema.ts';
@@ -190,7 +192,7 @@ test('58mm quebra sem cortar palavras, bloqueia centralizado na linha do item e 
   assert.ok(text58.includes('(R$ 24,00/un)'));
   assert.ok(!text58.includes('cada'));
   for (const line of text58.split('\n')) {
-    assert.ok(line.length <= 42, `Linha excedeu 42 cols em 58mm: "${line}" (${line.length})`);
+    assert.ok(line.length <= 53, `Linha excedeu 53 cols em 58mm: "${line}" (${line.length})`);
   }
 
   const html = renderReceiptHtml(order, 'summary', { paperWidthMm: 80 });
@@ -250,4 +252,47 @@ test('mensagem configurável de WhatsApp/Copiar respeita blocos ligados/desligad
   assert.ok(!custom.includes('Pagamento:'));
   assert.ok(!custom.includes('Obrigado'));
   assert.ok(custom.includes('*Preparo: Corte padrão - Coxa cortada*'));
+});
+
+const BLOCK_KEYS = Object.keys(resolveViaLayout('complete')) as (keyof ReturnType<typeof resolveViaLayout>)[];
+
+test('letra menor: colunas iguais às do conector e HTML no tamanho novo', () => {
+  assert.deepEqual(
+    ([80, 58] as const).map((mm) => [columnsFor(mm, 'medium'), columnsFor(mm, 'small')]),
+    [[62, 80], [41, 53]],
+  );
+  // Antes: 9,1 px (médio) e 6,8 px (pequeno) na impressão.
+  const html = renderReceiptHtml(buildSamplePreviewOrder('delivery'), 'complete', { paperWidthMm: 80 });
+  assert.ok(html.includes('calc(62ch + 2mm); padding: 2mm 1mm; font-size: 1.875mm'));
+  assert.ok(html.includes('.sz-s { font-size: 0.7733em; }'));
+  const connector = readFileSync(new URL('../../tools/versa-print-connector/receipt.py', import.meta.url), 'utf8');
+  assert.ok(connector.includes('576: {"medium": 62, "small": 80}'));
+  assert.ok(connector.includes('384: {"medium": 41, "small": 53}'));
+});
+
+test('valor grande cabe na linha, não se parte e não encosta no nome', () => {
+  const order = {
+    id: 1,
+    attributes: {
+      withdrawal: true,
+      total_price: 123456.78,
+      payments: [
+        { payment_method: 'cash', amount: 23456.78 },
+        { payment_method: 'credit', amount: 50000 },
+        { payment_method: 'manual_pix', amount: 50000 },
+      ],
+      items: [{ name: 'Pizza grande especial da casa com muçarela, calabresa e azeitona', quantity: 100, price: 12345.67, total_price: 123456.78 }],
+    },
+  };
+  for (const paperWidthMm of [80, 58] as const) {
+    for (const font_size of ['medium', 'small'] as const) {
+      const blocks = Object.fromEntries(BLOCK_KEYS.map((key) => [key, { font_size }]));
+      const lines = plainTextReceipt(order, 'complete', { paperWidthMm, blocks }).split('\n');
+      for (const line of lines) {
+        assert.ok(line.trimStart().length <= columnsFor(paperWidthMm, font_size), line);
+        assert.ok(!line.endsWith('R$'), line);
+      }
+      assert.ok(lines.some((line) => / (R\$ )?123\.456,78$/.test(line) && line.startsWith('100x')) || paperWidthMm === 58);
+    }
+  }
 });

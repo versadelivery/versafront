@@ -9,9 +9,11 @@ from functools import lru_cache
 from pathlib import Path
 
 DEFAULT_WIDTH = 576
+# Iguais no web e no app (receipt-layout.ts). A letra é a maior que cabe nas colunas:
+# menos colunas = letra maior.
 PAPER_COLUMNS = {
-    576: {"medium": 48, "small": 64},
-    384: {"medium": 32, "small": 42},
+    576: {"medium": 62, "small": 80},
+    384: {"medium": 41, "small": 53},
 }
 NO_CENTER_BLOCKS = {"item_quantity_unit", "item_name", "item_unit_price", "item_total_price"}
 BLOCK_ORDER = (
@@ -242,7 +244,8 @@ def wrap_words(text, max_cols, indent=""):
     if not clean:
         return []
     available = max(4, max_cols - len(indent))
-    words = clean.split(" ")
+    # "R$ 10,00" conta como uma palavra só: o valor nunca se parte entre duas linhas.
+    words = re.findall(r"(?:\S*R\$ )?\S+", clean)
     lines = []
     current = ""
     for word in words:
@@ -486,7 +489,7 @@ def _emit_item_line(lines_out, qty_text, name_text, right_text, qty_style, name_
             })
 
 
-def _item_table_spec(blocks, paper_width):
+def _item_table_spec(blocks, paper_width, items):
     active_sizes = [
         blocks[k]["font_size"]
         for k in ("item_quantity_unit", "item_name", "item_unit_price", "item_total_price")
@@ -512,10 +515,12 @@ def _item_table_spec(blocks, paper_width):
             "total_w": 0,
             "sub_indent": "    " if show_qty else "",
         }
-    qty_w = (5 if cols < 46 else 6) if show_qty else 0
-    unit_w = 10 if show_unit else 0
+    # As colunas de valor crescem com o maior valor do pedido, para ele nunca passar da margem.
+    rows = [unwrap(raw) for raw in items]
+    qty_w = 6 if show_qty else 0
+    unit_w = max([10] + [len(money_plain(i.get("price_with_discount") or i.get("price"))) + 3 for i in rows]) if show_unit else 0
     unit_gap = 1 if show_unit else 0
-    total_w = (7 if cols < 46 else 8) if show_total else 0
+    total_w = max([8] + [len(money_plain(i.get("total_price"))) for i in rows]) if show_total else 0
     total_gap = 1 if show_total else 0
     desc_w = max(10, cols - qty_w - unit_gap - unit_w - total_gap - total_w)
     return {
@@ -536,8 +541,7 @@ def _item_table_spec(blocks, paper_width):
 def _emit_table_header(lines_out, spec):
     parts = []
     if spec["show_qty"]:
-        label = "UNID" if spec["qty_w"] <= 5 else "UNID."
-        parts.append(label.ljust(spec["qty_w"]))
+        parts.append("UNID.".ljust(spec["qty_w"]))
     parts.append("DESCRIÇÃO".ljust(spec["desc_w"]))
     if spec["show_unit"]:
         parts.append(" " + "$ / un".rjust(spec["unit_w"]))
@@ -714,7 +718,7 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
         _emit_wrapped(lines, f"Entregador: {delivery_person}", blocks["delivery_person"], paper_width, supports_inverted=supports_inverted)
 
     items = order.get("items", {}).get("data", []) if isinstance(order.get("items"), dict) else (order.get("items") or [])
-    table_spec = _item_table_spec(blocks, paper_width)
+    table_spec = _item_table_spec(blocks, paper_width, items)
     if lines and items:
         if blocks["items_title"]["enabled"]:
             t_style = _apply_inverted_fallback(blocks["items_title"], supports_inverted)
@@ -942,7 +946,7 @@ def plain_text_receipt(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
             gap = max(1, cols - len(left) - len(right))
             rows.append(f"{left}{' ' * gap}{right}")
         elif entry["centered"]:
-            rows.append(left.center(cols).rstrip())
+            rows.append(" " * ((cols - len(left)) // 2) + left)
         else:
             rows.append(left)
     return "\n".join(rows)
@@ -958,7 +962,8 @@ def _calibrated_font_px(paper_width, font_size):
     usable = width - 2 * margin
     best = 12
     for size in range(10, 36):
-        fnt = ImageFont.truetype(REGULAR_FONT, size)
+        # Motor básico fixo: com o outro (raqm), a mesma fonte mede diferente e a letra varia entre PCs.
+        fnt = ImageFont.truetype(REGULAR_FONT, size, layout_engine=ImageFont.Layout.BASIC)
         if fnt.getlength("0" * cols) <= usable:
             best = size
         else:
@@ -978,7 +983,7 @@ def _render_svg(lines, width):
     y = 8
     svg_parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="__H__">', '<rect width="100%" height="100%" fill="white"/>']
     for entry in lines:
-        px = 15 if entry["font_size"] == "small" else 20
+        px = 11.6 if entry["font_size"] == "small" else 15
         if entry["kind"] == "rule":
             row_h = int(px * 1.1)
             mid_y = y + row_h // 2
@@ -989,8 +994,9 @@ def _render_svg(lines, width):
         row_h = int(px * 1.24) + (6 if has_inv else 2)
         if entry["inverted"]:
             svg_parts.append(f'<rect x="{margin}" y="{y}" width="{width - 2 * margin}" height="{row_h - 1}" fill="black"/>')
-        left_text = "".join(s["text"] for s in entry["segments"])
-        right_text = entry["right"]["text"] if entry["right"] else ""
+        # Espaço normal repetido some no SVG e desmonta as colunas.
+        left_text = "".join(s["text"] for s in entry["segments"]).replace(" ", "\u00a0")
+        right_text = entry["right"]["text"].replace(" ", "\u00a0") if entry["right"] else ""
         text_y = y + px + (2 if has_inv else 0)
         fill = "white" if entry["inverted"] else "black"
         weight = 700 if entry["bold"] else 400
@@ -1020,7 +1026,7 @@ def pillow_pixels(lines, _height_hint, paper_width=DEFAULT_WIDTH):
         key = (font_size, bold)
         if key not in fonts:
             px, margin = _calibrated_font_px(width, font_size)
-            fonts[key] = (ImageFont.truetype(BOLD_FONT if bold else REGULAR_FONT, px), px, margin)
+            fonts[key] = (ImageFont.truetype(BOLD_FONT if bold else REGULAR_FONT, px, layout_engine=ImageFont.Layout.BASIC), px, margin)
         return fonts[key]
 
     layout = []

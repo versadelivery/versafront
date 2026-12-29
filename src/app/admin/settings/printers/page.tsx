@@ -32,6 +32,7 @@ import { usePrinterConfig } from '@/hooks/use-printer-config';
 import {
   buildConfigurableWhatsAppMessage,
   buildSamplePreviewOrder,
+  columnsFor,
   renderReceiptHtml,
   type PreviewScenarioKey,
 } from '@/lib/receipt-layout';
@@ -603,7 +604,7 @@ export default function PrinterSettingsPage() {
                     )}
                   />
                   <p className="mt-2.5 text-center text-[11px] text-muted-foreground">
-                    {previewWidth === 80 ? '80 mm: Médio 48 cols · Pequeno 64 cols' : '58 mm: Médio 32 cols · Pequeno 42 cols'}
+                    {`${previewWidth} mm: Médio ${columnsFor(previewWidth, 'medium')} cols · Pequeno ${columnsFor(previewWidth, 'small')} cols`}
                   </p>
                 </div>
               )}
