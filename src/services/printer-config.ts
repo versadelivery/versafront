@@ -40,7 +40,7 @@ export const CONNECTOR_WINDOWS_URL =
 export const CONNECTOR_LINUX_URL = '/downloads/versa-print-connector-linux.tar.gz';
 
 export type PrintAutomation = 'manual' | 'automatic';
-export type PrintFontSize = BlockFontSize;
+export type PrintFontSize = Exclude<BlockFontSize, 'large'>;
 export type PrintTrigger = string;
 export type PrintTarget = 'desktop' | 'mobile_bluetooth';
 export interface PrinterConfig {
@@ -114,6 +114,8 @@ export async function updatePrinterConfig(config: PrinterConfig): Promise<Printe
   void _mdcv;
   void _dur;
   void _mbc;
-  const response = await api.put('/shop_printer_configs', { shop_printer_config: payload });
+  const response = await api.put('/shop_printer_configs', {
+    shop_printer_config: { ...payload, supports_large_font: true },
+  });
   return resolvePrinterConfig(response.data.data.attributes);
 }

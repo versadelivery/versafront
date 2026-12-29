@@ -1,4 +1,4 @@
-export type BlockFontSize = 'small' | 'medium';
+export type BlockFontSize = 'small' | 'medium' | 'large';
 export type ReceiptVia = 'complete' | 'summary';
 export type LayoutTab = 'complete' | 'summary' | 'whatsapp';
 export type PaperWidthMm = 58 | 80;
@@ -88,6 +88,9 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
 ];
 
 export const BLOCK_ORDER: readonly BlockKey[] = BLOCK_DEFINITIONS.map((b) => b.key);
+
+// Só os blocos de item aceitam Grande, e só no papel.
+export const LARGE_FONT_BLOCKS: readonly BlockKey[] = BLOCK_DEFINITIONS.filter((b) => b.group === 'items').map((b) => b.key);
 
 const block = (
   enabled: boolean,
@@ -210,7 +213,9 @@ export function resolveViaLayout(
         bold: raw.bold !== undefined ? Boolean(raw.bold) : result[key].bold,
         inverted: raw.inverted !== undefined ? Boolean(raw.inverted) : result[key].inverted,
         centered: NO_CENTER_BLOCKS.includes(key) ? false : (raw.centered !== undefined ? Boolean(raw.centered) : result[key].centered),
-        font_size: raw.font_size === 'small' || raw.font_size === 'medium' ? raw.font_size : result[key].font_size,
+        font_size: raw.font_size === 'small' || raw.font_size === 'medium' || (raw.font_size === 'large' && via !== 'whatsapp' && LARGE_FONT_BLOCKS.includes(key))
+          ? raw.font_size
+          : result[key].font_size,
       };
     }
   } else if (via === 'complete' && legacyVisibility) {

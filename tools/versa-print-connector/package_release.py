@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import io
 import os
 import tarfile
 from pathlib import Path
@@ -12,6 +13,13 @@ if (source / "assets/versa-icon.png").exists():
 
 with tarfile.open(output / "versa-print-connector-linux.tar.gz", "w:gz") as archive:
     for name in files:
-        archive.add(source / name, arcname=f"versa-print-connector/{name}")
+        path = source / name
+        data = path.read_bytes()
+        # Checkout no Windows traz CRLF, que quebra o install.sh e o shebang no Linux.
+        if path.suffix != ".png":
+            data = data.replace(b"\r\n", b"\n")
+        info = archive.gettarinfo(path, arcname=f"versa-print-connector/{name}")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
 
 print(f"Pacote Linux gerado em {output}")

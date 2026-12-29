@@ -3,6 +3,8 @@ import type { PrinterConfig, PrintFontSize, PaperWidthMm } from '@/services/prin
 import {
   buildConfigurableWhatsAppMessage,
   buildReceiptLines,
+  isLargeRow,
+  LARGE_HEIGHT,
   plainTextReceipt,
   RECEIPT_FONT_DOTS,
   renderReceiptHtml,
@@ -78,15 +80,18 @@ export async function downloadOrderReceipt(
   // Mesma área útil da impressora térmica (70 mm no papel de 80, 48 mm no de 58).
   const marginMm = 5;
   const usableWidth = paperWidthMm - marginMm * 2;
-  let totalHeightMm = 8;
+  let totalHeightMm = 6;
   const rowMetrics = renderedLines.map((entry, idx) => {
     const fontMm = RECEIPT_FONT_DOTS[entry.fontSize] / 8;
     const pt = (fontMm * 72) / 25.4;
-    const lineH = fontMm * 1.24;
-    const y = totalHeightMm;
+    // A base sai do topo da própria linha: tamanhos misturados não invadem a linha de cima.
+    const scale = isLargeRow(entry) ? LARGE_HEIGHT : 1;
+    const lineH = fontMm * 1.24 * scale;
+    const y = totalHeightMm + fontMm * 0.9 * scale;
     totalHeightMm += lineH;
-    return { entry, text: textLines[idx] ?? '', pt, fontMm, lineH, y };
+    return { entry, text: textLines[idx] ?? '', pt: pt * scale, fontMm, lineH, y, scale };
   });
+  const hasLarge = renderedLines.some(isLargeRow);
 
   // Página mais baixa que larga: o jsPDF inverte as medidas e corta a direita do cupom.
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [paperWidthMm, Math.max(paperWidthMm, totalHeightMm + 6)] });
@@ -95,12 +100,13 @@ export async function downloadOrderReceipt(
     pdf.setFontSize(row.pt);
     if (row.entry.inverted) {
       pdf.setFillColor(0, 0, 0);
-      pdf.rect(marginMm, row.y - row.fontMm * 0.9, usableWidth, row.lineH, 'F');
+      pdf.rect(marginMm, row.y - row.fontMm * 0.9 * row.scale, usableWidth, row.lineH, 'F');
       pdf.setTextColor(255, 255, 255);
     } else {
       pdf.setTextColor(0, 0, 0);
     }
-    pdf.text(row.text, marginMm, row.y);
+    // No jsPDF o horizontalScale vaza para os textos seguintes: havendo Grande, vai em todas as linhas.
+    pdf.text(row.text, marginMm, row.y, hasLarge ? { horizontalScale: 1 / row.scale } : undefined);
   }
   pdf.save(`pedido-${order.id}-${mode === 'summary' ? 'producao' : 'cliente'}.pdf`);
 }

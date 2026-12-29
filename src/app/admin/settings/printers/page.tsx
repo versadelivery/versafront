@@ -29,6 +29,7 @@ import {
   type PrintTrigger,
 } from '@/services/printer-config';
 import { usePrinterConfig } from '@/hooks/use-printer-config';
+import { LARGE_FONT_BLOCKS } from '@/lib/printer-layout-schema';
 import {
   buildConfigurableWhatsAppMessage,
   buildSamplePreviewOrder,
@@ -367,7 +368,7 @@ export default function PrinterSettingsPage() {
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {isWhatsAppTab
                       ? 'A ordem dos blocos é fixa. Escolha quais informações entram na mensagem e quais ficam em negrito (*texto*).'
-                      : 'A ordem dos blocos é fixa. Ajuste conteúdo, estilo e fonte (Pequeno ou Médio) apenas para esta via.'}
+                      : 'A ordem dos blocos é fixa. Ajuste conteúdo, estilo e fonte (Pequeno ou Médio; nos itens, também Grande) apenas para esta via.'}
                   </p>
                 </div>
                 <Button
@@ -462,7 +463,7 @@ export default function PrinterSettingsPage() {
                                   <div className="flex items-center gap-1.5">
                                     <span className="text-xs text-muted-foreground">Fonte:</span>
                                     <div className="inline-flex rounded-md border border-[#E5E2DD] bg-[#FAF9F7] p-0.5" role="radiogroup" aria-label={`Tamanho da fonte de ${def.label}`}>
-                                      {([['small', 'Pequeno'], ['medium', 'Médio']] as readonly (readonly [BlockFontSize, string])[]).map(([sizeVal, sizeText]) => (
+                                      {([['small', 'Pequeno'], ['medium', 'Médio'], ...(LARGE_FONT_BLOCKS.includes(def.key) ? [['large', 'Grande']] : [])] as [BlockFontSize, string][]).map(([sizeVal, sizeText]) => (
                                         <button
                                           key={sizeVal}
                                           type="button"

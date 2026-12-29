@@ -49,15 +49,24 @@ export interface ReceiptRenderOptions {
   legacyVisibility?: LegacyVisibilityFlags;
 }
 
-// Iguais no web, no app e no conector (receipt.py). Enchem o papel com letra de 9 pontos de largura
-// no médio e 7 no pequeno (1 ponto = 1/8 mm). Menos colunas = letra maior em todos os caminhos.
+// Iguais no web e no conector (receipt.py). Enchem o papel com letra de 12 pontos de largura no grande,
+// 10 no médio e 8 no pequeno (1 ponto = 1/8 mm). Menos colunas = letra maior em todos os caminhos.
 const PAPER_COLUMNS: Record<PaperWidthMm, Record<BlockFontSize, number>> = {
-  80: { medium: 62, small: 80 },
-  58: { medium: 41, small: 53 },
+  80: { large: 46, medium: 56, small: 68 },
+  58: { large: 30, medium: 37, small: 45 },
 };
 
 // Altura da letra em pontos, para fonte monoespaçada com avanço de 0,6 em.
-export const RECEIPT_FONT_DOTS: Record<BlockFontSize, number> = { medium: 15, small: 11.6 };
+export const RECEIPT_FONT_DOTS: Record<BlockFontSize, number> = { large: 20, medium: 16.6, small: 13.3 };
+// Grande: além de ter menos colunas, a letra é esticada na altura. Igual ao LARGE_HEIGHT do receipt.py.
+export const LARGE_HEIGHT = 1.6;
+export const isLargeRow = (e: ReceiptRenderLine) => e.kind === 'line' && e.fontSize === 'large';
+
+// A linha do item tem um tamanho só.
+function lineFontSize(styles: BlockStyleConfig[]): BlockFontSize {
+  if (styles.some((s) => s.enabled && s.font_size === 'large')) return 'large';
+  return styles.some((s) => s.font_size !== 'small') ? 'medium' : 'small';
+}
 
 const PAYMENT_LABELS: Record<string, string> = {
   cash: 'Dinheiro',
@@ -71,7 +80,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 export function columnsFor(paperWidthMm: PaperWidthMm = 80, fontSize: BlockFontSize = 'medium'): number {
   const width: PaperWidthMm = paperWidthMm === 58 ? 58 : 80;
-  return PAPER_COLUMNS[width][fontSize === 'small' ? 'small' : 'medium'];
+  return PAPER_COLUMNS[width][fontSize];
 }
 
 export function formatMoneyPlain(value: unknown): string {
@@ -185,12 +194,10 @@ interface ItemTableSpec {
 }
 
 function itemTableSpec(blocks: ViaLayoutConfig, paperWidthMm: PaperWidthMm, items: any[]): ItemTableSpec {
-  const activeSizes: BlockFontSize[] = (
-    ['item_quantity_unit', 'item_name', 'item_unit_price', 'item_total_price'] as const
-  )
-    .filter((k) => blocks[k].enabled)
-    .map((k) => blocks[k].font_size);
-  const fontSize: BlockFontSize = activeSizes.length === 0 || activeSizes.includes('medium') ? 'medium' : 'small';
+  const active = (['item_quantity_unit', 'item_name', 'item_unit_price', 'item_total_price'] as const)
+    .map((k) => blocks[k])
+    .filter((b) => b.enabled);
+  const fontSize: BlockFontSize = active.length === 0 ? 'medium' : lineFontSize(active);
   const cols = columnsFor(paperWidthMm, fontSize);
   const showQty = blocks.item_quantity_unit.enabled;
   const showUnit = blocks.item_unit_price.enabled;
@@ -481,16 +488,16 @@ function emitItemLine(
   const qStyle = withInvertedFallback(qtyStyle, supportsInverted);
   const nStyle = withInvertedFallback(nameStyle, supportsInverted);
   const pStyle = withInvertedFallback(priceStyle, supportsInverted);
-  const fontSize: BlockFontSize =
-    qStyle.font_size === 'medium' || nStyle.font_size === 'medium' || pStyle.font_size === 'medium'
-      ? 'medium'
-      : 'small';
+  const fontSize = lineFontSize([qStyle, nStyle, pStyle]);
   const cols = columnsFor(paperWidthMm, fontSize);
   const fullLeft = [qtyText, nameText].filter(Boolean).join(' ').trim();
   if (!fullLeft && !rightText) return;
 
-  const wrapped = fullLeft ? wrapWords(fullLeft, cols) : [''];
   const prefixLen = qtyText.length + (qtyText && nameText ? 1 : 0);
+  // No Grande o nome quebra mais: a continuação fica alinhada embaixo do nome.
+  const wrapped = fontSize === 'large' && qtyText && nameText
+    ? wrapWords(nameText, cols, ' '.repeat(prefixLen)).map((l, i) => (i === 0 ? `${qtyText} ${l.trimStart()}` : l))
+    : fullLeft ? wrapWords(fullLeft, cols) : [''];
 
   const segmentsForLine = (lineText: string, isFirst: boolean): ReceiptSegment[] => {
     if (!lineText) return [];
@@ -941,7 +948,7 @@ export function renderReceiptHtml(
   const paperWidthMm: PaperWidthMm = options.paperWidthMm === 58 ? 58 : 80;
   const lines = buildReceiptLines(order, mode, options);
   const bodyRows = lines.map((entry) => {
-    const sizeCls = entry.fontSize === 'small' ? 'sz-s' : 'sz-m';
+    const sizeCls = entry.fontSize === 'small' ? 'sz-s' : entry.fontSize === 'large' ? (entry.kind === 'rule' ? 'sz-r' : 'sz-l') : 'sz-m';
     if (entry.kind === 'rule') {
       return `<div class="row rule ${sizeCls}">${escapeHtml(entry.text || '')}</div>`;
     }
@@ -964,12 +971,17 @@ export function renderReceiptHtml(
   const medCols = columnsFor(paperWidthMm, 'medium');
   const smallEm = (RECEIPT_FONT_DOTS.small / RECEIPT_FONT_DOTS.medium).toFixed(4);
   const printFontMm = RECEIPT_FONT_DOTS.medium / 8;
+  // Letra esticada e espremida de volta na largura: cresce só na altura. Não usar scaleY (cortaria na troca de página).
+  const largeEm = RECEIPT_FONT_DOTS.large / RECEIPT_FONT_DOTS.medium;
+  const largeCss = lines.some((l) => l.fontSize === 'large')
+    ? `\n.sz-r { font-size: ${largeEm.toFixed(4)}em; }\n.sz-l { font-size: ${(largeEm * LARGE_HEIGHT).toFixed(4)}em; width: ${LARGE_HEIGHT * 100}%; transform: scaleX(${1 / LARGE_HEIGHT}); transform-origin: 0 0; }\n.sz-l.inv { width: calc(${LARGE_HEIGHT * 100}% + 0.6em); margin: 0 -${0.3 / LARGE_HEIGHT}em; }`
+    : '';
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pedido #${escapeHtml(order.id)}</title><style>
 @page { size: ${pageMm}mm auto; margin: 2mm 0; }
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-body { width: calc(${medCols}ch + 16px); max-width: 100%; margin: 0 auto; padding: 8px; font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace; font-size: min(7.9px, (100vw - 16px) / ${(medCols * 0.6).toFixed(1)}); }
+body { width: calc(${medCols}ch + 16px); max-width: 100%; margin: 0 auto; padding: 8px; font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace; font-size: min(8.7px, (100vw - 16px) / ${(medCols * 0.6).toFixed(1)}); }
 .row { white-space: pre; line-height: 1.24; margin: 0; padding: 0; }
 .sz-m { font-size: 1em; }
 .sz-s { font-size: ${smallEm}em; }
@@ -977,7 +989,7 @@ body { width: calc(${medCols}ch + 16px); max-width: 100%; margin: 0 auto; paddin
 .ctr { text-align: center; }
 .b { font-weight: 700; }
 .inv { background: #000; color: #fff; margin: 0 -0.3em; padding: 1px 0.3em; }
-.inv-inline { background: #000; color: #fff; margin: 0 -0.1em; padding: 0 0.1em; }
+.inv-inline { background: #000; color: #fff; margin: 0 -0.1em; padding: 0 0.1em; }${largeCss}
 .pair { display: flex; justify-content: space-between; gap: 1ch; }
 .lhs { white-space: pre; }
 .rhs { white-space: pre; flex-shrink: 0; }

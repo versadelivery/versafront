@@ -8,8 +8,9 @@ import {
   plainTextReceipt,
   columnsFor,
   renderReceiptHtml,
+  LARGE_HEIGHT,
 } from './receipt-layout.ts';
-import { NO_CENTER_BLOCKS, resolveViaLayout } from './printer-layout-schema.ts';
+import { cloneViaDefaults, LARGE_FONT_BLOCKS, NO_CENTER_BLOCKS, resolveViaLayout } from './printer-layout-schema.ts';
 
 test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', () => {
   const order = buildSamplePreviewOrder('delivery');
@@ -27,8 +28,8 @@ test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', (
   assert.ok(!text.includes('cada'));
   assert.ok(lines.includes('      Preparo: Corte padrão - Coxa cortada'));
   assert.ok(lines.includes('      Obs. do item: sem miúdos'));
-  assert.ok(text.includes('      Adicionais: Tempero da casa (R$ 4,00), Sal e pimenta do\n      reino'));
-  assert.ok(lines.indexOf('      Obs. do item: sem miúdos') < lines.indexOf('      Adicionais: Tempero da casa (R$ 4,00), Sal e pimenta do'));
+  assert.ok(text.includes('      Adicionais: Tempero da casa (R$ 4,00), Sal e\n      pimenta do reino'));
+  assert.ok(lines.indexOf('      Obs. do item: sem miúdos') < lines.indexOf('      Adicionais: Tempero da casa (R$ 4,00), Sal e'));
   assert.ok(lines.some((l) => l.startsWith('01x   Galo Matriz') && !l.includes('/un') && l.endsWith('25,99')));
   assert.ok(lines.includes('      Montagem: Inteira'));
   assert.ok(!text.includes('R$ 0,00') && !text.includes(' 0,00/'));
@@ -217,7 +218,7 @@ test('58mm quebra sem cortar palavras, bloqueia centralizado na linha do item e 
   assert.ok(text58.includes('(R$ 24,00/un)'));
   assert.ok(!text58.includes('cada'));
   for (const line of text58.split('\n')) {
-    assert.ok(line.length <= 53, `Linha excedeu 53 cols em 58mm: "${line}" (${line.length})`);
+    assert.ok(line.length <= 45, `Linha excedeu 45 cols em 58mm: "${line}" (${line.length})`);
   }
 
   const html = renderReceiptHtml(order, 'summary', { paperWidthMm: 80 });
@@ -284,15 +285,15 @@ const BLOCK_KEYS = Object.keys(resolveViaLayout('complete')) as (keyof ReturnTyp
 test('letra menor: colunas iguais às do conector e HTML no tamanho novo', () => {
   assert.deepEqual(
     ([80, 58] as const).map((mm) => [columnsFor(mm, 'medium'), columnsFor(mm, 'small')]),
-    [[62, 80], [41, 53]],
+    [[56, 68], [37, 45]],
   );
   // Antes: 9,1 px (médio) e 6,8 px (pequeno) na impressão.
   const html = renderReceiptHtml(buildSamplePreviewOrder('delivery'), 'complete', { paperWidthMm: 80 });
-  assert.ok(html.includes('calc(62ch + 2mm); padding: 2mm 1mm; font-size: 1.875mm'));
-  assert.ok(html.includes('.sz-s { font-size: 0.7733em; }'));
+  assert.ok(html.includes('calc(56ch + 2mm); padding: 2mm 1mm; font-size: 2.075mm'));
+  assert.ok(html.includes('.sz-s { font-size: 0.8012em; }'));
   const connector = readFileSync(new URL('../../tools/versa-print-connector/receipt.py', import.meta.url), 'utf8');
-  assert.ok(connector.includes('576: {"medium": 62, "small": 80}'));
-  assert.ok(connector.includes('384: {"medium": 41, "small": 53}'));
+  assert.ok(connector.includes('576: {"large": 46, "medium": 56, "small": 68}'));
+  assert.ok(connector.includes('384: {"large": 30, "medium": 37, "small": 45}'));
 });
 
 test('valor grande cabe na linha, não se parte e não encosta no nome', () => {
@@ -320,4 +321,99 @@ test('valor grande cabe na linha, não se parte e não encosta no nome', () => {
       assert.ok(lines.some((line) => / (R\$ )?123\.456,78$/.test(line) && line.startsWith('100x')) || paperWidthMm === 58);
     }
   }
+});
+
+// --- Grande (large): só nos itens, menos colunas e letra mais alta ---
+const ITEM_LINE = ['item_quantity_unit', 'item_name', 'item_unit_price', 'item_total_price'] as const;
+
+const withSizes = (size: string, keys: readonly string[] = LARGE_FONT_BLOCKS) => {
+  const config = { complete: cloneViaDefaults('complete'), summary: cloneViaDefaults('summary') } as any;
+  for (const via of ['complete', 'summary']) for (const key of keys) config[via][key].font_size = size;
+  return config;
+};
+
+const orderWith = (items: any[]) => ({ id: 1, attributes: { withdrawal: true, total_price: 10, items } });
+const item = (name: string, extra: Record<string, unknown> = {}) => ({ name, quantity: 2, price: 28, total_price: 56, ...extra });
+const EDGE_ITEMS = [
+  item('Suco'),
+  item('A'.repeat(28)),
+  item('A'.repeat(29)),
+  item('A'.repeat(25), { total_price: 1234.56 }),
+  item('Picanha maturada especial da casa com alho', { quantity: 100, total_price: 123456.78 }),
+  item('B'.repeat(70)),
+  item('Frango', { item_type: 'weight_per_kg', weight: 1.62, weight_total: true }),
+  item('Pimenta', { item_type: 'weight_per_g', quantity: 1, weight: 35, weight_total: true }),
+  item('Frango', { item_type: 'by_value', quantity: 1, total_price: 20 }),
+];
+
+test('Grande cabe nas colunas e traz as mesmas palavras e valores do Médio em 58 e 80 mm, nas duas vias', () => {
+  const orders = [
+    ...(['delivery', 'pickup', 'cash', 'weight'] as const).map((s) => buildSamplePreviewOrder(s)),
+    ...EDGE_ITEMS.map((i) => orderWith([i])),
+  ];
+  for (const order of orders) for (const via of ['complete', 'summary'] as const) for (const paperWidthMm of [58, 80] as const) {
+    const render = (size: string) => {
+      const options = { paperWidthMm, layoutConfig: withSizes(size) };
+      // Sem espaços, quebras e tracejados; ordenado porque o valor fica na 1ª linha e o nome continua abaixo.
+      const text = plainTextReceipt(order, via, options).split('\n').filter((l) => !/^\s*-+\s*$/.test(l));
+      return { chars: [...text.join('').replace(/\s/g, '')].sort().join(''), values: (text.join('\n').match(/\d[\d.]*,\d{2}/g) ?? []).sort() };
+    };
+    assert.deepEqual(render('large'), render('medium'));
+    for (const line of buildReceiptLines(order, via, { paperWidthMm, layoutConfig: withSizes('large') })) {
+      if (line.kind !== 'line' || line.fontSize !== 'large') continue;
+      const text = line.segments.map((s) => s.text).join('');
+      assert.ok(text.trimEnd().length <= columnsFor(paperWidthMm, 'large'), text);
+    }
+  }
+});
+
+test('no Grande a continuação do nome começa embaixo do nome em 58 mm e na produção', () => {
+  for (const [via, paperWidthMm] of [['complete', 58], ['summary', 58], ['summary', 80]] as const) {
+    for (const quantity of [2, 100]) {
+      const order = orderWith([item('Picanha maturada especial da casa com alho e ervas finas', { quantity })]);
+      const lines = plainTextReceipt(order, via, { paperWidthMm, layoutConfig: withSizes('large') }).split('\n');
+      const first = lines.findIndex((l) => l.includes('Picanha'));
+      const column = lines[first].indexOf('Picanha');
+      assert.ok(column > 0, lines[first]);
+      assert.equal(lines[first + 1].search(/\S/), column, lines.slice(first, first + 2).join('\n'));
+    }
+  }
+});
+
+test('a linha do item tem um tamanho só', () => {
+  const sizeOf = (layoutConfig: any, find: string) =>
+    buildReceiptLines(orderWith([item('Suco', { observation: 'gelado' })]), 'complete', { paperWidthMm: 58, layoutConfig })
+      .find((l) => l.segments.some((s) => s.text.includes(find)))?.fontSize;
+
+  assert.equal(sizeOf(withSizes('large', ['item_name']), 'Suco'), 'large');
+  assert.equal(sizeOf(withSizes('large', ['item_name']), 'Obs. do item'), 'medium');
+  const smallWithLargeQty = withSizes('small', ITEM_LINE);
+  smallWithLargeQty.complete.item_quantity_unit.font_size = 'large';
+  assert.equal(sizeOf(smallWithLargeQty, 'Suco'), 'large');
+  const disabledLarge = withSizes('large', ['item_total_price']);
+  disabledLarge.complete.item_total_price.enabled = false;
+  assert.equal(sizeOf(disabledLarge, 'Suco'), 'medium');
+  assert.equal(sizeOf(withSizes('small', ITEM_LINE), 'Suco'), 'small');
+  assert.equal(sizeOf(withSizes('large', ['item_prepare']), 'Obs. do item'), 'large');
+});
+
+test('Grande fora dos itens ou no WhatsApp cai no padrão', () => {
+  assert.equal(resolveViaLayout('complete', { shop_name: { font_size: 'large' } }).shop_name.font_size, 'medium');
+  assert.equal(resolveViaLayout('whatsapp', { item_name: { font_size: 'large' } }).item_name.font_size, 'medium');
+  assert.equal(resolveViaLayout('summary', { item_name: { font_size: 'large' } }).item_name.font_size, 'large');
+});
+
+test('sem Grande o HTML não muda; com Grande só o tracejado não cresce', () => {
+  const order = buildSamplePreviewOrder('delivery');
+  assert.ok(!renderReceiptHtml(order, 'complete', { paperWidthMm: 58 }).includes('sz-l'));
+  const html = renderReceiptHtml(order, 'complete', { paperWidthMm: 80, layoutConfig: withSizes('large') });
+  assert.ok(html.includes('.sz-l { font-size: 1.9277em;'));
+  assert.ok(html.includes('class="row sz-l'));
+  assert.ok(!html.includes('rule sz-l'));
+  assert.ok(html.includes('rule sz-r'));
+});
+
+test('o conector usa a mesma altura do Grande', () => {
+  const python = readFileSync(new URL('../../tools/versa-print-connector/receipt.py', import.meta.url), 'utf8');
+  assert.ok(python.includes(`LARGE_HEIGHT = ${LARGE_HEIGHT}`));
 });

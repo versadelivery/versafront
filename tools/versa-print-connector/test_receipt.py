@@ -8,6 +8,7 @@ from receipt import (
     build_receipt_lines,
     columns_for,
     escpos,
+    pillow_pixels,
     plain_text_receipt,
     resolve_blocks,
 )
@@ -269,7 +270,7 @@ def test_58mm_wraps_without_mid_word_breaks_and_generates_escpos():
     assert "(R$ 10,00/kg)" in text_58
     assert "cada" not in text_58
     for line in text_58.splitlines():
-        assert len(line) <= 53
+        assert len(line) <= 45
     raw_bytes = escpos(build_receipt(job, 384), 384)
     assert raw_bytes.startswith(b"\x1b@")
     assert b"\x1d\x76\x30\x00" in raw_bytes
@@ -328,16 +329,10 @@ def test_weight_item_multi_unit_shows_units_total_and_average_weight():
     assert prod_text.count("Peso médio") == 1
 
 
-def test_font_is_smaller_than_the_old_columns(monkeypatch):
-    new = {(w, s): receipt._calibrated_font_px(w, s)[0] for w in (576, 384) for s in ("medium", "small")}
-    monkeypatch.setattr(receipt, "PAPER_COLUMNS", {576: {"medium": 48, "small": 64}, 384: {"medium": 32, "small": 42}})
-    receipt._calibrated_font_px.cache_clear()
-    old = {key: receipt._calibrated_font_px(*key)[0] for key in new}
-    receipt._calibrated_font_px.cache_clear()
-    for key in new:
-        assert new[key] < old[key], (key, old[key], new[key])
+def test_font_sizes_grow_from_small_to_large():
     for width in (576, 384):
-        assert new[(width, "small")] < new[(width, "medium")]
+        small, medium, large = (receipt._calibrated_font_px(width, s)[0] for s in ("small", "medium", "large"))
+        assert small < medium < large, (width, small, medium, large)
 
 
 @pytest.mark.parametrize("width", [576, 384])
@@ -359,3 +354,41 @@ def test_large_values_fit_and_never_split(width, font_size):
     for line in text.splitlines():
         assert len(line.lstrip()) <= columns_for(width, font_size), line
         assert not line.endswith("R$"), line
+
+
+LARGE_KEYS = (
+    "items_title", "item_quantity_unit", "item_name", "item_unit_price",
+    "item_total_price", "item_steps", "item_prepare", "item_extras",
+)
+
+
+def _sized_job(mode, size, keys=LARGE_KEYS):
+    blocks = {key: {"font_size": size} for key in keys}
+    return {"receipt_mode": mode, "order": sample_order(), "receipt_options": {"blocks": blocks}}
+
+
+def test_large_grows_height_and_output_size():
+    for mode in ("complete", "summary"):
+        for width in (576, 384):
+            large, medium = _sized_job(mode, "large"), _sized_job(mode, "medium")
+            _, height = pillow_pixels(build_receipt_lines(large, width), 0, width)
+            pixels, medium_height = pillow_pixels(build_receipt_lines(medium, width), 0, width)
+            assert height > medium_height
+            assert len(pixels) == width * medium_height
+            assert len(escpos(build_receipt(large, width), width)) > len(escpos(build_receipt(medium, width), width))
+            svg, svg_height, _ = build_receipt(large, width)
+            assert "scale(1,1.6)" in svg and f'height="{svg_height}"' in svg
+            assert svg_height > build_receipt(medium, width)[1]
+
+
+def test_large_outside_item_blocks_is_ignored():
+    job = _sized_job("complete", "large", ("shop_name", "order_total"))
+    default = {"receipt_mode": "complete", "order": sample_order()}
+    assert build_receipt(job, 576)[0] == build_receipt(default, 576)[0]
+
+
+def test_large_wins_over_small_on_the_item_line():
+    job = _sized_job("complete", "small", ("item_name", "item_unit_price", "item_total_price"))
+    job["receipt_options"]["blocks"]["item_quantity_unit"] = {"font_size": "large"}
+    line = next(l for l in build_receipt_lines(job, 384) if any("X-Burger" in s["text"] for s in l.get("segments", [])))
+    assert line["font_size"] == "large"

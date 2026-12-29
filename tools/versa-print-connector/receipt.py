@@ -9,13 +9,21 @@ from functools import lru_cache
 from pathlib import Path
 
 DEFAULT_WIDTH = 576
-# Iguais no web e no app (receipt-layout.ts). A letra é a maior que cabe nas colunas:
+# Iguais no web (receipt-layout.ts). A letra é a maior que cabe nas colunas:
 # menos colunas = letra maior.
 PAPER_COLUMNS = {
-    576: {"medium": 62, "small": 80},
-    384: {"medium": 41, "small": 53},
+    576: {"large": 46, "medium": 56, "small": 68},
+    384: {"large": 30, "medium": 37, "small": 45},
 }
 NO_CENTER_BLOCKS = {"item_quantity_unit", "item_name", "item_unit_price", "item_total_price"}
+# Grande: só nos itens, com menos colunas e a letra esticada na altura (igual ao receipt-layout.ts).
+ITEM_BLOCKS = {
+    "items_title", "item_quantity_unit", "item_name", "item_unit_price",
+    "item_total_price", "item_steps", "item_prepare", "item_extras",
+}
+LARGE_HEIGHT = 1.6
+# Tamanho da letra no SVG (sem Pillow); igual ao RECEIPT_FONT_DOTS do web.
+FONT_PX = {"large": 20, "medium": 16.6, "small": 13.3}
 BLOCK_ORDER = (
     "shop_name",
     "shop_address",
@@ -168,8 +176,7 @@ def money(value):
 
 def columns_for(paper_width, font_size="medium"):
     width = 384 if int(paper_width) <= 420 else 576
-    size = "small" if font_size == "small" else "medium"
-    return PAPER_COLUMNS[width][size]
+    return PAPER_COLUMNS[width][font_size]
 
 
 def resolve_blocks(mode, receipt_options=None):
@@ -191,7 +198,7 @@ def resolve_blocks(mode, receipt_options=None):
                 target["inverted"] = bool(raw["inverted"])
             if "centered" in raw:
                 target["centered"] = False if key in NO_CENTER_BLOCKS else bool(raw["centered"])
-            if raw.get("font_size") in ("small", "medium"):
+            if raw.get("font_size") in ("small", "medium") or (raw.get("font_size") == "large" and key in ITEM_BLOCKS):
                 target["font_size"] = raw["font_size"]
     elif via == "complete":
         if options.get("show_cnpj") is False:
@@ -364,6 +371,17 @@ def _apply_inverted_fallback(style, supports_inverted):
     return style
 
 
+def _line_font_size(styles):
+    """A linha do item tem um tamanho só."""
+    if any(s["enabled"] and s["font_size"] == "large" for s in styles):
+        return "large"
+    return "medium" if any(s["font_size"] != "small" for s in styles) else "small"
+
+
+def _is_large(entry):
+    return entry["kind"] == "line" and entry["font_size"] == "large"
+
+
 def _emit_wrapped(lines_out, text, style, paper_width, indent="", supports_inverted=True):
     effective = _apply_inverted_fallback(style, supports_inverted)
     cols = columns_for(paper_width, effective["font_size"])
@@ -431,7 +449,7 @@ def _emit_item_line(lines_out, qty_text, name_text, right_text, qty_style, name_
     q_style = _apply_inverted_fallback(qty_style, supports_inverted)
     n_style = _apply_inverted_fallback(name_style, supports_inverted)
     p_style = _apply_inverted_fallback(price_style, supports_inverted)
-    font_size = "medium" if ("medium" in (q_style["font_size"], n_style["font_size"], p_style["font_size"])) else "small"
+    font_size = _line_font_size((q_style, n_style, p_style))
     cols = columns_for(paper_width, font_size)
 
     prefix_len = len(qty_text) + (1 if qty_text and name_text else 0)
@@ -439,7 +457,12 @@ def _emit_item_line(lines_out, qty_text, name_text, right_text, qty_style, name_
     if not full_left and not right_text:
         return
 
-    wrapped = wrap_words(full_left, cols) if full_left else [""]
+    if font_size == "large" and qty_text and name_text:
+        # No Grande o nome quebra mais: a continuação fica alinhada embaixo do nome.
+        wrapped = wrap_words(name_text, cols, " " * prefix_len)
+        wrapped[0] = f"{qty_text} {wrapped[0].lstrip()}"
+    else:
+        wrapped = wrap_words(full_left, cols) if full_left else [""]
 
     def segments_for_line(line_text, is_first):
         if not line_text:
@@ -494,12 +517,12 @@ def _emit_item_line(lines_out, qty_text, name_text, right_text, qty_style, name_
 
 
 def _item_table_spec(blocks, paper_width, items):
-    active_sizes = [
-        blocks[k]["font_size"]
+    active = [
+        blocks[k]
         for k in ("item_quantity_unit", "item_name", "item_unit_price", "item_total_price")
         if blocks[k]["enabled"]
     ]
-    font_size = "medium" if (not active_sizes or "medium" in active_sizes) else "small"
+    font_size = _line_font_size(active) if active else "medium"
     cols = columns_for(paper_width, font_size)
     show_qty = blocks["item_quantity_unit"]["enabled"]
     show_unit = blocks["item_unit_price"]["enabled"]
@@ -991,7 +1014,7 @@ def _render_svg(lines, width):
     y = 8
     svg_parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="__H__">', '<rect width="100%" height="100%" fill="white"/>']
     for entry in lines:
-        px = 11.6 if entry["font_size"] == "small" else 15
+        px = FONT_PX[entry["font_size"]]
         if entry["kind"] == "rule":
             row_h = int(px * 1.1)
             mid_y = y + row_h // 2
@@ -1000,6 +1023,7 @@ def _render_svg(lines, width):
             continue
         has_inv = entry["inverted"] or any(s["inverted"] for s in entry["segments"]) or bool(entry["right"] and entry["right"]["inverted"])
         row_h = int(px * 1.24) + (6 if has_inv else 2)
+        first_part = len(svg_parts)
         if entry["inverted"]:
             svg_parts.append(f'<rect x="{margin}" y="{y}" width="{width - 2 * margin}" height="{row_h - 1}" fill="black"/>')
         # Espaço normal repetido some no SVG e desmonta as colunas.
@@ -1017,6 +1041,9 @@ def _render_svg(lines, width):
                 r_weight = 700 if entry["right"]["bold"] else 400
                 r_fill = "white" if entry["right"]["inverted"] else "black"
                 svg_parts.append(f'<text x="{width - margin}" y="{text_y}" text-anchor="end" fill="{r_fill}" font-family="Noto Sans Mono" font-size="{px}" font-weight="{r_weight}">{html.escape(right_text)}</text>')
+        if _is_large(entry):
+            svg_parts[first_part:] = [f'<g transform="translate(0,{y}) scale(1,{LARGE_HEIGHT}) translate(0,-{y})">', *svg_parts[first_part:], "</g>"]
+            row_h = int(row_h * LARGE_HEIGHT)
         y += row_h
     height = y + 8
     svg_parts[0] = svg_parts[0].replace("__H__", str(height))
@@ -1095,7 +1122,25 @@ def pillow_pixels(lines, _height_hint, paper_width=DEFAULT_WIDTH):
             rfill = 255 if (right["inverted"] or entry["inverted"]) else 0
             draw.text((rx, text_y), right["text"], font=rfnt, fill=rfill)
 
+    if any(_is_large(entry) for entry, *_ in layout):
+        image, total_height = _stretch_large_rows(image, layout)
     return image.point(lambda pixel: 0 if pixel < 160 else 255).tobytes(), total_height
+
+
+def _stretch_large_rows(image, layout):
+    """Remonta a imagem por faixas, esticando só a altura das linhas Grandes."""
+    from PIL import Image
+
+    width = image.width
+    rows = [(entry, top, h, int(h * LARGE_HEIGHT) if _is_large(entry) else h) for entry, top, h, _, _ in layout]
+    total = max(24, 6 + sum(new_h for *_, new_h in rows) + 6)
+    out = Image.new("L", (width, total), 255)
+    y = 6
+    for _, top, h, new_h in rows:
+        band = image.crop((0, top, width, top + h))
+        out.paste(band if new_h == h else band.resize((width, new_h), Image.BICUBIC), (0, y))
+        y += new_h
+    return out, total
 
 
 def escpos(rendered, paper_width=DEFAULT_WIDTH):
