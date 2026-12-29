@@ -1,5 +1,5 @@
 // Duas adições ao carrinho só viram a mesma linha (quantidade +1) se tudo que o cliente escolheu for igual:
-// peso, adicionais, MODO DE PREPARO, montagem e complementos. Faltando algum, o item com preparo era
+// peso, adicionais, MODO DE PREPARO, montagem, complementos e observação. Faltando algum, o item com preparo era
 // engolido por uma linha igual sem preparo, e o pedido saía sem o modo de preparo.
 export interface CartLineChoices {
   id?: string | number
@@ -8,6 +8,7 @@ export interface CartLineChoices {
   selectedMethods?: string[]
   selectedOptions?: Record<string, string>
   selectedSharedComplements?: string[]
+  observation?: string
 }
 
 // Sem escolha (undefined) é igual a lista vazia, e a ordem em que o cliente marcou não importa
@@ -30,4 +31,5 @@ export const isSameCartLine = (a: CartLineChoices, b: CartLineChoices) =>
   sameList(a.selectedExtras, b.selectedExtras) &&
   sameList(a.selectedMethods, b.selectedMethods) &&
   sameOptions(a.selectedOptions, b.selectedOptions) &&
-  sameList(a.selectedSharedComplements, b.selectedSharedComplements)
+  sameList(a.selectedSharedComplements, b.selectedSharedComplements) &&
+  (a.observation ?? "").trim() === (b.observation ?? "").trim()

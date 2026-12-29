@@ -23,6 +23,11 @@ export function mapOrderItem(item: any) {
       id: m.id,
       name: m.name
     })) || [],
+    // Item que zera a taxa do pedido: a prévia da edição usa a mesma regra da API
+    free_delivery_enabled: item.attributes.catalog_item?.data?.attributes?.free_delivery_enabled,
+    free_delivery_scope: item.attributes.catalog_item?.data?.attributes?.free_delivery_scope,
+    free_delivery_max_distance_km: item.attributes.catalog_item?.data?.attributes?.free_delivery_max_distance_km,
+    free_delivery_neighborhood_ids: item.attributes.catalog_item?.data?.attributes?.free_delivery_neighborhood_ids,
     available_extras: item.attributes.catalog_item?.data?.attributes?.extra?.data?.map((extra: any) => ({
       id: parseInt(extra.id),
       name: extra.attributes.name,

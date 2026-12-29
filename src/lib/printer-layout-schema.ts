@@ -23,6 +23,7 @@ export type BlockKey =
   | 'item_prepare'
   | 'item_extras'
   | 'order_observation'
+  | 'delivery_observation'
   | 'financial_summary'
   | 'order_total'
   | 'payment'
@@ -76,9 +77,10 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   { key: 'item_unit_price', label: 'Preço do item', description: 'Coluna $ / un com preço unitário (/un, /kg ou /g) quando preço > 0.', group: 'items', allowCenter: false },
   { key: 'item_total_price', label: 'Valor do item', description: 'Subtotal da linha alinhado à direita.', group: 'items', allowCenter: false },
   { key: 'item_steps', label: 'Etapas de montagem', description: 'Escolhas do cliente nas etapas de montagem, uma por linha.', group: 'items', allowCenter: true },
-  { key: 'item_prepare', label: 'Preparo e obs. do item', description: 'Modos de preparo e observação do item juntos, sem repetir texto igual.', group: 'items', allowCenter: true },
+  { key: 'item_prepare', label: 'Preparo e obs. do item', description: 'Modos de preparo e, na linha de baixo, a observação do item, sem repetir texto igual.', group: 'items', allowCenter: true },
   { key: 'item_extras', label: 'Adicionais', description: 'Adicionais e complementos (com preço na via do cliente quando > 0).', group: 'items', allowCenter: true },
   { key: 'order_observation', label: 'Observação do pedido', description: 'Observação geral informada pelo cliente ou atendente.', group: 'footer', allowCenter: true },
+  { key: 'delivery_observation', label: 'Observação da entrega', description: 'Orientação para o entregador (somente delivery).', group: 'footer', allowCenter: true },
   { key: 'financial_summary', label: 'Produtos, entrega, desconto e ajuste', description: 'Resumo financeiro (valores zerados são ocultados automaticamente).', group: 'footer', allowCenter: true },
   { key: 'order_total', label: 'Total', description: 'Valor total final do pedido.', group: 'footer', allowCenter: true },
   { key: 'payment', label: 'Pagamento e troco', description: 'Forma(s) de pagamento e troco (somente quando o pagamento inclui dinheiro).', group: 'footer', allowCenter: true },
@@ -119,6 +121,7 @@ export const DEFAULT_LAYOUT_CONFIG: PrinterLayoutConfig = {
     item_prepare: block(true),
     item_extras: block(true),
     order_observation: block(true, { font_size: 'small' }),
+    delivery_observation: block(true, { font_size: 'small' }),
     financial_summary: block(true),
     order_total: block(true, { bold: true }),
     payment: block(true),
@@ -144,6 +147,7 @@ export const DEFAULT_LAYOUT_CONFIG: PrinterLayoutConfig = {
     item_prepare: block(true, { bold: true, inverted: true }),
     item_extras: block(true),
     order_observation: block(true, { bold: true }),
+    delivery_observation: block(true, { bold: true }),
     financial_summary: block(false),
     order_total: block(false, { bold: true }),
     payment: block(false),
@@ -169,6 +173,7 @@ export const DEFAULT_LAYOUT_CONFIG: PrinterLayoutConfig = {
     item_prepare: block(true),
     item_extras: block(true),
     order_observation: block(true),
+    delivery_observation: block(true),
     financial_summary: block(true),
     order_total: block(true, { bold: true }),
     payment: block(true),

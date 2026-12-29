@@ -30,6 +30,8 @@ export interface DeliveryOrder {
       } | null
     }
     observation?: string | null
+    order_observation?: string | null
+    delivery_observation?: string | null
     items: Array<{ name: string; quantity: number; item_type?: string | null; weight?: number | null; weight_total?: boolean | null; observation: string | null }>
   }
 }

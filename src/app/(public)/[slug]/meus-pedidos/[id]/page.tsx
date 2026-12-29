@@ -5,6 +5,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ClientOrderData } from "@/lib/client-cable";
 import { orderApiUrl, orderPath, tokenFromLocation } from "@/lib/order-token";
+import { orderObservations } from "@/lib/order-observations";
 import { formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -180,7 +181,7 @@ export default function OrderDetailsPage() {
     withdrawal: orderData.attributes.withdrawal ?? false,
     payment_method: orderData.attributes.payment_method ?? 'cash',
     payments: (paymentsOf(orderData.attributes) ?? []) as { payment_method: string; amount: number }[],
-    observation: orderData.attributes.observation ?? '',
+    observations: orderObservations(orderData.attributes),
     delivery_fee: parseFloat(orderData.attributes.delivery_fee ?? '0'),
     items: (orderData.attributes.items?.data ?? []).map((item: any) => ({
       id: item.id ?? '',
@@ -357,7 +358,7 @@ export default function OrderDetailsPage() {
                             }
                           </p>
                           {item.observation && (
-                            <p className="text-sm text-muted-foreground italic mt-1">"{item.observation}"</p>
+                            <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line break-words"><span className="font-medium">Observação do item:</span> {item.observation}</p>
                           )}
                           {item.complements && item.complements.length > 0 && (
                             <div className="flex flex-wrap gap-1 mt-2">
@@ -375,12 +376,15 @@ export default function OrderDetailsPage() {
                   ))}
                 </div>
 
-                {order.observation && (
-                  <div className="mt-4 rounded-md bg-[#FAF9F7] border border-[#E5E2DD] px-3 py-2">
-                    <p className="text-sm font-medium text-foreground">Observações</p>
-                    <p className="text-sm text-muted-foreground mt-0.5 whitespace-pre-line">{order.observation}</p>
+                {[
+                  ["Observação do pedido", order.observations.order],
+                  ["Observação da entrega", order.observations.delivery],
+                ].map(([label, text]) => text && (
+                  <div key={label} className="mt-4 rounded-md bg-[#FAF9F7] border border-[#E5E2DD] px-3 py-2">
+                    <p className="text-sm font-medium text-foreground">{label}</p>
+                    <p className="text-sm text-muted-foreground mt-0.5 whitespace-pre-line break-words">{text}</p>
                   </div>
-                )}
+                ))}
 
                 {/* Totals */}
                 <div className="mt-5 pt-4 border-t border-[#E5E2DD] space-y-2">

@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
+import { orderObservations } from '@/lib/order-observations';
 
 const statusLabels: Record<string, string> = {
   received: "Recebido",
@@ -68,6 +69,7 @@ export default function OrderDetailDialog({
   const items: any[] = attrs?.items?.data || [];
   const address = attrs?.address?.data?.attributes;
   const customer = attrs?.customer?.data?.attributes;
+  const observations = orderObservations(attrs);
   const status = attrs?.status ? (statusColors[attrs.status] || statusColors.received) : null;
 
   const subtotal = parseFloat(attrs?.total_items_price || "0");
@@ -144,7 +146,7 @@ export default function OrderDetailDialog({
                           {name}
                         </p>
                         {ia.observation && (
-                          <p className="text-xs text-muted-foreground mt-0.5 italic">{ia.observation}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line break-words">Observação do item: {ia.observation}</p>
                         )}
                         {steps.map((step: any) => (
                           <p key={step.step_name} className="text-xs text-muted-foreground">
@@ -195,6 +197,17 @@ export default function OrderDetailDialog({
               <div className="bg-[#FAF9F7] rounded-md border border-[#E5E2DD] px-4 py-3 text-sm">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Entrega</p>
                 <p className="font-medium text-gray-900">Retirada no local</p>
+              </div>
+            )}
+
+            {(observations.order || observations.delivery) && (
+              <div className="bg-[#FAF9F7] rounded-md border border-[#E5E2DD] px-4 py-3 text-sm space-y-2 whitespace-pre-line break-words">
+                {observations.order && (
+                  <p><span className="block text-xs text-muted-foreground">Observação do pedido</span>{observations.order}</p>
+                )}
+                {observations.delivery && (
+                  <p><span className="block text-xs text-muted-foreground">Observação da entrega</span>{observations.delivery}</p>
+                )}
               </div>
             )}
 

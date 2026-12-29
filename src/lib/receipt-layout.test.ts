@@ -25,9 +25,10 @@ test('via do cliente segue todas as regras das seções 4, 5, 6, 12, 13 e 14', (
   assert.ok(text.includes('UNID.') && text.includes('DESCRIÇÃO') && text.includes('$ / un') && text.includes('VALOR'));
   assert.ok(lines.some((l) => l.startsWith('02x   X-Burger Artesanal') && l.includes('24,00/un') && l.endsWith('56,00')));
   assert.ok(!text.includes('cada'));
-  assert.ok(lines.includes('      Preparo: sem cebola; sem tomate'));
+  assert.ok(lines.includes('      Preparo: sem cebola'));
+  assert.ok(lines.includes('      Obs. do item: sem tomate'));
   assert.ok(lines.includes('      Adicionais: bacon (R$ 4,00), cheddar'));
-  assert.ok(lines.indexOf('      Preparo: sem cebola; sem tomate') < lines.indexOf('      Adicionais: bacon (R$ 4,00), cheddar'));
+  assert.ok(lines.indexOf('      Obs. do item: sem tomate') < lines.indexOf('      Adicionais: bacon (R$ 4,00), cheddar'));
   assert.ok(lines.some((l) => l.startsWith('01x   Pizza Média') && !l.includes('/un') && l.endsWith('25,99')));
   assert.ok(lines.includes('      Sabor: Mista'));
   assert.ok(!text.includes('R$ 0,00') && !text.includes(' 0,00/'));
@@ -60,10 +61,34 @@ test('via de produção oculta dados do cliente e destaca preparo invertido', ()
   assert.ok(text.includes('    Adicionais: bacon, cheddar'));
   assert.ok(!text.includes('R$ 4,00'));
 
-  const prep = lines.find((l) => l.segments.some((s) => s.text.includes('Preparo:')));
+  const prep = lines.find((l) => l.segments.some((s) => s.text.includes('Obs. do item:')));
   assert.ok(prep);
   assert.equal(prep.bold, true);
   assert.equal(prep.inverted, true);
+});
+
+test('observação do pedido, da entrega e do item saem separadas e rotuladas em toda via', () => {
+  const order = buildSamplePreviewOrder('delivery');
+  // Texto único da API para clientes antigos: nunca sai junto dos campos novos
+  order.attributes.observation = 'enviar talheres\nOBS. DA ENTREGA: entregar na portaria';
+  // Layout salvo antes do bloco novo: a escolha da loja fica e a entrega entra com o padrão
+  const oldLayout = { complete: { order_observation: { enabled: true, bold: true, inverted: false, centered: false, font_size: 'medium' } } } as any;
+  for (const text of [
+    plainTextReceipt(order, 'complete', { paperWidthMm: 80 }),
+    plainTextReceipt(order, 'complete', { paperWidthMm: 80, layoutConfig: oldLayout }),
+    plainTextReceipt(order, 'summary', { paperWidthMm: 58 }),
+    buildConfigurableWhatsAppMessage(order),
+  ]) {
+    assert.equal(text.split('Obs. do pedido: enviar talheres').length, 2);
+    assert.equal(text.split('Obs. da entrega: entregar na portaria').length, 2);
+    assert.ok(!text.includes('OBS. DA ENTREGA'));
+    assert.ok(text.includes('Obs. do item: sem tomate'));
+  }
+
+  const pickup = buildSamplePreviewOrder('pickup');
+  pickup.attributes.delivery_observation = 'entregar na portaria';
+  assert.ok(!plainTextReceipt(pickup, 'complete', { paperWidthMm: 80 }).includes('entrega:'));
+  assert.ok(!buildConfigurableWhatsAppMessage(pickup).includes('entrega:'));
 });
 
 test('retirada oculta endereço, entregador e taxa de entrega', () => {

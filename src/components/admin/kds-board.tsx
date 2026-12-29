@@ -11,6 +11,7 @@ export type KDSOrder = {
 	customerName: string;
 	status: 'recebidos' | 'aceitos' | 'em_analise' | 'em_preparo' | 'prontos' | 'saiu' | 'entregue' | 'cancelled';
 	items: Array<{ name: string; qty: number; note?: string }>;
+	observations: { order: string; delivery: string };
 	createdAtLabel: string;
 	acceptedAt?: string | null;
 	readyAt?: string | null;
@@ -94,10 +95,16 @@ function KDSCard({ order, estimatedPrepTime, estimatedDeliveryTime, onMarkReady,
 					{order.items.map((it, idx) => (
 						<li key={idx} className="text-sm text-gray-700">
 							<span className="font-semibold">{it.qty}x</span> {it.name}
-							{it.note ? <span className="text-sm text-muted-foreground"> - {it.note}</span> : null}
+							{it.note ? <p className="text-sm text-muted-foreground whitespace-pre-line break-words"><span className="font-semibold">Observação do item:</span> {it.note}</p> : null}
 						</li>
 					))}
 				</ul>
+				{(order.observations.order || order.observations.delivery) && (
+					<div className="space-y-1 border-t border-[#E5E2DD] pt-3 text-sm text-orange-600 whitespace-pre-line break-words">
+						{order.observations.order && <p><span className="font-semibold">Observação do pedido:</span> {order.observations.order}</p>}
+						{order.observations.delivery && <p><span className="font-semibold">Observação da entrega:</span> {order.observations.delivery}</p>}
+					</div>
+				)}
 			</div>
 		</div>
 	);

@@ -41,6 +41,8 @@ import { sortByPaymentOrder } from '@/lib/payment-order'
 import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
 import { orderApiUrl, orderPath } from '@/lib/order-token'
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
+import { kmLocationError } from '@/lib/pdv-customer-rules'
+import { quoteFromFeeChange } from '@/services/geocoding-service'
 import { saveKnownNeighborhood } from '@/hooks/use-known-neighborhood'
 
 type DeliveryOption = 'delivery' | 'pickup'
@@ -339,6 +341,7 @@ interface CartItemWithExtras {
   selectedMethods?: string[]
   selectedOptions?: Record<string, string>
   selectedSharedComplements?: string[]
+  observation?: string
   totalPrice: number
 }
 
@@ -401,6 +404,7 @@ export default function CheckoutPage() {
   const [kmDelivery, setKmDelivery] = useState<KmDeliveryState>(emptyKmDeliveryState)
   const [order, setOrder] = useState<Order | null>(null)
   const [observation, setObservation] = useState('')
+  const [deliveryObservation, setDeliveryObservation] = useState('')
   const [guestName, setGuestName] = useState(() => {
     if (typeof window === 'undefined') return ''
     try {
@@ -550,18 +554,21 @@ export default function CheckoutPage() {
             saveKnownNeighborhood(shopIdForPrefill, data.address.shop_delivery_neighborhood_id)
           }
           // Cliente recorrente já tem uma localização confirmada: reaproveita o pin
-          // em vez de obrigar a refazer a busca no mapa.
-          if (data.address.latitude && data.address.longitude) {
-            setKmDelivery(prev => ({
-              ...prev,
-              address: prev.address || splitStreetNumber(data.address.address, data.address.number).street,
-              number: prev.number || splitStreetNumber(data.address.address, data.address.number).number,
-              neighborhood: prev.neighborhood || data.address.neighborhood || '',
-              complement: prev.complement || data.address.complement || '',
-              reference: prev.reference || data.address.reference || '',
-              latitude: prev.latitude ?? Number(data.address.latitude),
-              longitude: prev.longitude ?? Number(data.address.longitude),
-            }))
+          // em vez de obrigar a refazer a busca no mapa. Se ele já começou a preencher, não mexe:
+          // texto de um lugar com o ponto de outro cobraria a taxa errada.
+          const saved = splitStreetNumber(data.address.address, data.address.number)
+          if (data.address.latitude && data.address.longitude && saved.street) {
+            setKmDelivery(prev => prev.address || prev.latitude !== null ? prev : {
+              ...emptyKmDeliveryState,
+              step: 'done',
+              address: saved.street,
+              number: saved.number,
+              neighborhood: data.address.neighborhood || '',
+              complement: data.address.complement || '',
+              reference: data.address.reference || '',
+              latitude: Number(data.address.latitude),
+              longitude: Number(data.address.longitude),
+            })
           }
         }
       })
@@ -664,6 +671,7 @@ export default function CheckoutPage() {
       selectedMethods: item.selectedMethods || [],
       selectedOptions: item.selectedOptions || {},
       selectedSharedComplements: item.selectedSharedComplements || [],
+      observation: item.observation,
       totalPrice: item.totalPrice,
     }))
     setCartItems(mappedItems)
@@ -718,14 +726,16 @@ export default function CheckoutPage() {
         quoteAmount: kmDelivery.quote?.amount ?? null,
         quoteTierAmount: kmDelivery.quote?.tier?.amount ?? null,
         quoteDistanceKm: kmDelivery.quote?.distance_km ?? null,
+        quoteTierFreeMinimum: kmDelivery.quote?.tier?.min_value_free_delivery,
       }),
     [normalizedDeliveryConfig, cartFreeDeliveryRules, totalPrice, selectedNeighborhood, kmDelivery.quote]
   )
 
   const calculateDeliveryFee = () => {
     if (deliveryOption !== 'delivery') return 0
-    // Valor apenas informativo: o backend recalcula a taxa na criação do pedido.
-    return deliveryResolution.fee
+    // Por km vale a taxa que o servidor calculou para este ponto. Nas outras é só informativo:
+    // o backend recalcula na criação do pedido.
+    return isKmDelivery ? kmDelivery.quote?.amount ?? 0 : deliveryResolution.fee
   }
 
   const handleApplyCoupon = async () => {
@@ -882,13 +892,12 @@ export default function CheckoutPage() {
         if (!kmDelivery.address.trim()) errors.address = 'Endereço é obrigatório'
         if (!kmDelivery.number.trim()) errors.number = 'Número é obrigatório'
         if (!kmDelivery.neighborhood.trim()) errors.neighborhood = 'Bairro é obrigatório'
-        if (kmDelivery.latitude === null || kmDelivery.longitude === null) {
-          errors.address = 'Confirme a localização da entrega no mapa'
-        } else if (kmDelivery.error) {
-          errors.address = kmDelivery.error
-        } else if (!kmDelivery.quote) {
-          errors.address = 'Aguarde o cálculo da taxa de entrega'
-        }
+        const locationError = kmLocationError({
+          ...kmDelivery,
+          hasQuote: !!kmDelivery.quote && !kmDelivery.isCalculating,
+          confirmed: kmDelivery.step === 'done',
+        })
+        if (locationError) errors.address = locationError
       } else {
         if (!address.trim()) errors.address = 'Rua é obrigatória'
         if (!hasAddressNumber(addressNumber)) errors.number = 'Informe o número ou marque S/N'
@@ -939,6 +948,8 @@ export default function CheckoutPage() {
         customer_name: guestName.trim(),
         customer_phone: guestPhone.replace(/\D/g, ''),
         ...(observation.trim() && { observation: observation.trim() }),
+        ...(deliveryOption === 'delivery' && deliveryObservation.trim() && { delivery_observation: deliveryObservation.trim() }),
+        ...(deliveryOption === 'delivery' && isKmDelivery && { expected_delivery_fee: calculateDeliveryFee() }),
         ...(scheduleActive && scheduledFor && { scheduled_for: scheduledFor }),
         ...(appliedCoupon && { coupon_code: appliedCoupon.code }),
         address: isKmDelivery
@@ -963,6 +974,7 @@ export default function CheckoutPage() {
           catalog_item_id: Number(item.id),
           quantity: item.quantity,
           ...(item.weight && { weight: item.weight }),
+          ...(item.observation && { observation: item.observation }),
           extras_ids: item.selectedExtras || [],
           prepare_methods_ids: item.selectedMethods || [],
           steps: Object.entries(item.selectedOptions || {}).map(([stepId, optionId]) => ({
@@ -1003,6 +1015,14 @@ export default function CheckoutPage() {
       setOrderCompleted(true)
       if (orderId) setTimeout(() => router.push(orderPath(`/${storeSlug}/meus-pedidos/${orderId}`, response.order_token)), 3500)
     } catch (error: any) {
+      const changedQuote = quoteFromFeeChange(kmDelivery.quote, error)
+      if (changedQuote) {
+        // O pedido não foi criado: mostra o total novo e espera o cliente confirmar de novo
+        setKmDelivery(prev => ({ ...prev, quote: changedQuote }))
+        toast.error(error.response.data.error, { duration: 10000 })
+        setIsSubmitting(false)
+        return
+      }
       console.error('Erro ao enviar pedido:', error)
       const data = error.response?.data
       // Backend retornou HTML (exception não tratada no servidor)
@@ -1095,9 +1115,8 @@ export default function CheckoutPage() {
     if (isKmDelivery) {
       if (kmDelivery.isCalculating) return 'Calculando...'
       if (!kmDelivery.quote) return null
-      return deliveryResolution.fee === 0
-        ? 'Grátis'
-        : `R$ ${deliveryResolution.fee.toFixed(2).replace('.', ',')}`
+      const kmFee = calculateDeliveryFee()
+      return kmFee === 0 ? 'Grátis' : `R$ ${kmFee.toFixed(2).replace('.', ',')}`
     }
     if (shopDeliveryConfig?.delivery_fee_kind === 'per_neighborhood' && !selectedNeighborhood) return null
     const fee = calculateDeliveryFee()
@@ -1161,7 +1180,7 @@ export default function CheckoutPage() {
   const hasValidDeliveryAddress = deliveryOption === 'pickup'
     || (isKmDelivery
       ? !!kmDelivery.address.trim() && !!kmDelivery.number.trim() && !!kmDelivery.neighborhood.trim()
-        && !!kmDelivery.quote && !kmDelivery.isCalculating && !kmDelivery.error
+        && kmDelivery.step === 'done' && !!kmDelivery.quote && !kmDelivery.isCalculating && !kmDelivery.error
       : !!address.trim() && hasAddressNumber(addressNumber))
 
   const canSubmit = !isSubmitting && (scheduleActive ? !!scheduledFor : isShopOpen && !shopStatusLoading) && !isBelowMinOrder && !noPaymentMethods &&
@@ -1387,6 +1406,12 @@ export default function CheckoutPage() {
                         </div>
                       </div>
 
+                      {item.observation && (
+                        <p className="mt-2 text-sm text-gray-700 [overflow-wrap:anywhere]">
+                          <span className="font-semibold">Observação do item:</span> {item.observation}
+                        </p>
+                      )}
+
                       {/* Detalhes expandidos */}
                       <AnimatePresence>
                         {isExpanded[item.id] && (
@@ -1519,11 +1544,13 @@ export default function CheckoutPage() {
                     value={kmDelivery}
                     onChange={setKmDelivery}
                     fieldErrors={fieldErrors}
+                    askLocation
                   />
                 )}
 
                 {deliveryOption === 'delivery' && !isKmDelivery && (
                   <div className="space-y-3">
+                    <p className="text-sm text-gray-600">Digite a rua, o bairro e a cidade da entrega.</p>
                     <div>
                       <Label htmlFor="address" className="text-sm font-medium text-gray-700 mb-1.5 block">Rua <span className="text-red-500">*</span></Label>
                       <Input
@@ -1809,15 +1836,31 @@ export default function CheckoutPage() {
                 <MessageSquare className="h-4 w-4 text-primary" />
                 <h2 className="font-tomato text-base font-semibold text-gray-900">Observações</h2>
               </div>
-              <div className="px-5 py-4">
-                <Textarea
-                  id="order-observation"
-                  placeholder="Alguma observação sobre o pedido? (ex: sem cebola, campainha quebrada)"
-                  value={observation}
-                  onChange={(e) => setObservation(e.target.value)}
-                  maxLength={500}
-                  className="text-sm border-[#E5E2DD] focus:border-primary/40"
-                />
+              <div className="space-y-4 px-5 py-4">
+                <div>
+                  <Label htmlFor="order-observation" className="text-sm font-medium text-gray-700 mb-1.5 block">Observação do pedido</Label>
+                  <Textarea
+                    id="order-observation"
+                    placeholder="Ex: enviar talheres, embalar para presente"
+                    value={observation}
+                    onChange={(e) => setObservation(e.target.value)}
+                    maxLength={500}
+                    className="text-sm border-[#E5E2DD] focus:border-primary/40"
+                  />
+                </div>
+                {deliveryOption === 'delivery' && (
+                  <div>
+                    <Label htmlFor="delivery-observation" className="text-sm font-medium text-gray-700 mb-1.5 block">Observação da entrega</Label>
+                    <Textarea
+                      id="delivery-observation"
+                      placeholder="Ex: campainha quebrada, deixar na portaria"
+                      value={deliveryObservation}
+                      onChange={(e) => setDeliveryObservation(e.target.value)}
+                      maxLength={500}
+                      className="text-sm border-[#E5E2DD] focus:border-primary/40"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

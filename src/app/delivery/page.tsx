@@ -6,6 +6,7 @@ import { DeliveryOrder } from '@/services/delivery-orders-service'
 import { MapPin, Phone, Package, LogOut, RefreshCw, Truck, CheckCircle2, XSquare, Navigation } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
+import { orderObservations } from '@/lib/order-observations';
 
 const statusLabel: Record<string, string> = {
   ready: 'Pronto para entrega',
@@ -33,6 +34,7 @@ function OrderCard({
   const { id, attributes: a } = order
   const shortId = id.slice(0, 8).toUpperCase()
   const addr = a.address?.data?.attributes
+  const observations = orderObservations(a)
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-3">
@@ -86,22 +88,31 @@ function OrderCard({
         </div>
       )}
 
+      {observations.delivery && (
+        <p className="text-sm text-amber-900 bg-amber-100 border border-amber-300 rounded-lg p-2 whitespace-pre-line break-words">
+          <span className="block font-semibold">Observação da entrega</span>
+          {observations.delivery}
+        </p>
+      )}
+
       {a.items.length > 0 && (
         <div className="flex flex-col gap-1">
           {a.items.map((item, i) => (
-            <div key={i} className="flex items-baseline gap-1 text-sm text-gray-700">
+            <div key={i} className="flex flex-wrap items-baseline gap-x-1 text-sm text-gray-700">
               <span className="font-medium">{orderItemQuantityLabel(item)}</span>
               <span>{item.name}</span>
               {item.observation && (
-                <span className="text-xs text-gray-400">- {item.observation}</span>
+                <span className="basis-full min-w-0 text-xs text-gray-500 whitespace-pre-line break-words">Observação do item: {item.observation}</span>
               )}
             </div>
           ))}
         </div>
       )}
 
-      {a.observation && (
-        <p className="text-sm text-gray-700 bg-amber-50 rounded-lg p-2 italic">Obs: {a.observation}</p>
+      {observations.order && (
+        <p className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 whitespace-pre-line break-words">
+          <span className="font-semibold">Observação do pedido:</span> {observations.order}
+        </p>
       )}
 
       {a.status === 'ready' && (

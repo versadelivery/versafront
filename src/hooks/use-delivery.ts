@@ -5,7 +5,7 @@ import { toast } from "sonner";
 export function useDelivery() {
   const queryClient = useQueryClient();
 
-  const { data: deliveryConfig, isLoading: isLoadingConfig } = useQuery({
+  const { data: deliveryConfig, isLoading: isLoadingConfig, isError, isFetching, refetch } = useQuery({
     queryKey: ["delivery-config"],
     queryFn: async () => {
       const data = await deliveryService.getDeliveryConfig();
@@ -65,6 +65,9 @@ export function useDelivery() {
     neighborhoods: deliveryConfig?.neighborhoods || [],
     distanceTiers: deliveryConfig?.distanceTiers || [],
     isLoading: isLoadingConfig,
+    /** Desistiu de carregar (já fora das novas tentativas automáticas) */
+    hasConfigError: isError && !isFetching,
+    reloadConfig: refetch,
     updateDeliveryConfig,
     createNeighborhood,
     updateNeighborhood,

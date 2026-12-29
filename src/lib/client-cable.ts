@@ -16,6 +16,8 @@ export interface ClientOrderData {
     payment_adjustment_amount: string | null
     coupon_code: string | null
     observation?: string | null
+    order_observation?: string | null
+    delivery_observation?: string | null
     withdrawal: boolean
     payment_method: string
     created_at: string

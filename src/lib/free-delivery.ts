@@ -152,6 +152,15 @@ export function findQualifyingFreeDeliveryItem(
   return null;
 }
 
+/** Mínimo que vale na faixa de km: o dela ou, se não tiver, o geral da loja. 0 = sem frete grátis por valor. */
+export function resolveTierFreeMinimum(
+  tierMinimum: number | string | null | undefined,
+  generalMinimum: number | string | null | undefined
+): number {
+  const own = parseDecimal(tierMinimum) ?? 0;
+  return own > 0 ? own : Math.max(parseDecimal(generalMinimum) ?? 0, 0);
+}
+
 export function resolveDeliveryFee(input: {
   config: NormalizedDeliveryConfig | null | undefined;
   items: Array<FreeDeliveryItemRule | null | undefined>;
@@ -160,6 +169,8 @@ export function resolveDeliveryFee(input: {
   quoteAmount?: number | null;
   quoteTierAmount?: number | null;
   quoteDistanceKm?: number | null;
+  /** Mínimo próprio da faixa de km; vazio ou 0 = segue o mínimo geral da loja */
+  quoteTierFreeMinimum?: number | string | null;
 }): DeliveryFeeResolution {
   const empty: DeliveryFeeResolution = {
     fee: 0,
@@ -171,7 +182,9 @@ export function resolveDeliveryFee(input: {
     freeByThreshold: false,
   };
 
-  const { config, items, itemsTotal, neighborhoodId, quoteAmount, quoteTierAmount, quoteDistanceKm } = input;
+  const { config, items, neighborhoodId, quoteAmount, quoteTierAmount, quoteDistanceKm } = input;
+  // Soma de decimais pode dar 49.99999999: arredonda para o centavo, como a API, antes de comparar com o mínimo
+  const itemsTotal = Math.round(input.itemsTotal * 100) / 100;
   if (!config || config.delivery_fee_kind === "to_be_agreed") return empty;
 
   if (config.delivery_fee_kind === "fixed") {
@@ -241,7 +254,7 @@ export function resolveDeliveryFee(input: {
   if (config.delivery_fee_kind === "per_km") {
     if (quoteAmount === null || quoteAmount === undefined) return empty;
     const baseFee = Number(quoteTierAmount ?? quoteAmount) || 0;
-    const threshold = Number(config.min_value_free_delivery) || 0;
+    const threshold = resolveTierFreeMinimum(input.quoteTierFreeMinimum, config.min_value_free_delivery);
     const freeByThreshold = threshold > 0 && itemsTotal >= threshold;
     const qualifying = findQualifyingFreeDeliveryItem(items, config, { distanceKm: quoteDistanceKm });
     const freeByItem = !!qualifying;
@@ -271,6 +284,49 @@ export function resolveDeliveryFee(input: {
   }
 
   return empty;
+}
+
+/**
+ * Taxa que a API grava ao salvar a edição do pedido, para a prévia do painel mostrar o mesmo total.
+ * Sem mudança de itens ou de tipo a taxa gravada fica; pagamento dividido e frete a combinar também não mudam.
+ * null = a configuração de entrega ainda não chegou: a taxa é desconhecida e a tela não pode salvar.
+ */
+export function editedOrderDeliveryFee(input: {
+  currentFee: number;
+  itemsChanged: boolean;
+  typeChanged: boolean;
+  splitPayment: boolean;
+  /** `deliveryConfig` do `useDelivery` */
+  rawConfig: any;
+  items: Array<FreeDeliveryItemRule | null | undefined>;
+  itemsTotal: number;
+  neighborhoodId?: string | number | null;
+  distanceKm?: number | null;
+}): number | null {
+  const { currentFee, itemsChanged, typeChanged, splitPayment, rawConfig, items, itemsTotal, neighborhoodId, distanceKm } = input;
+  if (!typeChanged && (!itemsChanged || splitPayment)) return currentFee;
+  const config = normalizeStorefrontDeliveryConfig(rawConfig);
+  if (!config) return null;
+  if (config.delivery_fee_kind === "to_be_agreed") return currentFee;
+  if (config.delivery_fee_kind === "per_neighborhood" && !config.neighborhoods.some((n) => n.id === String(neighborhoodId))) return currentFee;
+
+  let tier: any = null;
+  if (config.delivery_fee_kind === "per_km") {
+    tier = (rawConfig.distanceTiers ?? []).find(
+      (t: any) => distanceKm != null && Number(t.min_km) <= distanceKm && (t.max_km == null || distanceKm < Number(t.max_km))
+    );
+    if (!tier) return currentFee;
+  }
+
+  return resolveDeliveryFee({
+    config,
+    items,
+    itemsTotal,
+    neighborhoodId,
+    quoteAmount: tier ? Number(tier.amount) : null,
+    quoteDistanceKm: distanceKm,
+    quoteTierFreeMinimum: tier?.min_value_free_delivery,
+  }).fee;
 }
 
 // Cliente que já tem bairro gravado e mora fora dos bairros do benefício não vê o aviso (não vale para ele)

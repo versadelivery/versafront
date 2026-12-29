@@ -36,6 +36,7 @@ BLOCK_ORDER = (
     "item_prepare",
     "item_extras",
     "order_observation",
+    "delivery_observation",
     "financial_summary",
     "order_total",
     "payment",
@@ -74,6 +75,7 @@ DEFAULT_BLOCKS = {
         "item_prepare": _block(True),
         "item_extras": _block(True),
         "order_observation": _block(True, font_size="small"),
+        "delivery_observation": _block(True, font_size="small"),
         "financial_summary": _block(True),
         "order_total": _block(True, bold=True),
         "payment": _block(True),
@@ -99,6 +101,7 @@ DEFAULT_BLOCKS = {
         "item_prepare": _block(True, bold=True, inverted=True),
         "item_extras": _block(True),
         "order_observation": _block(True, bold=True),
+        "delivery_observation": _block(True, bold=True),
         "financial_summary": _block(False),
         "order_total": _block(False, bold=True),
         "payment": _block(False),
@@ -215,7 +218,8 @@ def _normalize_token(text):
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
-def merge_prepare_and_observation(methods, observation):
+def prepare_and_observation(methods, observation):
+    """Preparo e observação do item, cada um na sua linha; o que já saiu no preparo não se repete na observação."""
     seen = set()
     parts = []
     for raw in list(methods or []):
@@ -227,16 +231,16 @@ def merge_prepare_and_observation(methods, observation):
             seen.add(key)
             parts.append(name)
     obs = str(observation or "").strip()
-    if obs:
-        for chunk in re.split(r"[;,\n]+", obs):
-            piece = chunk.strip()
-            if not piece:
-                continue
-            key = _normalize_token(piece)
-            if key and key not in seen:
-                seen.add(key)
-                parts.append(piece)
-    return "; ".join(parts)
+    pieces = [piece.strip() for piece in re.split(r"[;,\n]+", obs) if piece.strip()]
+    fresh = [piece for piece in pieces if _normalize_token(piece) not in seen]
+    return "; ".join(parts), obs if len(fresh) == len(pieces) else "; ".join(fresh)
+
+
+def order_observations(order):
+    """Observação do pedido e da entrega. `observation` só vale com a API que ainda não manda `order_observation`."""
+    order_obs = order["order_observation"] if "order_observation" in order else order.get("observation")
+    delivery_obs = None if order.get("withdrawal") else order.get("delivery_observation")
+    return str(order_obs or "").strip(), str(delivery_obs or "").strip()
 
 
 def wrap_words(text, max_cols, indent=""):
@@ -846,14 +850,16 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
                 text = f"{lbl}: {opt}" if lbl else opt
                 _emit_wrapped(lines, text, blocks["item_steps"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
-        # Prepare + item observation unified
+        # Prepare, then item observation on its own labeled line
         if blocks["item_prepare"]["enabled"]:
-            merged = merge_prepare_and_observation(item.get("selected_prepare_methods"), item.get("observation"))
-            if merged:
+            prepare, item_obs = prepare_and_observation(item.get("selected_prepare_methods"), item.get("observation"))
+            if prepare:
                 labels = item.get("print_labels") or {}
                 prep_label = print_label(labels.get("prepare"), "Preparo")
-                prep_text = f"{prep_label}: {merged}" if prep_label else merged
+                prep_text = f"{prep_label}: {prepare}" if prep_label else prepare
                 _emit_wrapped(lines, prep_text, blocks["item_prepare"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
+            if item_obs:
+                _emit_wrapped(lines, f"Obs. do item: {item_obs}", blocks["item_prepare"], paper_width, indent=sub_indent, supports_inverted=supports_inverted)
 
         # Extras & complements
         if blocks["item_extras"]["enabled"]:
@@ -883,9 +889,11 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
 
     # --- Post-items section ---
     post_lines = []
-    order_obs = str(order.get("observation") or "").strip()
+    order_obs, delivery_obs = order_observations(order)
     if blocks["order_observation"]["enabled"] and order_obs:
         _emit_wrapped(post_lines, f"Obs. do pedido: {order_obs}", blocks["order_observation"], paper_width, supports_inverted=supports_inverted)
+    if blocks["delivery_observation"]["enabled"] and delivery_obs:
+        _emit_wrapped(post_lines, f"Obs. da entrega: {delivery_obs}", blocks["delivery_observation"], paper_width, supports_inverted=supports_inverted)
 
     if blocks["financial_summary"]["enabled"]:
         _emit_pair_right(post_lines, "Produtos:", money(order.get("total_items_price")), blocks["financial_summary"], paper_width, supports_inverted=supports_inverted)

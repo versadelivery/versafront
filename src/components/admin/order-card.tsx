@@ -34,6 +34,7 @@ import { User } from '@/app/admin/settings/users/services/userService';
 import CancelOrderModal from './cancel-order-modal';
 import SelectDeliveryPersonModal from './select-delivery-person-modal';
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
+import { orderObservations } from '@/lib/order-observations';
 import { getPrinterConfig, PrinterConfig } from '@/services/printer-config';
 import { buildWhatsAppReceiptMessage, ReceiptMode } from '@/utils/order-receipt';
 import { enqueuePrintJob } from '@/services/print-jobs';
@@ -264,8 +265,12 @@ export default function OrderCard({
   const paymentAdj = order.socketData?.attributes?.payment_adjustment_amount ? parseFloat(order.socketData.attributes.payment_adjustment_amount) : 0;
   const pickupAdj = parseFloat((order.socketData?.attributes as any)?.pickup_adjustment_amount || '0');
   const manualAdj = parseFloat((order.socketData?.attributes as any)?.manual_adjustment || '0');
-  const orderObservation = order.socketData?.attributes?.observation;
-  const hasObservations = !!orderObservation || items?.some((item: any) => item.attributes.observation);
+  const { order: orderObservation, delivery: deliveryObservation } = orderObservations(order.socketData?.attributes);
+  const observations: Array<{ key: string; label: string; text: string }> = [
+    { key: 'order', label: 'Observação do pedido', text: orderObservation },
+    { key: 'delivery', label: 'Observação da entrega', text: deliveryObservation },
+    ...(items ?? []).map((item: any) => ({ key: item.id, label: 'Observação do item', text: item.attributes.observation })),
+  ].filter((observation) => observation.text);
 
   return (
     <>
@@ -427,26 +432,19 @@ export default function OrderCard({
         )}
 
         {/* ── Observações ── */}
-        {hasObservations && (
+        {observations.length > 0 && (
           <>
             <hr className="border-[#E5E2DD]" />
             <div className="px-3 py-2">
               <div className="text-xs text-orange-600 space-y-0.5">
-                {orderObservation && (
-                  <div className="flex items-start gap-1.5">
+                {observations.map(({ key, label, text }) => (
+                  <div key={key} className="flex items-start gap-1.5">
                     <MessageCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                    <span className="italic">"{orderObservation}"</span>
+                    <span className="min-w-0 whitespace-pre-line break-words">
+                      <span className="font-semibold">{label}:</span> <span className="italic">{text}</span>
+                    </span>
                   </div>
-                )}
-                {items
-                  .filter((item: any) => item.attributes.observation)
-                  .slice(0, 2)
-                  .map((item: any) => (
-                    <div key={item.id} className="flex items-start gap-1.5">
-                      <MessageCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                      <span className="italic">"{item.attributes.observation}"</span>
-                    </div>
-                  ))}
+                ))}
               </div>
             </div>
           </>

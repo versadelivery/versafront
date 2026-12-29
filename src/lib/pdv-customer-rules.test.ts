@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { collectCustomerErrors, type PdvRuleContext } from './pdv-customer-rules.ts'
+import { collectCustomerErrors, kmLocationError, type PdvRuleContext } from './pdv-customer-rules.ts'
 
 const base: PdvRuleContext = {
   orderType: 'delivery',
@@ -8,7 +8,7 @@ const base: PdvRuleContext = {
   isPerKm: false,
   isPerNeighborhood: false,
   selectedNeighborhoodId: '',
-  km: { address: '', number: '', neighborhood: '', latitude: null, longitude: null, error: null, hasQuote: false },
+  km: { address: '', number: '', neighborhood: '', latitude: null, longitude: null, error: null, hasQuote: false, confirmed: false },
 }
 const ctx = (over: Partial<PdvRuleContext>): PdvRuleContext => ({ ...base, ...over })
 
@@ -38,11 +38,18 @@ test('delivery per neighborhood asks for the neighborhood list, not free text', 
 })
 
 test('delivery per km needs a confirmed location and a quote', () => {
-  const km = { address: 'Rua A', number: '1', neighborhood: 'Centro', latitude: -3.7, longitude: -38.5, error: null, hasQuote: false }
+  const km = { address: 'Rua A', number: '1', neighborhood: 'Centro', latitude: -3.7, longitude: -38.5, error: null, hasQuote: false, confirmed: true }
   const customer = { name: 'A', phone: '(85) 98877-6655', address: '', number: '', neighborhood: '' }
   assert.match(collectCustomerErrors(ctx({ isPerKm: true, customer, km })).address, /taxa/)
   assert.deepEqual(collectCustomerErrors(ctx({ isPerKm: true, customer, km: { ...km, hasQuote: true } })), {})
   assert.match(collectCustomerErrors(ctx({ isPerKm: true, customer, km: { ...km, latitude: null } })).address, /mapa/)
+})
+
+test('per km: pin not confirmed, or out of the area, never passes', () => {
+  const km = { latitude: -3.7, longitude: -38.5, error: null, hasQuote: true, confirmed: true }
+  assert.equal(kmLocationError(km), null)
+  assert.match(kmLocationError({ ...km, confirmed: false }) ?? '', /Confirme/)
+  assert.equal(kmLocationError({ ...km, hasQuote: false, error: 'Fora da área' }), 'Fora da área')
 })
 
 test('delivery needs the house number in its own field, or S/N', () => {
@@ -54,7 +61,7 @@ test('delivery needs the house number in its own field, or S/N', () => {
 })
 
 test('per km also accepts S/N as the number', () => {
-  const km = { address: 'Rua A', number: 'S/N', neighborhood: 'Centro', latitude: -3.7, longitude: -38.5, error: null, hasQuote: true }
+  const km = { address: 'Rua A', number: 'S/N', neighborhood: 'Centro', latitude: -3.7, longitude: -38.5, error: null, hasQuote: true, confirmed: true }
   const customer = { name: 'A', phone: '(85) 98877-6655', address: '', number: '', neighborhood: '' }
   assert.deepEqual(collectCustomerErrors(ctx({ isPerKm: true, customer, km })), {})
   assert.deepEqual(Object.keys(collectCustomerErrors(ctx({ isPerKm: true, customer, km: { ...km, number: '' } }))), ['number'])

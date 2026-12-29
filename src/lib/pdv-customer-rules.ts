@@ -21,6 +21,8 @@ export interface PdvKmFields {
   longitude: number | null;
   error: string | null;
   hasQuote: boolean;
+  // o pin foi confirmado no mapa
+  confirmed: boolean;
 }
 
 export interface PdvRuleContext {
@@ -33,6 +35,17 @@ export interface PdvRuleContext {
 }
 
 export const PDV_PHONE_REGEX = /^\(\d{2}\) \d{4,5}-\d{4}$/;
+
+// O que falta no ponto do mapa da entrega por km (site e PDV). null = pronto
+export function kmLocationError(
+  km: Pick<PdvKmFields, "latitude" | "longitude" | "error" | "hasQuote" | "confirmed">
+): string | null {
+  if (km.latitude === null || km.longitude === null) return "Confirme a localização da entrega no mapa";
+  if (km.error) return km.error;
+  if (!km.confirmed) return "Confirme a localização da entrega no mapa";
+  if (!km.hasQuote) return "Aguarde o cálculo da taxa de entrega";
+  return null;
+}
 
 // Delivery: nome, telefone e endereço. Retirada: só telefone. Balcão: nada.
 export function collectCustomerErrors(ctx: PdvRuleContext): Record<string, string> {
@@ -61,13 +74,8 @@ export function collectCustomerErrors(ctx: PdvRuleContext): Record<string, strin
     if (!km.address.trim()) errors.address = "Endereço é obrigatório";
     if (!hasAddressNumber(km.number)) errors.number = "Número é obrigatório";
     if (!km.neighborhood.trim()) errors.neighborhood = "Bairro é obrigatório";
-    if (km.latitude === null || km.longitude === null) {
-      errors.address = "Confirme a localização da entrega no mapa";
-    } else if (km.error) {
-      errors.address = km.error;
-    } else if (!km.hasQuote) {
-      errors.address = "Aguarde o cálculo da taxa de entrega";
-    }
+    const locationError = kmLocationError(km);
+    if (locationError) errors.address = locationError;
     return errors;
   }
 

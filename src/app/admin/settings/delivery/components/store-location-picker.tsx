@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Crosshair, Info, MapPin } from "lucide-react";
+import { AlertCircle, Crosshair, Info, Lock, LockOpen, MapPin } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { AddressSearchInput } from "@/components/map/address-search-input";
 import { LocationPickerMap } from "@/components/map/location-picker-map";
@@ -21,11 +22,17 @@ interface StoreLocationPickerProps {
   shopId: string | number;
   value: StoreLocation;
   onChange: (location: StoreLocation) => void;
+  /** true enquanto o endereço do ponto novo ainda não chegou */
+  onResolvingChange?: (isResolving: boolean) => void;
   error?: string;
 }
 
-export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLocationPickerProps) {
+export function StoreLocationPicker({ shopId, value, onChange, onResolvingChange, error }: StoreLocationPickerProps) {
+  // Começa travado para o ponto da loja não sair do lugar ao rolar a página.
+  const [isMapLocked, setIsMapLocked] = useState(true);
   const [isResolvingPin, setIsResolvingPin] = useState(false);
+  const [reverseFailed, setReverseFailed] = useState(false);
+  const reverseRequestRef = useRef(0);
   const [pinMoved, setPinMoved] = useState(false);
   const reverseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -33,11 +40,26 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
   const latitude = value.latitude ?? FALLBACK_COORDINATES.latitude;
   const longitude = value.longitude ?? FALLBACK_COORDINATES.longitude;
 
+  useEffect(() => {
+    onResolvingChange?.(isResolvingPin);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isResolvingPin]);
+
+  // Só vale o endereço da última escolha: descarta a busca que ainda estiver no caminho.
+  const cancelReverse = () => {
+    reverseRequestRef.current += 1;
+    if (reverseTimerRef.current) clearTimeout(reverseTimerRef.current);
+    setIsResolvingPin(false);
+    setReverseFailed(false);
+  };
+
   useEffect(() => () => {
+    reverseRequestRef.current += 1;
     if (reverseTimerRef.current) clearTimeout(reverseTimerRef.current);
   }, []);
 
   const handleSelectSuggestion = (place: GeoPlace) => {
+    cancelReverse();
     setPinMoved(false);
     onChange({ latitude: place.latitude, longitude: place.longitude, address: place.label });
   };
@@ -48,20 +70,18 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
     setPinMoved(true);
     onChange({ latitude: nextLatitude, longitude: nextLongitude, address: value.address });
 
-    if (reverseTimerRef.current) clearTimeout(reverseTimerRef.current);
+    cancelReverse();
+    const request = reverseRequestRef.current;
     setIsResolvingPin(true);
 
     reverseTimerRef.current = setTimeout(async () => {
-      try {
-        const place = await reverseGeocode(shopId, nextLatitude, nextLongitude);
-        if (place?.label) {
-          onChange({ latitude: nextLatitude, longitude: nextLongitude, address: place.label });
-        }
-      } catch {
-        // Sem reverse geocoding o ponto continua válido: o texto atual é mantido.
-      } finally {
-        setIsResolvingPin(false);
-      }
+      // Sem resposta o ponto continua válido: o texto atual é mantido e a tela avisa.
+      const place = await reverseGeocode(shopId, nextLatitude, nextLongitude).catch(() => null);
+      if (request !== reverseRequestRef.current) return;
+
+      if (place?.label) onChange({ latitude: nextLatitude, longitude: nextLongitude, address: place.label });
+      else setReverseFailed(true);
+      setIsResolvingPin(false);
     }, 600);
   };
 
@@ -70,7 +90,8 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
       <div className="flex items-start gap-3 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] p-4">
         <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
         <p className="text-sm text-muted-foreground">
-          Busque o endereço do estabelecimento e depois mova o mapa até o pin ficar na porta exata.
+          Busque o endereço do estabelecimento. Para acertar a porta exata, toque em
+          &ldquo;Ajustar no mapa&rdquo; e mova o mapa até o pin ficar no lugar.
           A posição do pin é o que define a distância cobrada de cada cliente.
         </p>
       </div>
@@ -83,7 +104,10 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
           id="storeLocationAddress"
           shopId={shopId}
           value={value.address}
-          onValueChange={(address) => onChange({ ...value, address })}
+          onValueChange={(address) => {
+            cancelReverse();
+            onChange({ ...value, address });
+          }}
           onSelect={handleSelectSuggestion}
           placeholder="Ex: Rua Major Joaquim Alexandre, Itapajé"
           hasError={!!error}
@@ -96,7 +120,24 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
         )}
       </div>
 
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          {isMapLocked ? <Lock className="h-3.5 w-3.5 flex-shrink-0" /> : <LockOpen className="h-3.5 w-3.5 flex-shrink-0" />}
+          {isMapLocked ? "Mapa travado: o ponto da loja não se move." : "Mapa solto: mova até o pin ficar na porta da loja."}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setIsMapLocked(locked => !locked)}
+          className="h-10 cursor-pointer gap-2 rounded-md border border-gray-300 hover:bg-[#FAF9F7]"
+        >
+          {isMapLocked ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+          {isMapLocked ? "Ajustar no mapa" : "Travar mapa"}
+        </Button>
+      </div>
+
       <LocationPickerMap
+        locked={isMapLocked}
         latitude={latitude}
         longitude={longitude}
         onChange={handlePinChange}
@@ -114,13 +155,20 @@ export function StoreLocationPicker({ shopId, value, onChange, error }: StoreLoc
               </span>
             </>
           ) : (
-            "Nenhuma localização definida ainda. Busque o endereço ou mova o mapa."
+            "Nenhuma localização definida ainda. Busque o endereço ou toque em Ajustar no mapa."
           )}
         </p>
         {isResolvingPin && (
           <span className="text-sm text-muted-foreground">Atualizando endereço do pin...</span>
         )}
       </div>
+
+      {reverseFailed && (
+        <p className="flex items-start gap-1.5 text-sm text-amber-700">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+          Não achamos o endereço deste ponto. O ponto vale mesmo assim; confira se o texto acima está certo.
+        </p>
+      )}
 
       {pinMoved && (
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">

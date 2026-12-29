@@ -13,6 +13,7 @@ interface CartItem extends CatalogItem {
   selectedMethods?: string[]
   selectedOptions?: Record<string, string>
   selectedSharedComplements?: string[]
+  observation?: string
   totalPrice: number
 }
 

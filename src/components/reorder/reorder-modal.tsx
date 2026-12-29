@@ -141,7 +141,7 @@ export function ReorderModal({
                         </div>
                       )}
                       {attrs.observation && (
-                        <p className="text-xs text-gray-400 italic">"{attrs.observation}"</p>
+                        <p className="text-xs text-gray-500 whitespace-pre-line break-words">Observação do item: {attrs.observation}</p>
                       )}
                     </div>
                   )}

@@ -33,15 +33,16 @@ export function AddressSearchInput({
   const [isSearching, setIsSearching] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
-  // Texto já resolvido em uma sugestão: impede que a seleção dispare nova busca.
-  const settledQueryRef = useRef<string | null>(null);
+  // Só o que foi digitado aqui busca sugestões: endereço salvo, pin e GPS também mudam o texto.
+  const typedQueryRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const query = value.trim();
 
-    if (query.length < MIN_QUERY_LENGTH || settledQueryRef.current === query) {
+    if (query.length < MIN_QUERY_LENGTH || typedQueryRef.current !== value) {
       setResults([]);
+      setIsOpen(false);
       setIsSearching(false);
       return;
     }
@@ -55,7 +56,8 @@ export function AddressSearchInput({
         const places = await searchAddresses(shopId, query);
         if (cancelled) return;
         setResults(places);
-        setIsOpen(true);
+        // Tocou fora enquanto buscava: a lista não pode abrir por cima do que a pessoa foi usar
+        setIsOpen(typedQueryRef.current === value);
       } catch {
         if (cancelled) return;
         setResults([]);
@@ -73,14 +75,16 @@ export function AddressSearchInput({
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
+      if (containerRef.current?.contains(event.target as Node)) return;
+      typedQueryRef.current = null;
+      setIsOpen(false);
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const handleSelect = (place: GeoPlace) => {
-    settledQueryRef.current = place.label.trim();
+    typedQueryRef.current = null;
     onValueChange(place.label);
     onSelect(place);
     setIsOpen(false);
@@ -98,7 +102,7 @@ export function AddressSearchInput({
           id={id}
           value={value}
           onChange={(event) => {
-            settledQueryRef.current = null;
+            typedQueryRef.current = event.target.value;
             onValueChange(event.target.value);
           }}
           onFocus={() => results.length > 0 && setIsOpen(true)}

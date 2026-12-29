@@ -30,6 +30,7 @@ interface CartItem extends CatalogItem {
   selectedMethods?: string[]
   selectedOptions?: Record<string, string>
   selectedSharedComplements?: string[]
+  observation?: string
   totalPrice: number
 }
 
@@ -314,6 +315,11 @@ export default function CartPage() {
                                     <span className="ml-1.5 text-gray-400 line-through">{formatPrice(Number(attrs.price))}</span>
                                   )}
                                 </p>
+                                {item.observation && (
+                                  <p className="mt-1 text-xs text-gray-700 [overflow-wrap:anywhere]">
+                                    <span className="font-semibold">Observação do item:</span> {item.observation}
+                                  </p>
+                                )}
                                 {(() => {
                                   const freshAttrs = freshCatalogItemsById.get(String(item.id)) ?? attrs
                                   const badge = acceptsDelivery ? getStorefrontFreeDeliveryBadge(freshAttrs, normalizedDeliveryConfig) : null

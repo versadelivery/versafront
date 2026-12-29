@@ -40,6 +40,9 @@ export interface CreateOrderRequest {
     customer_phone?: string;
     coupon_code?: string;
     observation?: string;
+    delivery_observation?: string;
+    // Entrega por km: taxa que o cliente viu. Se mudou, a API recusa com o valor novo
+    expected_delivery_fee?: number;
     table_session_id?: number;
     // PDV: grava o endereço de entrega como padrão do cliente
     set_default_address?: boolean;
@@ -118,6 +121,8 @@ export interface ActionCableOrderData {
     payment_adjustment_amount: string
     coupon_code: string | null
     observation?: string | null
+    order_observation?: string | null
+    delivery_observation?: string | null
     withdrawal: boolean
     payment_method: string
     change_for?: string | number | null
@@ -308,6 +313,8 @@ export interface CustomerOrder {
     payment_adjustment_amount: string | null;
     coupon_code: string | null;
     observation?: string | null;
+    order_observation?: string | null;
+    delivery_observation?: string | null;
     withdrawal: boolean;
     payment_method: string;
     created_at: string;

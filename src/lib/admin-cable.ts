@@ -32,6 +32,10 @@ export interface AdminOrderData {
     discount_amount: string
     payment_adjustment_amount: string
     coupon_code: string | null
+    // Pedido e entrega separados; `observation` é o texto único que a API monta para clientes antigos
+    observation?: string | null
+    order_observation?: string | null
+    delivery_observation?: string | null
     withdrawal: boolean
     payment_method: string
     change_for?: string | number | null

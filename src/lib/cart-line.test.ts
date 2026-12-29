@@ -18,6 +18,13 @@ test("mesmo preparo junta, em qualquer ordem de marcação", () => {
   assert.equal(isSameCartLine({ ...galinha, selectedMethods: ["12", "13"] }, { ...galinha, selectedMethods: ["13", "12"] }), true);
 });
 
+test("observação do item diferente NÃO junta; espaço em volta não conta", () => {
+  assert.equal(isSameCartLine(galinha, { ...galinha, observation: "sem pele" }), false);
+  assert.equal(isSameCartLine({ ...galinha, observation: "sem pele" }, { ...galinha, observation: "cortada" }), false);
+  assert.equal(isSameCartLine({ ...galinha, observation: "sem pele" }, { ...galinha, observation: " sem pele " }), true);
+  assert.equal(isSameCartLine(galinha, { ...galinha, observation: "" }), true);
+});
+
 test("peso, adicionais, montagem e complementos continuam separando linhas", () => {
   assert.equal(isSameCartLine(galinha, { ...galinha, weight: 1.5 }), false);
   assert.equal(isSameCartLine(galinha, { ...galinha, selectedExtras: ["1"] }), false);

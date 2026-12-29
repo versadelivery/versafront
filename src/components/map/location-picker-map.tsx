@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Map as LeafletMap } from "leaflet";
+import type { Control, Map as LeafletMap } from "leaflet";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import "leaflet/dist/leaflet.css";
@@ -16,12 +16,23 @@ const TILE_ATTRIBUTION =
 // não precisa ser recentralizado.
 const COORDINATE_EPSILON = 1e-7;
 
+const isSamePoint = (
+  center: { lat: number; lng: number },
+  point: { latitude: number; longitude: number }
+) =>
+  Math.abs(center.lat - point.latitude) < COORDINATE_EPSILON &&
+  Math.abs(center.lng - point.longitude) < COORDINATE_EPSILON;
+
 interface LocationPickerMapProps {
   latitude: number;
   longitude: number;
   onChange: (latitude: number, longitude: number) => void;
   zoom?: number;
   className?: string;
+  /** Travado: nada mexe no mapa (arraste, pinça, botões, teclado) e o dedo rola a página. */
+  locked?: boolean;
+  /** Avisa quando o mapa começa e termina de se mover (inclui o deslize depois de soltar o dedo). */
+  onMovingChange?: (isMoving: boolean) => void;
 }
 
 /**
@@ -35,21 +46,29 @@ export function LocationPickerMap({
   onChange,
   zoom = 16,
   className,
+  locked = false,
+  onMovingChange,
 }: LocationPickerMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const onChangeRef = useRef(onChange);
+  const onMovingChangeRef = useRef(onMovingChange);
   // Última posição emitida pelo próprio mapa: evita recentralizar em resposta
   // ao movimento que o usuário acabou de fazer.
   const lastEmittedRef = useRef<string | null>(null);
   // Movimentos disparados por código não devem ser reemitidos como escolha do usuário.
   const isProgrammaticRef = useRef(false);
+  const coordinatesRef = useRef({ latitude, longitude });
+  const lockedRef = useRef(locked);
+  const zoomControlRef = useRef<Control.Zoom | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
-  }, [onChange]);
+    onMovingChangeRef.current = onMovingChange;
+    coordinatesRef.current = { latitude, longitude };
+  }, [onChange, onMovingChange, latitude, longitude]);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,26 +81,36 @@ export function LocationPickerMap({
       const map = L.map(containerRef.current, {
         center: [latitude, longitude],
         zoom,
-        zoomControl: true,
-        scrollWheelZoom: true,
+        zoomControl: false,
+        // A roda do mouse rola a página; o zoom fica nos botões, na pinça e no duplo toque.
+        scrollWheelZoom: false,
         touchZoom: true,
         doubleClickZoom: true,
         attributionControl: true,
       });
 
+      zoomControlRef.current = L.control.zoom();
       L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19 }).addTo(map);
 
-      map.on("movestart", () => setIsMoving(true));
+      map.on("movestart", () => {
+        setIsMoving(true);
+        onMovingChangeRef.current?.(true);
+      });
 
       map.on("moveend", () => {
         setIsMoving(false);
+        onMovingChangeRef.current?.(false);
 
         if (isProgrammaticRef.current) {
           isProgrammaticRef.current = false;
           return;
         }
+        if (lockedRef.current) return;
 
         const center = map.getCenter();
+        // Zoom no lugar ou recálculo de tamanho não são escolha de um novo ponto.
+        if (isSamePoint(center, coordinatesRef.current)) return;
+
         lastEmittedRef.current = `${center.lat},${center.lng}`;
         onChangeRef.current(center.lat, center.lng);
       });
@@ -90,8 +119,16 @@ export function LocationPickerMap({
       setIsReady(true);
 
       // O contêiner costuma ser montado dentro de um passo ainda em animação.
-      // pan: false impede que o recálculo de tamanho conte como escolha do usuário.
-      setTimeout(() => map.invalidateSize({ pan: false }), 200);
+      // O recálculo de tamanho não conta como escolha do usuário e devolve o pin ao ponto salvo.
+      setTimeout(() => {
+        if (cancelled) return;
+        const { latitude: lat, longitude: lng } = coordinatesRef.current;
+        isProgrammaticRef.current = true;
+        map.invalidateSize({ pan: false });
+        isProgrammaticRef.current = true;
+        map.setView([lat, lng], map.getZoom(), { animate: false });
+        isProgrammaticRef.current = false;
+      }, 200);
     }
 
     initialize();
@@ -110,17 +147,26 @@ export function LocationPickerMap({
 
     if (lastEmittedRef.current === `${latitude},${longitude}`) return;
 
-    const center = map.getCenter();
-    if (
-      Math.abs(center.lat - latitude) < COORDINATE_EPSILON &&
-      Math.abs(center.lng - longitude) < COORDINATE_EPSILON
-    ) {
-      return;
-    }
+    if (isSamePoint(map.getCenter(), { latitude, longitude })) return;
 
+    lastEmittedRef.current = null;
     isProgrammaticRef.current = true;
     map.setView([latitude, longitude], Math.max(map.getZoom(), zoom), { animate: true });
   }, [latitude, longitude, zoom]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isReady) return;
+
+    // Travar no meio de um deslize: para o mapa e vale o ponto em que ele parou.
+    if (locked && !lockedRef.current) map.stop();
+    lockedRef.current = locked;
+
+    const handlers = [map.dragging, map.touchZoom, map.doubleClickZoom, map.boxZoom, map.keyboard];
+    handlers.forEach(handler => (locked ? handler?.disable() : handler?.enable()));
+    if (locked) zoomControlRef.current?.remove();
+    else zoomControlRef.current?.addTo(map);
+  }, [locked, isReady]);
 
   return (
     <div className={cn("relative isolate overflow-hidden rounded-md border border-[#E5E2DD]", className)}>

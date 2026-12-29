@@ -10,6 +10,8 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { isWeightItem, formatWeight, orderItemQuantityLabel } from '@/utils/order-item-quantity';
 import { calculateItemTotal } from '@/utils/order-item-total';
+import { editedOrderDeliveryFee, type FreeDeliveryItemRule } from '@/lib/free-delivery';
+import { orderObservations } from '@/lib/order-observations';
 import { NO_NUMBER, isNoNumber } from '@/utils/address-number';
 import { parseWeightInput } from '@/utils/weight-input';
 import { toast } from 'sonner';
@@ -42,11 +44,13 @@ import {
   Navigation,
   ScanBarcode,
   Check,
+  MessageCircle,
 } from 'lucide-react';
 import { getCatalog } from '@/api/requests/catalog/requests';
 import { RouteMap } from '@/components/map/route-map';
 import { DeliveryRoute, getOrderDeliveryRoute } from '@/services/geocoding-service';
 import { ItemOptionsDialog } from '@/app/admin/pdv/item-options-dialog';
+import { useDelivery } from '@/hooks/use-delivery';
 import { useShop } from '@/hooks/use-shop';
 import { usePrinterConfig } from '@/hooks/use-printer-config';
 import { buildWhatsAppReceiptMessage } from '@/utils/order-receipt';
@@ -58,7 +62,7 @@ import { needsOptions } from '@/lib/barcode/needs-options';
 import { parseBarcode, scanCode } from '@/lib/barcode/parse-barcode';
 import type { ScanResult } from '@/lib/barcode/parse-barcode';
 
-interface OrderItem {
+interface OrderItem extends FreeDeliveryItemRule {
   id: string;
   catalog_item_id: number | null;
   name: string;
@@ -101,6 +105,8 @@ interface OrderDetailsModalProps {
     itemsLocked?: boolean;
     total: number;
     withdrawal: boolean;
+    order_observation?: string;
+    delivery_observation?: string;
     payment_method: string;
     change_for?: number | null;
     /** pagamento dividido: as 2 partes (vazio/ausente = forma única) */
@@ -110,6 +116,7 @@ interface OrderDetailsModalProps {
       address: string;
       number?: string;
       neighborhood: string;
+      neighborhood_id?: string | null;
       complement?: string;
       reference?: string;
       latitude?: number | null;
@@ -239,7 +246,7 @@ export default function OrderDetailsModal({
   const deliveryPeople = users.filter((u: any) => u.attributes?.role === 'delivery_man' || u.attributes?.role === 'external_delivery_man');
   const statusInfo = getStatusInfo(order.status);
   const paymentLabel = formatPayments(order.payments) || getPaymentMethodLabel(order.payment_method);
-  const deliveryFee = order.delivery_fee ?? 0;
+  const observations = orderObservations(order);
 
   const [selectedDeliveryPerson, setSelectedDeliveryPerson] = useState(order.deliveryPerson || '');
   const [isSavingDelivery, setIsSavingDelivery] = useState(false);
@@ -267,6 +274,7 @@ export default function OrderDetailsModal({
   // Peso lido da etiqueta quando o item novo ainda precisa passar pelo modal de opções
   const [scaleWeight, setScaleWeight] = useState<number | undefined>(undefined);
   const { shop, isLoading: isShopLoading } = useShop();
+  const { deliveryConfig, hasConfigError, reloadConfig } = useDelivery();
   const isSavingRef = useRef(false);
   const lastSyncedOrderRef = useRef(order);
 
@@ -327,9 +335,27 @@ export default function OrderDetailsModal({
     return Math.min(Number(order.coupon_value) || saved, editedSubtotal);
   })();
 
+  // Mudar os itens pode passar (ou perder) o mínimo de frete grátis: a prévia usa a mesma regra que a API grava
+  const editedDeliveryFee = isEditingMode && !editedOrder.withdrawal
+    ? editedOrderDeliveryFee({
+        currentFee: order.delivery_fee ?? 0,
+        itemsChanged: JSON.stringify(editedOrder.items) !== JSON.stringify(order.items),
+        typeChanged: editedOrder.withdrawal !== order.withdrawal,
+        splitPayment: !!order.payments?.length,
+        rawConfig: deliveryConfig,
+        items: editedOrder.items,
+        itemsTotal: editedSubtotal,
+        neighborhoodId: order.address?.neighborhood_id,
+        distanceKm: order.address?.distance_km,
+      })
+    : (order.delivery_fee ?? 0);
+  // Sem a configuração de entrega não dá para saber a taxa que será gravada: a tela avisa e não salva
+  const isFeeUnknown = editedDeliveryFee === null;
+  const shownDeliveryFee = editedDeliveryFee ?? 0;
+
   // Valor sem o acréscimo/desconto da forma de pagamento: é ele que se divide entre as formas
   const baseTotal = Math.max(round2(editedSubtotal
-    + (editedOrder.withdrawal ? 0 : (editedOrder.delivery_fee || 0))
+    + (editedOrder.withdrawal ? 0 : shownDeliveryFee)
     - editedDiscount
     + (editedOrder.pickup_adjustment_amount || 0)
     + savedManualAdjustment), 0);
@@ -352,6 +378,11 @@ export default function OrderDetailsModal({
 
   const handleSaveAllChanges = async () => {
     if (isSaving) return;
+    // Ctrl+S não passa pelo botão travado
+    if (isFeeUnknown) {
+      toast.error('A taxa de entrega ainda não foi calculada. Aguarde ou tente de novo.');
+      return;
+    }
     if (onUpdateOrder) {
       const changes: any = {};
 
@@ -721,6 +752,10 @@ export default function OrderDetailsModal({
       total_price: unitPrice * quantity,
       quantity,
       image: catalogItem.attributes.image_url,
+      free_delivery_enabled: catalogItem.attributes.free_delivery_enabled,
+      free_delivery_scope: catalogItem.attributes.free_delivery_scope,
+      free_delivery_max_distance_km: catalogItem.attributes.free_delivery_max_distance_km,
+      free_delivery_neighborhood_ids: catalogItem.attributes.free_delivery_neighborhood_ids,
       extras: options?.selectedExtras?.map((e: any) => ({ name: e.name, price: e.price })) || [],
       prepare_methods: options?.selectedMethods?.map((m: any) => ({ name: m.name })) || [],
       selected_extras: options?.selectedExtras || [],
@@ -1064,7 +1099,7 @@ export default function OrderDetailsModal({
                   variant="outline"
                   size="sm"
                   onClick={handleSaveAllChanges}
-                  disabled={isSaving}
+                  disabled={isSaving || isFeeUnknown}
                   className="border border-green-400 text-green-700 cursor-pointer rounded-md hover:bg-green-50 disabled:cursor-not-allowed"
                 >
                   {isSaving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
@@ -1340,6 +1375,19 @@ export default function OrderDetailsModal({
                 </SectionCard>
               )}
 
+              {(observations.order || (observations.delivery && !editedOrder.withdrawal)) && (
+                <SectionCard icon={MessageCircle} title="Observações">
+                  <div className="space-y-2 text-sm whitespace-pre-line break-words">
+                    {observations.order && (
+                      <p><span className="block text-muted-foreground">Observação do pedido</span>{observations.order}</p>
+                    )}
+                    {observations.delivery && !editedOrder.withdrawal && (
+                      <p><span className="block text-muted-foreground">Observação da entrega</span>{observations.delivery}</p>
+                    )}
+                  </div>
+                </SectionCard>
+              )}
+
               {/* Entregador */}
               {!editedOrder.withdrawal && (
                 <SectionCard icon={Truck} title="Entrega">
@@ -1382,11 +1430,30 @@ export default function OrderDetailsModal({
                     <InfoRow
                       label="Taxa de entrega"
                       value={
-                        deliveryFee === 0 && editedOrder.address?.delivery_fee_kind !== 'to_be_agreed'
+                        isFeeUnknown
+                          ? (hasConfigError ? 'Não calculada' : 'Calculando…')
+                          : shownDeliveryFee === 0 && editedOrder.address?.delivery_fee_kind !== 'to_be_agreed'
                           ? <span className="text-green-600 font-medium">Grátis</span>
-                          : formatCurrency(deliveryFee)
+                          : formatCurrency(shownDeliveryFee)
                       }
                     />
+                  )}
+
+                  {isFeeUnknown && hasConfigError && (
+                    <div className="space-y-2 py-2" role="alert">
+                      <p className="text-sm text-amber-700">
+                        Não conseguimos calcular a taxa de entrega. Tente de novo para salvar o pedido.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => reloadConfig()}
+                        className="cursor-pointer rounded-md border border-gray-300"
+                      >
+                        Tentar de novo
+                      </Button>
+                    </div>
                   )}
 
                   {order.coupon_code && order.discount_amount && order.discount_amount > 0 && (
@@ -1448,7 +1515,7 @@ export default function OrderDetailsModal({
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-base font-bold text-gray-900">Total</span>
                     <span className="text-lg font-bold text-primary">
-                      {formatCurrency(editedTotal)}
+                      {formatCurrency(editedTotal)}{isFeeUnknown && ' + taxa'}
                     </span>
                   </div>
                 </div>
@@ -1635,8 +1702,8 @@ export default function OrderDetailsModal({
 
                         {/* Observation */}
                         {item.observation && (
-                          <p className="mt-1.5 text-sm text-orange-600 italic">
-                            &quot;{item.observation}&quot;
+                          <p className="mt-1.5 text-sm text-orange-600 whitespace-pre-line break-words">
+                            <span className="font-semibold">Observação do item:</span> {item.observation}
                           </p>
                         )}
 

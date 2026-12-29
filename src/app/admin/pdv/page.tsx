@@ -59,6 +59,7 @@ import { tableService, Table, TableSession, CloseTableSessionPayload } from "@/a
 import CloseTableModal from "@/app/admin/mesas/components/close-table-modal";
 import { pdvLineUnitPrice } from "@/utils/pdv-price";
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from "@/lib/free-delivery";
+import { quoteFromFeeChange } from "@/services/geocoding-service";
 import { activeSteps } from "@/lib/active-options";
 
 interface CartItem {
@@ -79,6 +80,7 @@ interface CartItem {
   itemType?: string;
   // Peso lido da etiqueta da balança já é o total da linha: não multiplica por quantidade
   fromScale?: boolean;
+  observation?: string;
 }
 
 interface CustomerInfo {
@@ -139,6 +141,7 @@ export default function PDVPage() {
   const [splitKey, setSplitKey] = useState(0);
   const [changeAmount, setChangeAmount] = useState("");
   const [notes, setNotes] = useState("");
+  const [deliveryNotes, setDeliveryNotes] = useState("");
   // Balcão: o atendente já pode deixar a venda entregue e/ou paga ao finalizar
   // Balcão: "já entregue" / "já pago" ficam como o operador deixou da última vez (vende e recebe na mão do cliente)
   const [markDelivered, setMarkDelivered] = useState(false);
@@ -284,6 +287,7 @@ export default function PDVPage() {
         !line.selectedExtras?.length &&
         !line.selectedMethods?.length &&
         !line.selectedSharedComplements?.length &&
+        !line.observation?.trim() &&
         !Object.keys(line.selectedStepOptions ?? {}).length
     );
     if (existingLine) {
@@ -398,11 +402,13 @@ export default function PDVPage() {
         quoteAmount: kmDelivery.quote?.amount ?? null,
         quoteTierAmount: kmDelivery.quote?.tier?.amount ?? null,
         quoteDistanceKm: kmDelivery.quote?.distance_km ?? null,
+        quoteTierFreeMinimum: kmDelivery.quote?.tier?.min_value_free_delivery,
       }),
     [normalizedDeliveryConfig, pdvCartRules, cartTotal, selectedNeighborhoodId, kmDelivery.quote]
   );
 
-  const deliveryFee = orderType === "delivery" ? deliveryResolution.fee : 0;
+  // Por km vale a taxa que o servidor calculou para o ponto
+  const deliveryFee = orderType !== "delivery" ? 0 : isPerKm ? kmDelivery.quote?.amount ?? 0 : deliveryResolution.fee;
   const minimumOrderValue = deliveryConfig?.minimum_order_value ?? 0;
 
   const pdvPaymentMethodToApi = (m: PdvMethod) => (m === "pix" ? "manual_pix" : m);
@@ -532,6 +538,10 @@ export default function PDVPage() {
           : item
       )
     );
+  };
+
+  const setItemObservation = (itemId: string, observation: string) => {
+    setCart((prev) => prev.map((item) => (item.id === itemId ? { ...item, observation } : item)));
   };
 
   const removeFromCart = (itemId: string) => {
@@ -686,7 +696,11 @@ export default function PDVPage() {
       isPerKm,
       isPerNeighborhood,
       selectedNeighborhoodId,
-      km: { ...kmDelivery, hasQuote: !!kmDelivery.quote },
+      km: {
+        ...kmDelivery,
+        hasQuote: !!kmDelivery.quote && !kmDelivery.isCalculating,
+        confirmed: kmDelivery.step === "done",
+      },
     });
 
   const chooseOrderType = (type: Exclude<OrderType, "table">) => {
@@ -738,6 +752,8 @@ export default function PDVPage() {
     if (isPerKm) {
       setKmDelivery({
         ...emptyKmDeliveryState,
+        // Endereço que já tem ponto no mapa não precisa ser confirmado de novo
+        step: last.latitude !== null && last.longitude !== null ? "done" : "address",
         address: splitStreetNumber(last.address, last.number).street,
         number: splitStreetNumber(last.address, last.number).number,
         neighborhood: last.neighborhood ?? "",
@@ -827,6 +843,12 @@ export default function PDVPage() {
       return;
     }
 
+    // O carrinho acabou de mudar e a taxa por km ainda está sendo refeita: falta esperar, não corrigir o cliente
+    if (orderType === "delivery" && isPerKm && kmDelivery.isCalculating) {
+      toast.error("Aguarde o cálculo da taxa de entrega");
+      return;
+    }
+
     if (!isTableOrder) {
       const errors = collectCustomerErrors();
       if (Object.keys(errors).length > 0) {
@@ -889,6 +911,8 @@ export default function PDVPage() {
             isTableOrder || orderType === "counter" ? undefined : customerInfo.phone.replace(/\D/g, "") || undefined,
           ...(appliedCoupon && { coupon_code: appliedCoupon.code }),
           ...(notes.trim() && { observation: notes.trim() }),
+          ...(orderType === "delivery" && deliveryNotes.trim() && { delivery_observation: deliveryNotes.trim() }),
+          ...(orderType === "delivery" && isPerKm && { expected_delivery_fee: deliveryFee }),
           ...(orderType === "counter" && !scheduleEnabled && markDelivered && { delivered: true }),
           ...(orderType === "counter" && !scheduleEnabled && markPaid && { paid: true }),
           ...(scheduleEnabled && scheduledFor && { scheduled_for: scheduledFor }),
@@ -920,6 +944,7 @@ export default function PDVPage() {
             catalog_item_id: parseInt(item.id.split("-")[0]),
             quantity: item.quantity,
             ...(item.weight && { weight: item.weight }),
+            ...(item.observation?.trim() && { observation: item.observation.trim() }),
             extras_ids: item.selectedExtras?.map((e) => e.id) || [],
             prepare_methods_ids: item.selectedMethods?.map((m) => m.id) || [],
             steps: item.selectedStepOptions
@@ -941,6 +966,7 @@ export default function PDVPage() {
         clearCart();
         goMobileView("catalog");
         setNotes("");
+        setDeliveryNotes("");
         setChangeAmount("");
         setSplit({ active: false, payments: null, adjustment: 0 });
         setSplitKey((k) => k + 1);
@@ -964,6 +990,8 @@ export default function PDVPage() {
         ]).then(([t, s]) => { setTables(t.data); setOpenSessions(s.data); }).catch(() => {});
       }
     } catch (error: any) {
+      const changedQuote = quoteFromFeeChange(kmDelivery.quote, error);
+      if (changedQuote) setKmDelivery((prev) => ({ ...prev, quote: changedQuote }));
       const errorMessage = error.response?.data?.error || "Erro ao processar pedido";
       toast.error(errorMessage);
     } finally {
@@ -1449,7 +1477,7 @@ export default function PDVPage() {
                     {cart.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-start gap-3 p-3 border border-[#E5E2DD] rounded-md hover:bg-[#FAF9F7] transition-colors"
+                        className="flex flex-wrap items-start gap-3 p-3 border border-[#E5E2DD] rounded-md hover:bg-[#FAF9F7] transition-colors"
                       >
                         {item.image_url && (
                           <div className="w-11 h-11 relative flex-shrink-0 rounded-md overflow-hidden bg-[#F0EFEB]">
@@ -1571,6 +1599,19 @@ export default function PDVPage() {
                           <span className="font-semibold text-sm text-primary">
                             {formatPrice(item.totalPrice)}
                           </span>
+                        </div>
+                        <div className="w-full space-y-1">
+                          <Label htmlFor={`item-observation-${item.id}`} className="text-xs text-muted-foreground">
+                            Observação do item
+                          </Label>
+                          <Input
+                            id={`item-observation-${item.id}`}
+                            value={item.observation ?? ""}
+                            onChange={(e) => setItemObservation(item.id, e.target.value)}
+                            placeholder="Ex: sem cebola, bem passado"
+                            maxLength={300}
+                            className="h-9 bg-white"
+                          />
                         </div>
                       </div>
                     ))}
@@ -1800,15 +1841,28 @@ export default function PDVPage() {
               )}
 
               <div className="space-y-1.5">
-                <Label htmlFor="notes" className="text-sm">Observações do pedido</Label>
+                <Label htmlFor="notes" className="text-sm">Observação do pedido</Label>
                 <Textarea
                   id="notes"
                   value={notes}
                   onChange={(e: any) => setNotes(e.target.value)}
-                  placeholder="Observações gerais do pedido..."
+                  placeholder="Ex: enviar talheres, embalar para presente"
                   rows={3}
                 />
               </div>
+
+              {orderType === "delivery" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="delivery-notes" className="text-sm">Observação da entrega</Label>
+                  <Textarea
+                    id="delivery-notes"
+                    value={deliveryNotes}
+                    onChange={(e) => setDeliveryNotes(e.target.value)}
+                    placeholder="Ex: campainha quebrada, deixar na portaria"
+                    rows={2}
+                  />
+                </div>
+              )}
 
               {orderType === "counter" && !scheduleEnabled && (
                 <div className="space-y-2 rounded-md border border-[#E5E2DD] p-3" data-testid="pdv-counter-status">

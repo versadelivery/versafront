@@ -48,7 +48,9 @@ import { toast } from 'sonner';
 import ScheduledOrdersList, { ScheduledOrderRow } from '@/components/admin/scheduled-orders-list';
 import { confirmScheduledOrder, releaseScheduledOrder } from '@/services/scheduling-service';
 import { usePrinterConfig } from '@/hooks/use-printer-config';
+import { useDelivery } from '@/hooks/use-delivery';
 import { mapOrderItem } from './map-order-item';
+import { orderObservations } from '@/lib/order-observations';
 // Controle de som foi movido para o Header global da administração
 
 interface Order {
@@ -233,6 +235,8 @@ export default function OrderManagement() {
   const { orderAccepted, orderReady, newOrder, orderOverdue } = useRestaurantSounds();
   const { shop } = useShop();
   const { config: printerConfig } = usePrinterConfig();
+  // Adianta a configuração de entrega: a edição do pedido trava o Salvar sem ela, e os cartões ocupam a fila de requisições
+  useDelivery();
   const estimatedPrepTime = shop?.estimated_prep_time ?? null;
   const estimatedDeliveryTime = shop?.estimated_delivery_time ?? null;
 
@@ -1303,6 +1307,7 @@ export default function OrderManagement() {
                   createdAtLabel: o.time,
                   acceptedAt: o.socketData.attributes.accepted_at || null,
                   readyAt: o.socketData.attributes.ready_at || null,
+                  observations: orderObservations(o.socketData.attributes),
                   items: (o.socketData.attributes.items.data || []).map((it: any) => ({
                     name: it.attributes.catalog_item?.data?.attributes?.name || it.attributes.name || 'Item não encontrado',
                     qty: Number(it.attributes.quantity || 1),
@@ -1332,6 +1337,8 @@ export default function OrderManagement() {
             itemsLocked: ['prontos', 'saiu', 'entregue'].includes(selectedOrder.status),
             total: selectedOrder.amount,
             withdrawal: selectedOrder.deliveryType === 'pickup',
+            order_observation: orderObservations(selectedOrder.socketData.attributes).order,
+            delivery_observation: orderObservations(selectedOrder.socketData.attributes).delivery,
             payment_method: selectedOrder.socketData.attributes.payment_method,
             change_for: selectedOrder.socketData.attributes.change_for != null ? parseFloat(String(selectedOrder.socketData.attributes.change_for)) : null,
             payments: paymentsOf(selectedOrder.socketData.attributes),
@@ -1346,6 +1353,7 @@ export default function OrderManagement() {
                 address: addrAttrs.address,
                 number: addrAttrs.number ?? undefined,
                 neighborhood: addrAttrs.neighborhood || neighborhoodFallback,
+                neighborhood_id: (rawNeighborhood as any)?.data?.id ?? null,
                 complement: addrAttrs.complement ?? undefined,
                 reference: addrAttrs.reference ?? undefined,
                 latitude: addrAttrs.latitude != null ? Number(addrAttrs.latitude) : null,

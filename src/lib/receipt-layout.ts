@@ -11,6 +11,7 @@ import {
   type ViaLayoutConfig,
 } from './printer-layout-schema.ts';
 import { printLabel } from './print-labels.ts';
+import { orderObservations } from './order-observations.ts';
 
 export interface ReceiptSegment {
   text: string;
@@ -102,7 +103,8 @@ function normalizeToken(value: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-export function mergePrepareAndObservation(methods: unknown[] | undefined, observation: unknown): string {
+/** Preparo e observação do item, cada um na sua linha; o que já saiu no preparo não se repete na observação */
+export function prepareAndObservation(methods: unknown[] | undefined, observation: unknown): { prepare: string; observation: string } {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const entry of methods || []) {
@@ -116,18 +118,9 @@ export function mergePrepareAndObservation(methods: unknown[] | undefined, obser
     }
   }
   const obs = String(observation ?? '').trim();
-  if (obs) {
-    for (const chunk of obs.split(/[;,\n]+/)) {
-      const piece = chunk.trim();
-      if (!piece) continue;
-      const key = normalizeToken(piece);
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        result.push(piece);
-      }
-    }
-  }
-  return result.join('; ');
+  const pieces = obs.split(/[;,\n]+/).map((piece) => piece.trim()).filter(Boolean);
+  const fresh = pieces.filter((piece) => !seen.has(normalizeToken(piece)));
+  return { prepare: result.join('; '), observation: fresh.length === pieces.length ? obs : fresh.join('; ') };
 }
 
 export function wrapWords(text: string, maxCols: number, indent = ''): string[] {
@@ -788,11 +781,14 @@ export function buildReceiptLines(
     }
 
     if (blocks.item_prepare.enabled) {
-      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
-      if (merged) {
+      const { prepare, observation } = prepareAndObservation(item.selected_prepare_methods, item.observation);
+      if (prepare) {
         const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
-        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
+        const text = prepLabel ? `${prepLabel}: ${prepare}` : prepare;
         emitWrapped(lines, text, blocks.item_prepare, paperWidthMm, subIndent, supportsInverted);
+      }
+      if (observation) {
+        emitWrapped(lines, `Obs. do item: ${observation}`, blocks.item_prepare, paperWidthMm, subIndent, supportsInverted);
       }
     }
 
@@ -823,9 +819,12 @@ export function buildReceiptLines(
   }
 
   const postLines: ReceiptRenderLine[] = [];
-  const orderObs = String(attrs.observation ?? '').trim();
+  const { order: orderObs, delivery: deliveryObs } = orderObservations(attrs);
   if (blocks.order_observation.enabled && orderObs) {
     emitWrapped(postLines, `Obs. do pedido: ${orderObs}`, blocks.order_observation, paperWidthMm, '', supportsInverted);
+  }
+  if (blocks.delivery_observation.enabled && deliveryObs) {
+    emitWrapped(postLines, `Obs. da entrega: ${deliveryObs}`, blocks.delivery_observation, paperWidthMm, '', supportsInverted);
   }
 
   if (blocks.financial_summary.enabled) {
@@ -1157,11 +1156,14 @@ export function buildConfigurableWhatsAppMessage(
     }
 
     if (blocks.item_prepare.enabled) {
-      const merged = mergePrepareAndObservation(item.selected_prepare_methods, item.observation);
-      if (merged) {
+      const { prepare, observation } = prepareAndObservation(item.selected_prepare_methods, item.observation);
+      if (prepare) {
         const prepLabel = printLabel(item.print_labels?.prepare, 'Preparo');
-        const text = prepLabel ? `${prepLabel}: ${merged}` : merged;
+        const text = prepLabel ? `${prepLabel}: ${prepare}` : prepare;
         itemSection.push(`   ${waFormat(text, blocks.item_prepare)}`);
+      }
+      if (observation) {
+        itemSection.push(`   ${waFormat(`Obs. do item: ${observation}`, blocks.item_prepare)}`);
       }
     }
 
@@ -1190,9 +1192,12 @@ export function buildConfigurableWhatsAppMessage(
   if (itemSection.length > 0) sections.push(itemSection);
 
   const postLines: string[] = [];
-  const orderObs = String(attrs.observation ?? '').trim();
+  const { order: orderObs, delivery: deliveryObs } = orderObservations(attrs);
   if (blocks.order_observation.enabled && orderObs) {
     postLines.push(`📝 ${waFormat(`Obs. do pedido: ${orderObs}`, blocks.order_observation)}`);
+  }
+  if (blocks.delivery_observation.enabled && deliveryObs) {
+    postLines.push(`🛵 ${waFormat(`Obs. da entrega: ${deliveryObs}`, blocks.delivery_observation)}`);
   }
 
   if (blocks.financial_summary.enabled) {
@@ -1362,7 +1367,8 @@ export function buildSamplePreviewOrder(scenario: PreviewScenarioKey = 'delivery
       created_at: '2026-12-02T19:42:00',
       withdrawal: isPickup,
       delivery_person: isPickup ? null : 'Marcos',
-      observation: 'entregar na portaria',
+      order_observation: 'enviar talheres',
+      delivery_observation: isPickup ? null : 'entregar na portaria',
       total_items_price: itemsTotal,
       delivery_fee: deliveryFee,
       discount_amount: discount,

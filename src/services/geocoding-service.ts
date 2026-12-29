@@ -20,10 +20,15 @@ export interface DeliveryQuote {
   amount: number;
   free_delivery_reason?: "item" | "threshold" | null;
   free_delivery_item_name?: string | null;
+  /** true = a rota não respondeu e a distância é aproximada (sem tempo de trajeto) */
+  estimated?: boolean;
+  /** Mínimo de frete grátis que vale para este endereço (o da faixa ou o geral); null = não há */
+  free_delivery_minimum?: number | null;
   tier: {
     min_km: number;
     max_km: number | null;
     amount: number;
+    min_value_free_delivery?: number | null;
   };
 }
 
@@ -88,6 +93,27 @@ export function parseDeliveryQuoteError(error: unknown): DeliveryQuoteError {
   return {
     message: response?.data?.error || "Não foi possível calcular a taxa de entrega. Tente novamente.",
     distance_km: response?.data?.distance_km ?? null,
+  };
+}
+
+/**
+ * A API recusou o pedido porque a taxa mudou desde a última conta (DELIVERY_FEE_CHANGED).
+ * Devolve a cotação com o valor novo para o cliente conferir; null = o erro é outro.
+ */
+export function quoteFromFeeChange(quote: DeliveryQuote | null, error: unknown): DeliveryQuote | null {
+  const data = (error as { response?: { data?: { code?: string; delivery_fee?: number; distance_km?: number; estimated?: boolean } } })
+    ?.response?.data;
+  if (!quote || data?.code !== "DELIVERY_FEE_CHANGED" || typeof data.delivery_fee !== "number") return null;
+  return {
+    ...quote,
+    amount: data.delivery_fee,
+    distance_km: data.distance_km ?? quote.distance_km,
+    estimated: data.estimated,
+    // O motivo do frete grátis e o tempo eram da conta antiga
+    duration_minutes: null,
+    free_delivery_reason: null,
+    free_delivery_item_name: null,
+    free_delivery_minimum: null,
   };
 }
 

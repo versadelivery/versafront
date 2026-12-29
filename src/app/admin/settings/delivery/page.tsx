@@ -112,6 +112,7 @@ export default function DeliverySettingsPage() {
   }>({});
   const [savedDeliveryType, setSavedDeliveryType] = useState<string>("to_be_agreed");
   const [storeLocation, setStoreLocation] = useState<StoreLocation>({ latitude: null, longitude: null, address: "" });
+  const [isResolvingStoreAddress, setIsResolvingStoreAddress] = useState(false);
   const [tierDrafts, setTierDrafts] = useState<TierDraft[]>([]);
   const [maxDeliveryDistance, setMaxDeliveryDistance] = useState<string>("");
   // Foto do formulário logo após carregar/salvar: serve para saber se há alterações pendentes
@@ -120,7 +121,8 @@ export default function DeliverySettingsPage() {
   const signature = JSON.stringify([
     deliveryType, fixedFee, hasFreeDelivery, freeDeliveryThreshold, minOrderValue, deliveryTimeMin, deliveryTimeMax,
     pickupAdjustmentType, pickupAdjustmentValue, pickupValueType, storeLocation,
-    tierDrafts.map(({ upToKm, amount }) => [upToKm, amount]), maxDeliveryDistance,
+    tierDrafts.map(({ upToKm, amount, hasFreeDelivery, freeDeliveryThreshold }) => [upToKm, amount, hasFreeDelivery, freeDeliveryThreshold]),
+    maxDeliveryDistance,
   ]);
   useEffect(() => {
     if (loadTick > 0) setBaseline(signature);
@@ -277,6 +279,11 @@ export default function DeliverySettingsPage() {
   };
 
   const handleSaveDeliveryConfig = () => {
+    if (deliveryType === "per_km" && isResolvingStoreAddress) {
+      toast.info("Buscando o endereço do novo ponto da loja. Tente salvar de novo em instantes.");
+      return;
+    }
+
     const newErrors: typeof errors = {};
 
     const minVal = parseCurrencyInput(minOrderValue);
@@ -665,6 +672,7 @@ export default function DeliverySettingsPage() {
                         setStoreLocation(location);
                         if (errors.storeLocation) setErrors(prev => ({ ...prev, storeLocation: "" }));
                       }}
+                      onResolvingChange={setIsResolvingStoreAddress}
                       error={errors.storeLocation}
                     />
                   ) : (
@@ -728,7 +736,7 @@ export default function DeliverySettingsPage() {
                       <div className="space-y-0.5">
                         <Label htmlFor="freeDeliveryKm" className="text-sm font-medium">Taxa Gratuita</Label>
                         <p className="text-sm text-muted-foreground">
-                          Ative para zerar a taxa a partir de um valor mínimo, independente da distância
+                          Ative para zerar a taxa a partir de um valor mínimo. Vale para as faixas que não têm taxa gratuita própria
                         </p>
                       </div>
                     </div>

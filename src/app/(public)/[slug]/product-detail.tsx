@@ -12,6 +12,7 @@ import { formatPrice } from "./format-price";
 import { Minus, Plus, Utensils, X, Info, ChevronDown, ChevronLeft, ChevronsUpDown } from "lucide-react";
 import { useKnownNeighborhood } from "@/hooks/use-known-neighborhood";
 import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
 import { useOptionWizard } from "@/hooks/use-option-wizard";
 import { wizardAction, chosenSummary } from "@/lib/option-wizard";
 import { ChosenSummary, StepProgress } from "@/components/option-wizard-summary";
@@ -206,6 +207,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
     return {};
   });
   const [selectedSharedComplements, setSelectedSharedComplements] = useState<string[]>([]);
+  const [observation, setObservation] = useState("");
 
   const { attributes } = product;
   const deliveryConfig = normalizeStorefrontDeliveryConfig(
@@ -309,6 +311,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
     setSelectedExtras([]);
     setSelectedMethods([]);
     setSelectedSharedComplements([]);
+    setObservation("");
     setSelectedOptions(() => {
       return {};
     });
@@ -330,6 +333,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
       selectedMethods,
       selectedOptions,
       selectedSharedComplements,
+      observation: observation.trim() || undefined,
       totalPrice: calculatedPrice,
     });
     setOpen(false);
@@ -693,6 +697,30 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                 </div>
               ))
             }
+
+            {/* Observação: fecha a montagem, por isso só aparece na última etapa */}
+            {(!wiz.wizard || wiz.isLast) && (
+              <div className="border-t-4 border-[#E5E2DD]">
+                <div className="px-5 py-2.5">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <label htmlFor="item-observation" className="font-tomato text-base font-bold text-gray-900">
+                      Observação do item
+                    </label>
+                    <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-md">
+                      Opcional
+                    </span>
+                  </div>
+                  <Textarea
+                    id="item-observation"
+                    placeholder="Ex: sem cebola, bem passado"
+                    value={observation}
+                    onChange={(event) => setObservation(event.target.value)}
+                    maxLength={300}
+                    className="border-[#E5E2DD] focus:border-primary/40"
+                  />
+                </div>
+              </div>
+            )}
 
           </div>
           </div>

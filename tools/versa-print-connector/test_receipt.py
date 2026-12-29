@@ -19,7 +19,10 @@ def sample_order(**overrides):
         "created_at": "2026-12-02T19:42:00",
         "withdrawal": False,
         "delivery_person": "Marcos",
-        "observation": "entregar na portaria",
+        "order_observation": "enviar talheres",
+        "delivery_observation": "entregar na portaria",
+        # Texto único da API para clientes antigos: nunca sai junto dos campos novos
+        "observation": "enviar talheres\nOBS. DA ENTREGA: entregar na portaria",
         "total_items_price": 74.0,
         "delivery_fee": 6.0,
         "discount_amount": 5.0,
@@ -115,9 +118,10 @@ def test_client_via_follows_spec_formatting_and_rules():
     assert "cada" not in text
     assert "      Ponto: Ao ponto" in lines
     assert "Embalagem" not in text and "Caixa" not in text
-    assert "      Preparo: sem cebola; sem tomate" in lines
+    assert "      Preparo: sem cebola" in lines
+    assert "      Obs. do item: sem tomate" in lines
     assert "      Adicionais: bacon (R$ 4,00), cheddar" in lines
-    assert lines.index("      Ponto: Ao ponto") < lines.index("      Preparo: sem cebola; sem tomate") < lines.index("      Adicionais: bacon (R$ 4,00), cheddar")
+    assert lines.index("      Ponto: Ao ponto") < lines.index("      Preparo: sem cebola") < lines.index("      Obs. do item: sem tomate") < lines.index("      Adicionais: bacon (R$ 4,00), cheddar")
 
     # Client via shows real adjusted weight (1,62 kg), not requested (1,50 kg)
     assert any(l.startswith("01x   Frango Inteiro") and "10,00/kg" in l and l.endswith("16,20") for l in lines)
@@ -163,6 +167,25 @@ def test_production_via_hides_client_fields_and_highlights_prepare():
     prepare_line = next(l for l in lines if l["kind"] == "line" and "Preparo:" in "".join(s["text"] for s in l["segments"]))
     assert prepare_line["bold"] is True
     assert prepare_line["inverted"] is True
+
+
+def test_order_and_delivery_observations_are_separate_and_labeled():
+    # Layout salvo antes do bloco novo: a escolha da loja fica e a entrega entra com o padrão
+    old_layout = {"blocks": {"order_observation": {"enabled": True, "bold": True}}}
+    for mode, width, options in (("complete", 576, None), ("complete", 576, old_layout), ("summary", 384, None)):
+        text = plain_text_receipt({"receipt_mode": mode, "receipt_options": options, "order": sample_order()}, width)
+        assert text.count("Obs. do pedido: enviar talheres") == 1
+        assert text.count("Obs. da entrega: entregar na portaria") == 1
+        assert "OBS. DA ENTREGA" not in text
+
+    pickup = plain_text_receipt({"receipt_mode": "complete", "order": sample_order(withdrawal=True)}, 576)
+    assert "Obs. da entrega" not in pickup
+
+    # API antiga (sem as chaves novas): o texto único sai como observação do pedido
+    legacy = sample_order(observation="sem talher")
+    del legacy["order_observation"], legacy["delivery_observation"]
+    text = plain_text_receipt({"receipt_mode": "complete", "order": legacy}, 576)
+    assert "Obs. do pedido: sem talher" in text and "Obs. da entrega" not in text
 
 
 def test_troco_shows_only_for_cash_and_split_cash():

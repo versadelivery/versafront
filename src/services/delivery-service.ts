@@ -14,6 +14,8 @@ export interface DeliveryDistanceTier {
   min_km: number;
   max_km: number | null;
   amount: number;
+  /** Mínimo próprio da faixa; null = a faixa segue a Taxa Gratuita geral da loja */
+  min_value_free_delivery: number | null;
 }
 
 export interface DeliveryConfig {
@@ -87,6 +89,7 @@ interface ApiDeliveryConfig {
             min_km: string;
             max_km: string | null;
             amount: string;
+            min_value_free_delivery?: string | null;
           };
         }>;
       };
@@ -129,7 +132,8 @@ export const deliveryService = {
         id: t.id,
         min_km: parseFloat(t.attributes.min_km),
         max_km: toNumber(t.attributes.max_km),
-        amount: parseFloat(t.attributes.amount)
+        amount: parseFloat(t.attributes.amount),
+        min_value_free_delivery: toNumber(t.attributes.min_value_free_delivery)
       }))
     };
   },

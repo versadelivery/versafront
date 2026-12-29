@@ -55,6 +55,7 @@ export interface ShopResponse {
                   min_km: string
                   max_km: string | null
                   amount: string
+                  min_value_free_delivery?: string | null
                 }
               }>
             }
