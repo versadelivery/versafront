@@ -2,10 +2,10 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Clock, LogOut } from "lucide-react";
+import { Ban, Clock, LogOut } from "lucide-react";
 import { removeToken } from "@/lib/auth";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { createCableWithToken } from "@/lib/cable";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { UserData } from "@/types/utils";
 export default function PendingApprovalPage() {
   const router = useRouter();
   const { user, login } = useAuth();
+  const [blocked, setBlocked] = useState(false);
 
   const checkStatus = async () => {
     try {
@@ -51,6 +52,7 @@ export default function PendingApprovalPage() {
       }
     } catch (error: any) {
       if (error.response?.status === 403) {
+        setBlocked(!!error.response.data?.blocked);
         console.log("Ainda aguardando aprovação...");
       } else {
         console.error("Erro ao verificar status:", error);
@@ -72,7 +74,10 @@ export default function PendingApprovalPage() {
       },
       {
         received: (data: { event: string }) => {
-          if (data.event === "approved") {
+          // "disapproved" = desbloqueada que ainda estava pendente
+          if (data.event === "blocked" || data.event === "disapproved") {
+            setBlocked(data.event === "blocked");
+          } else if (data.event === "approved") {
             toast.success("Sua loja foi aprovada! Redirecionando...");
             // Atualiza o localstorage para o próximo F5
             const updatedUser = { ...user } as UserData;
@@ -107,26 +112,38 @@ export default function PendingApprovalPage() {
       <Card className="w-full max-w-md text-center">
         <CardHeader className="space-y-4">
           <div className="flex justify-center">
-            <div className="p-4 bg-orange-100 rounded-full">
-              <Clock className="h-12 w-12 text-orange-600" />
-            </div>
+            {blocked ? (
+              <div className="p-4 bg-red-100 rounded-full">
+                <Ban className="h-12 w-12 text-red-600" />
+              </div>
+            ) : (
+              <div className="p-4 bg-orange-100 rounded-full">
+                <Clock className="h-12 w-12 text-orange-600" />
+              </div>
+            )}
           </div>
-          <CardTitle className="text-2xl font-bold">Aguardando Aprovação</CardTitle>
+          <CardTitle className="text-2xl font-bold">{blocked ? "Loja bloqueada" : "Aguardando Aprovação"}</CardTitle>
           <CardDescription className="text-base">
-            Seu cadastro foi realizado com sucesso e está sendo analisado pela nossa equipe.
+            {blocked
+              ? "O acesso desta loja foi bloqueado. Fale com o suporte da Versa."
+              : "Seu cadastro foi realizado com sucesso e está sendo analisado pela nossa equipe."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="bg-gray-50 p-4 rounded-lg">
-            <p className="text-sm text-gray-600">
-              Você receberá uma notificação assim que sua loja for aprovada.
-              Isso geralmente leva até <strong>24 horas úteis</strong>.
-            </p>
-          </div>
+          {!blocked && (
+            <div className="bg-gray-50 p-4 rounded-lg">
+              <p className="text-sm text-gray-600">
+                Você receberá uma notificação assim que sua loja for aprovada.
+                Isso geralmente leva até <strong>24 horas úteis</strong>.
+              </p>
+            </div>
+          )}
           <div className="space-y-3">
-            <p className="text-sm text-gray-500">
-              Enquanto isso, você pode entrar em contato conosco caso tenha alguma dúvida.
-            </p>
+            {!blocked && (
+              <p className="text-sm text-gray-500">
+                Enquanto isso, você pode entrar em contato conosco caso tenha alguma dúvida.
+              </p>
+            )}
             <Button
               variant="outline"
               className="w-full"

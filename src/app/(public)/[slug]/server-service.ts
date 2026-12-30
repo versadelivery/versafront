@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { ShopResponse } from "@/types/client-catalog";
 
 export type ShopFetchResult =
@@ -6,8 +7,21 @@ export type ShopFetchResult =
   | { status: 'unavailable' }
   | { status: 'error' };
 
+// O `fetch` do Next só guarda resposta 200: a loja fechada (403) nunca trocava a cópia antiga.
+// Por isso o cache é do resultado; erro é lançado para não sobrescrever o catálogo já guardado.
 export async function fetchShopBySlugServer(slug: string): Promise<ShopFetchResult> {
-  const isDev = process.env.NODE_ENV === 'development';
+  const load = () => loadShopBySlug(slug);
+
+  try {
+    if (process.env.NODE_ENV === 'development') return await load();
+    return await unstable_cache(load, ['shop', slug], { revalidate: 60, tags: [`shop-${slug}`] })();
+  } catch (error) {
+    console.error('Error fetching shop by slug:', error);
+    return { status: 'error' };
+  }
+}
+
+async function loadShopBySlug(slug: string): Promise<ShopFetchResult> {
   const apiUrls = Array.from(new Set([
     process.env.INTERNAL_API_URL,
     process.env.NEXT_PUBLIC_API_URL,
@@ -25,9 +39,7 @@ export async function fetchShopBySlugServer(slug: string): Promise<ShopFetchResu
             "ngrok-skip-browser-warning": "true",
           },
           signal: AbortSignal.timeout(10_000),
-          ...(isDev
-            ? { cache: 'no-store' as const }
-            : { next: { revalidate: 60, tags: [`shop-${slug}`] } })
+          cache: 'no-store',
         });
 
         if (response.ok) {
@@ -56,8 +68,7 @@ export async function fetchShopBySlugServer(slug: string): Promise<ShopFetchResu
     }
   }
 
-  console.error('Error fetching shop by slug:', lastError);
-  return { status: 'error' };
+  throw lastError;
 }
 
 // Function to get all shop slugs for static generation (optional)

@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Store, Loader2, CheckCircle, Clock, XCircle, LogIn, UserPlus } from "lucide-react";
+import { Store, Loader2, CheckCircle, Clock, XCircle, LogIn, UserPlus, Ban, Pencil, LockOpen } from "lucide-react";
 import { API_BASE_URL } from "@/api/routes";
 import {
   getSuperAdminToken,
@@ -39,45 +39,36 @@ import {
   StatusTag,
   SuperAdminPage,
 } from "@/components/super-admin/ui";
-
-interface Shop {
-  id: string;
-  attributes: {
-    id: number;
-    name: string;
-    slug: string;
-    cellphone: string;
-    created_at: string;
-    billing_delinquent: boolean;
-    is_closed: boolean;
-    approved: boolean;
-    approved_at: string | null;
-    owner: {
-      name: string;
-      email: string;
-    } | null;
-    referred_by: {
-      id: number;
-      name: string;
-    } | null;
-  };
-}
+import { BlockShopDialog } from "./block-shop-dialog";
+import { EditShopDialog } from "./edit-shop-dialog";
+import { ReferrerDialog } from "./referrer-dialog";
+import type { Shop } from "./shop-forms";
 
 const formatDate = (date: string) => new Date(date).toLocaleDateString("pt-BR");
 
 function ShopStatus({ shop }: { shop: Shop }) {
   return (
     <>
-      <StatusTag tone={shop.attributes.approved ? "green" : "amber"}>
-        {shop.attributes.approved ? "Aprovado" : "Pendente"}
-      </StatusTag>
+      {shop.attributes.blocked_at ? (
+        <StatusTag tone="red">Bloqueada</StatusTag>
+      ) : (
+        <StatusTag tone={shop.attributes.approved ? "green" : "amber"}>
+          {shop.attributes.approved ? "Aprovado" : "Pendente"}
+        </StatusTag>
+      )}
       {shop.attributes.billing_delinquent && <StatusTag tone="red">Inadimplente</StatusTag>}
     </>
   );
 }
 
-function Referrer({ shop }: { shop: Shop }) {
-  if (!shop.attributes.referred_by) return <span className="text-muted-foreground">-</span>;
+function Referrer({ shop, onAdd }: { shop: Shop; onAdd: () => void }) {
+  if (!shop.attributes.referred_by) {
+    return (
+      <Button variant="outline" size="sm" className={actionClass} onClick={onAdd} aria-label="Adicionar indicador">
+        <UserPlus className="h-4 w-4" />Adicionar
+      </Button>
+    );
+  }
   return (
     <span className="font-medium text-emerald-700">
       <UserPlus className="mr-1.5 inline h-3.5 w-3.5 text-emerald-600" />
@@ -92,6 +83,7 @@ export default function MerchantsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadingShopId, setLoadingShopId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [modal, setModal] = useState<{ type: "edit" | "block" | "referrer"; shop: Shop } | null>(null);
 
   const fetchShops = async () => {
     try {
@@ -214,7 +206,7 @@ export default function MerchantsPage() {
         >
           {busy ? spinner : <><LogIn className="h-4 w-4" />Entrar</>}
         </Button>
-        {shop.attributes.approved ? (
+        {shop.attributes.blocked_at ? null : shop.attributes.approved ? (
           <Button
             variant="outline"
             size="sm"
@@ -236,20 +228,35 @@ export default function MerchantsPage() {
             {busy ? spinner : <><CheckCircle className="h-4 w-4" />Aprovar</>}
           </Button>
         )}
+        <Button variant="outline" size="sm" className={actionClass} onClick={() => setModal({ type: "edit", shop })} disabled={busy}>
+          <Pencil className="h-4 w-4" />Editar
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className={shop.attributes.blocked_at ? actionClass : dangerActionClass}
+          onClick={() => setModal({ type: "block", shop })}
+          disabled={busy}
+        >
+          {shop.attributes.blocked_at ? <><LockOpen className="h-4 w-4" />Desbloquear</> : <><Ban className="h-4 w-4" />Bloquear</>}
+        </Button>
       </>
     );
   };
 
   const ready = !isLoading && !error;
-  const pendingCount = shops.filter(s => !s.attributes.approved).length;
+  const pendingCount = shops.filter(s => !s.attributes.approved && !s.attributes.blocked_at).length;
   const approvedCount = shops.filter(s => s.attributes.approved).length;
+  const blockedCount = shops.filter(s => s.attributes.blocked_at).length;
+  const dialogProps = { onClose: () => setModal(null), onSaved: fetchShops };
 
   return (
     <SuperAdminPage title="Lojas">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Total de lojas" value={ready ? shops.length : EMPTY_VALUE} icon={Store} />
         <StatCard label="Aprovadas" value={ready ? approvedCount : EMPTY_VALUE} icon={CheckCircle} iconClass="text-green-600" valueClass="text-green-600" />
         <StatCard label="Pendentes" value={ready ? pendingCount : EMPTY_VALUE} icon={Clock} iconClass="text-amber-600" valueClass="text-amber-600" />
+        <StatCard label="Bloqueadas" value={ready ? blockedCount : EMPTY_VALUE} icon={Ban} iconClass="text-red-600" valueClass="text-red-600" />
       </div>
 
       <Panel title="Lojas" icon={Store}>
@@ -293,17 +300,22 @@ export default function MerchantsPage() {
                       <TableCell className="py-3 text-sm">{shop.attributes.cellphone}</TableCell>
                       <TableCell className="py-3 text-sm">
                         <div className="max-w-[180px] whitespace-normal break-words">
-                          <Referrer shop={shop} />
+                          <Referrer shop={shop} onAdd={() => setModal({ type: "referrer", shop })} />
                         </div>
                       </TableCell>
                       <TableCell className="py-3 text-sm">
                         <div className="flex flex-col items-start gap-1">
                           <ShopStatus shop={shop} />
+                          {shop.attributes.blocked_at && (
+                            <p className="max-w-[180px] whitespace-normal text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                              {shop.attributes.blocked_reason}
+                            </p>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell className="py-3 text-sm">{formatDate(shop.attributes.created_at)}</TableCell>
                       <TableCell className="py-3 text-sm">
-                        <div className="flex items-center justify-end gap-2">{renderActions(shop)}</div>
+                        <div className="ml-auto flex max-w-[230px] flex-wrap justify-end gap-2">{renderActions(shop)}</div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -322,7 +334,8 @@ export default function MerchantsPage() {
                   <InfoRow label="Proprietário">{shop.attributes.owner?.name ?? "-"}</InfoRow>
                   {shop.attributes.owner && <InfoRow label="E-mail">{shop.attributes.owner.email}</InfoRow>}
                   <InfoRow label="Telefone">{shop.attributes.cellphone}</InfoRow>
-                  <InfoRow label="Indicada por"><Referrer shop={shop} /></InfoRow>
+                  <InfoRow label="Indicada por"><Referrer shop={shop} onAdd={() => setModal({ type: "referrer", shop })} /></InfoRow>
+                  {shop.attributes.blocked_at && <InfoRow label="Motivo do bloqueio">{shop.attributes.blocked_reason}</InfoRow>}
                   <InfoRow label="Criado em">{formatDate(shop.attributes.created_at)}</InfoRow>
                 </MobileCard>
               ))}
@@ -330,6 +343,10 @@ export default function MerchantsPage() {
           </>
         )}
       </Panel>
+
+      {modal?.type === "edit" && <EditShopDialog shop={modal.shop} {...dialogProps} />}
+      {modal?.type === "block" && <BlockShopDialog shop={modal.shop} {...dialogProps} />}
+      {modal?.type === "referrer" && <ReferrerDialog shop={modal.shop} shops={shops} {...dialogProps} />}
     </SuperAdminPage>
   );
 }
