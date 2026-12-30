@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,14 @@ SINGLE_INSTANCE_MUTEX_NAME = "Local\\VersaPrintConnectorSingleInstance"
 PAPER_OPTIONS = {"Automático (80 mm)": DEFAULT_WIDTH, "58 mm": 384, "80 mm": 576}
 if os.name == "nt":
     CONFIG_FILE = Path(os.environ["LOCALAPPDATA"]) / "VersaPrintConnector" / "config.json"
+
+ONLINE_STATUS = "Conectado e aguardando pedidos"
+OFFLINE_STATUS = "Sem conexão, tentando de novo"
+PRINT_FAILED_MESSAGE = "A impressora não respondeu. Confira se ela está ligada, com papel e com o cabo encaixado."
+PRINT_STUCK_SECONDS = 15
+PRINT_MAX_SECONDS = 120
+LOGIN_RETRY_MS = 15 * 1000
+PRINT_LOCK = threading.Lock()
 
 
 def parse_version_tuple(value):
@@ -233,6 +242,56 @@ def release_single_instance_mutex(handle):
         pass
 
 
+class ApiError(RuntimeError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+class LoginDenied(RuntimeError):
+    pass
+
+
+class PrintError(RuntimeError):
+    """A frase vai para a tela, o web e o app; `detail` (texto do sistema) só para o registro."""
+
+    def __init__(self, message, detail=""):
+        super().__init__(message)
+        self.detail = detail
+
+
+def printed_ids_file():
+    return CONFIG_FILE.with_name("printed-ids.json")
+
+
+def load_printed_ids():
+    try:
+        return set(json.loads(printed_ids_file().read_text()))
+    except Exception:
+        return set()
+
+
+def server_unreachable(error):
+    """Sem rede ou servidor fora do ar: vale tentar de novo sozinho."""
+    return isinstance(error, ApiError) and (error.status is None or error.status >= 500)
+
+
+def api_message(status, detail):
+    if status == 401:
+        return "Seu acesso venceu."
+    if status >= 500:
+        return "O servidor não respondeu agora. Tentando de novo."
+    try:
+        message = json.loads(detail)["error"]
+    except Exception:
+        message = None
+    return message if isinstance(message, str) and message else f"O servidor recusou o pedido (erro {status})."
+
+
+def missing_printer_message(printer):
+    return f"A impressora {printer} não foi encontrada neste computador. Escolha outra nas configurações."
+
+
 def http(method, url, token=None, body=None, timeout=30, extra_headers=None, return_headers=False):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
@@ -249,7 +308,9 @@ def http(method, url, token=None, body=None, timeout=30, extra_headers=None, ret
             return response.status, payload
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")
-        raise RuntimeError(f"API respondeu {error.code}: {detail}") from error
+        raise ApiError(api_message(error.code, detail), error.code) from error
+    except (OSError, ValueError) as error:  # URLError, tempo esgotado, resposta que não é JSON
+        raise ApiError("Sem internet ou servidor fora do ar.") from error
 
 
 def list_printers():
@@ -263,10 +324,134 @@ def list_printers():
     return [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
 
 
+def wait_printed(printer, job_id, read_state, cancel, sleep=time.sleep, now=time.monotonic):
+    """O spooler aceitar não quer dizer que saiu: espera o trabalho sumir da fila."""
+    started, stuck_since = now(), None
+    while now() - started < PRINT_MAX_SECONDS:
+        state = read_state(printer, job_id)
+        if state in ("gone", "printed"):
+            return
+        if state == "printing":
+            stuck_since = None
+        elif stuck_since is None:
+            stuck_since = now()
+        elif now() - stuck_since >= PRINT_STUCK_SECONDS:
+            break
+        sleep(0.5)
+    # Cancela para não sair papel depois; se o trabalho já não existe, saiu no último instante
+    if not cancel(printer, job_id):
+        return
+    raise RuntimeError(PRINT_FAILED_MESSAGE)
+
+
+def _lpstat(*args):
+    # LC_ALL=C: o texto do CUPS muda com o idioma do sistema
+    return subprocess.run(["lpstat", *args], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+
+
+def cups_read_state(printer, job_id):
+    queued = _lpstat("-o", printer)
+    if queued.returncode:
+        return "error"
+    if not any(line.split()[:1] == [job_id] for line in queued.stdout.splitlines()):
+        return "gone"
+    printing = re.search(rf"now printing {re.escape(job_id)}(?!\d)", _lpstat("-p", printer).stdout)
+    return "printing" if printing else "waiting"
+
+
+def cups_cancel(printer, job_id):
+    result = subprocess.run(["cancel", job_id], capture_output=True)
+    return result.returncode == 0 or cups_read_state(printer, job_id) != "gone"
+
+
+def _winspool():
+    import ctypes
+    from ctypes import wintypes
+
+    spooler = ctypes.WinDLL("winspool.drv", use_last_error=True)
+    spooler.OpenPrinterW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.HANDLE), wintypes.LPVOID]
+    spooler.OpenPrinterW.restype = wintypes.BOOL
+    spooler.GetJobW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    spooler.GetJobW.restype = wintypes.BOOL
+    spooler.SetJobW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    spooler.SetJobW.restype = wintypes.BOOL
+    spooler.ClosePrinter.argtypes = [wintypes.HANDLE]
+    return spooler
+
+
+ERROR_INVALID_PARAMETER = 87  # o trabalho não existe mais
+ERROR_INVALID_PRINTER_NAME = 1801
+
+
+def windows_job_state(status):
+    if status & (0x80 | 0x1000):  # impresso / completo (impressora que guarda documentos fica assim)
+        return "printed"
+    if status & (0x2 | 0x20 | 0x40 | 0x200):  # erro, desligada, sem papel, bloqueada
+        return "error"
+    return "printing" if status & 0x10 else "waiting"
+
+
+def windows_read_state(printer, job_id):
+    import ctypes
+    from ctypes import wintypes
+
+    class JOB_INFO_1(ctypes.Structure):
+        _fields_ = [("JobId", wintypes.DWORD)] + [
+            (name, wintypes.LPWSTR)
+            for name in ("pPrinterName", "pMachineName", "pUserName", "pDocument", "pDatatype", "pStatus")
+        ] + [(name, wintypes.DWORD) for name in ("Status", "Priority", "Position", "TotalPages", "PagesPrinted")] + [
+            ("Submitted", wintypes.WORD * 8)
+        ]
+
+    spooler, handle = _winspool(), wintypes.HANDLE()
+    if not spooler.OpenPrinterW(printer, ctypes.byref(handle), None):
+        return "error"
+    try:
+        needed = wintypes.DWORD()
+        spooler.GetJobW(handle, job_id, 1, None, 0, ctypes.byref(needed))
+        if not needed.value:
+            return "gone" if ctypes.get_last_error() == ERROR_INVALID_PARAMETER else "error"
+        buffer = ctypes.create_string_buffer(needed.value)
+        if not spooler.GetJobW(handle, job_id, 1, buffer, needed.value, ctypes.byref(needed)):
+            return "gone" if ctypes.get_last_error() == ERROR_INVALID_PARAMETER else "error"
+        return windows_job_state(JOB_INFO_1.from_buffer(buffer).Status)
+    finally:
+        spooler.ClosePrinter(handle)
+
+
+def windows_cancel(printer, job_id):
+    import ctypes
+    from ctypes import wintypes
+
+    spooler, handle = _winspool(), wintypes.HANDLE()
+    if not spooler.OpenPrinterW(printer, ctypes.byref(handle), None):
+        return True
+    try:
+        if spooler.SetJobW(handle, job_id, 0, None, 5):  # JOB_CONTROL_DELETE
+            return True
+        return ctypes.get_last_error() != ERROR_INVALID_PARAMETER
+    finally:
+        spooler.ClosePrinter(handle)
+
+
 def print_raw(printer, data, title="VersaDelivery"):
+    """Só volta sem erro quando o trabalho saiu da fila de impressão do computador."""
+    with PRINT_LOCK:  # teste manual e pedido não disputam a fila
+        _print_raw(printer, data, title)
+
+
+def _print_raw(printer, data, title):
     if os.name != "nt":
-        result = subprocess.run(["lp", "-d", printer, "-o", "raw", "-t", title], input=data, capture_output=True)
-        if result.returncode: raise RuntimeError(result.stderr.decode(errors="replace"))
+        result = subprocess.run(
+            ["lp", "-d", printer, "-o", "raw", "-t", title], input=data, capture_output=True,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+        if result.returncode:
+            raise PrintError("O computador não aceitou a impressão. Confira a impressora selecionada.",
+                             result.stderr.decode(errors="replace").strip())
+        request = re.search(r"request id is (\S+-\d+)", result.stdout.decode(errors="replace"))
+        if request:
+            wait_printed(printer, request.group(1), cups_read_state, cups_cancel)
         return
 
     import ctypes
@@ -275,29 +460,31 @@ def print_raw(printer, data, title="VersaDelivery"):
     class DOC_INFO_1(ctypes.Structure):
         _fields_ = [("pDocName", wintypes.LPWSTR), ("pOutputFile", wintypes.LPWSTR), ("pDatatype", wintypes.LPWSTR)]
 
-    spooler, handle = ctypes.WinDLL("winspool.drv"), wintypes.HANDLE()
-    spooler.OpenPrinterW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.HANDLE), wintypes.LPVOID]
-    spooler.OpenPrinterW.restype = wintypes.BOOL
+    spooler, handle = _winspool(), wintypes.HANDLE()
     spooler.StartDocPrinterW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPBYTE]
     spooler.StartDocPrinterW.restype = wintypes.DWORD
     spooler.StartPagePrinter.argtypes = [wintypes.HANDLE]
     spooler.WritePrinter.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     spooler.EndPagePrinter.argtypes = [wintypes.HANDLE]
     spooler.EndDocPrinter.argtypes = [wintypes.HANDLE]
-    spooler.ClosePrinter.argtypes = [wintypes.HANDLE]
     if not spooler.OpenPrinterW(printer, ctypes.byref(handle), None):
-        raise ctypes.WinError()
+        code = ctypes.get_last_error()
+        if code == ERROR_INVALID_PRINTER_NAME:
+            raise RuntimeError(missing_printer_message(printer))
+        raise ctypes.WinError(code)
     try:
         document = DOC_INFO_1(title, None, "RAW")
-        if not spooler.StartDocPrinterW(handle, 1, ctypes.cast(ctypes.byref(document), wintypes.LPBYTE)): raise ctypes.WinError()
+        job_id = spooler.StartDocPrinterW(handle, 1, ctypes.cast(ctypes.byref(document), wintypes.LPBYTE))
+        if not job_id: raise ctypes.WinError(ctypes.get_last_error())
         try:
             spooler.StartPagePrinter(handle)
             written, buffer = wintypes.DWORD(), ctypes.create_string_buffer(data)
-            if not spooler.WritePrinter(handle, buffer, len(data), ctypes.byref(written)): raise ctypes.WinError()
+            if not spooler.WritePrinter(handle, buffer, len(data), ctypes.byref(written)): raise ctypes.WinError(ctypes.get_last_error())
             if written.value != len(data): raise RuntimeError("O spooler não recebeu todos os dados")
             spooler.EndPagePrinter(handle)
         finally: spooler.EndDocPrinter(handle)
     finally: spooler.ClosePrinter(handle)
+    wait_printed(printer, job_id, windows_read_state, windows_cancel)
 
 
 class Connector:
@@ -310,16 +497,32 @@ class Connector:
         self.printing = threading.Event()
         self._last_hint_version = None
         self._last_hint_at = 0.0
+        self.api_url = API_URL
+        self.credentials = None  # só em memória, para entrar de novo quando o acesso vence
+        # Saíram no papel e o servidor ainda não confirmou; em disco para valer depois de reiniciar
+        self.unconfirmed = load_printed_ids()
 
     def is_printing(self):
         return self.printing.is_set()
+
+    def keep_unconfirmed(self, job_id, keep):
+        (self.unconfirmed.add if keep else self.unconfirmed.discard)(job_id)
+        try:
+            printed_ids_file().parent.mkdir(parents=True, exist_ok=True)
+            printed_ids_file().write_text(json.dumps(list(self.unconfirmed)))
+        except OSError:
+            pass  # sem disco, a memória ainda evita repetir enquanto o conector está aberto
 
     def login(self, email, password):
         self.stop_event.set()
         if self.worker and self.worker.is_alive():
             self.worker.join(timeout=4)
-        self.api_url = API_URL
-        _, payload = http("POST", f"{self.api_url}/login", body={"email": email.strip().lower(), "password": password}, timeout=15)
+        credentials = {"email": email.strip().lower(), "password": password}
+        self._authenticate(credentials)
+        self.credentials = credentials
+
+    def _authenticate(self, credentials):
+        _, payload = http("POST", f"{self.api_url}/login", body=credentials, timeout=15)
         self.token = payload["token"]
 
     def configure_printer(self, printer, paper_width):
@@ -337,21 +540,32 @@ class Connector:
         if wait and self.worker and self.worker.is_alive() and self.worker is not threading.current_thread():
             self.worker.join(timeout=4)
         self.token = None
+        self.credentials = None
 
-    def request(self, method, path, **kwargs):
-        extra_headers = {"X-Connector-Version": self.version} if self.version else None
-        return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"), extra_headers=extra_headers)
+    def request(self, method, path, return_headers=False, **kwargs):
+        def send():
+            extra_headers = {"X-Connector-Version": self.version} if self.version else None
+            return http(
+                method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"),
+                extra_headers=extra_headers, return_headers=return_headers,
+            )
+
+        try:
+            return send()
+        except ApiError as error:
+            credentials = self.credentials
+            if error.status != 401 or not credentials:
+                raise
+        try:
+            self._authenticate(credentials)
+        except ApiError as error:
+            if server_unreachable(error):
+                raise
+            raise LoginDenied(str(error)) from error
+        return send()
 
     def request_with_headers(self, method, path, **kwargs):
-        extra_headers = {"X-Connector-Version": self.version} if self.version else None
-        return http(
-            method,
-            f"{self.api_url}{path}",
-            token=self.token,
-            body=kwargs.get("json"),
-            extra_headers=extra_headers,
-            return_headers=True,
-        )
+        return self.request(method, path, return_headers=True, **kwargs)
 
     def _handle_server_headers(self, headers):
         if not headers:
@@ -371,29 +585,49 @@ class Connector:
         self.events.put(("server_update_hint", min_version))
 
     def loop(self):
-        self.events.put(("status", "Conectado e aguardando pedidos"))
+        self.events.put(("status", ONLINE_STATUS))
         next_query = urllib.parse.urlencode({"consumer": "desktop", "version": self.version}) if self.version else "consumer=desktop"
+        offline = False
         while not self.stop_event.wait(3):
-            job = None
+            job, printed = None, False
             try:
                 status, job, headers = self.request_with_headers("GET", f"/print_jobs/next?{next_query}")
+                if offline:
+                    offline = False
+                    self.events.put(("status", ONLINE_STATUS))
                 self._handle_server_headers(headers)
                 if status == 204:
                     continue
                 self.printing.set()
                 try:
                     order_id = unwrap(job["order"]).get("id")
-                    self.events.put(("log", f'Imprimindo pedido #{order_id} ({job["receipt_mode"]})'))
-                    print_raw(self.printer, escpos(build_receipt(job, self.paper_width), self.paper_width), f'Versa-{job["id"]}')
+                    if job["id"] in self.unconfirmed:
+                        printed = True
+                        self.events.put(("log", f"Pedido #{order_id} já saiu no papel; só confirmando"))
+                    else:
+                        self.events.put(("log", f'Imprimindo pedido #{order_id} ({job["receipt_mode"]})'))
+                        print_raw(self.printer, escpos(build_receipt(job, self.paper_width), self.paper_width), f'Versa-{job["id"]}')
+                        printed = True
+                        self.keep_unconfirmed(job["id"], True)
                     self.request("PATCH", f'/print_jobs/{job["id"]}/complete')
+                    self.keep_unconfirmed(job["id"], False)
                     self.events.put(("log", "Impressão enviada com sucesso"))
                 finally:
                     self.printing.clear()
+            except LoginDenied as error:
+                self.events.put(("login_error", (str(error), True)))
+                return
             except Exception as error:
-                if job and job.get("id"):
+                # Se o papel já saiu, não marcar falha: a fila imprimiria de novo
+                if job and job.get("id") and not printed:
                     try: self.request("PATCH", f'/print_jobs/{job["id"]}/fail', json={"error": str(error)})
                     except Exception: pass
-                self.events.put(("log", f"Erro: {error}")); time.sleep(5)
+                if server_unreachable(error) and not offline:
+                    offline = True
+                    self.events.put(("status", OFFLINE_STATUS))
+                detail = getattr(error, "detail", "")
+                self.events.put(("log", f"Erro: {error} ({detail})" if detail else f"Erro: {error}"))
+                self.stop_event.wait(5)
 
 
 class App:
@@ -417,6 +651,11 @@ class App:
         self.status = StringVar(value="Desconectado")
         self.logged_in = False
         self.connected = False
+        self.offline = False
+        self.testing = False
+        self.login_retry = None
+        self.reconnecting = False  # entrando sozinho ao abrir: não mandar para a tela de senha
+        self.printer_warning = ""
         self.start_in_background = start_in_background
         self.activity = []
         self.latest_release = None
@@ -525,11 +764,12 @@ class App:
 
         card = ttk.Frame(shell, style="Card.TFrame", padding=22); card.pack(fill=X)
         status_row = ttk.Frame(card, style="Card.TFrame"); status_row.pack(fill=X)
-        dot = "●" if self.connected else "○"
-        dot_color = GREEN if self.connected else "#9AA69F"
+        online = self.connected and not self.offline
+        dot = "●" if online else "○"
+        dot_color = GREEN if online else "#9AA69F"
         self.dashboard_dot = ttk.Label(status_row, text=dot, foreground=dot_color, background="white", font=("TkDefaultFont", 16, "bold"))
         self.dashboard_dot.pack(side=LEFT, padx=(0, 10))
-        state_text = "Conectado e aguardando pedidos" if self.connected else (headline or "Conta conectada")
+        state_text = OFFLINE_STATUS if self.offline else ONLINE_STATUS if self.connected else (headline or "Conta conectada")
         self.dashboard_status = ttk.Label(status_row, text=state_text, style="Section.TLabel")
         self.dashboard_status.pack(side=LEFT)
         if not self.printer.get():
@@ -541,6 +781,8 @@ class App:
         else:
             self.dashboard_description = ttk.Label(card, text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}", style="Muted.TLabel")
             self.dashboard_description.pack(anchor="w", pady=(10, 0))
+        if self.printer_warning:
+            ttk.Label(card, text=self.printer_warning, foreground="#B42318", background="white", wraplength=680).pack(anchor="w", pady=(10, 0))
 
         activity_header = ttk.Frame(shell); activity_header.pack(fill=X, pady=(23, 8))
         ttk.Label(activity_header, text="ATIVIDADE RECENTE", foreground=MUTED, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(side=LEFT)
@@ -587,6 +829,9 @@ class App:
 
     def show_settings(self):
         if not self.logged_in:
+            if self.reconnecting:
+                self.add_activity("As configurações abrem assim que a conexão voltar.")
+                return
             self.show_login()
             return
         self.clear_body()
@@ -613,6 +858,8 @@ class App:
         ttk.Label(form, text="Largura do papel", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=5)
         self.paper_widths = ttk.Combobox(form, textvariable=self.paper_width, values=list(PAPER_OPTIONS), state="readonly")
         self.paper_widths.grid(row=3, column=0, sticky="ew", pady=(3, 5)); form.columnconfigure(0, weight=1)
+        if self.printer_warning:
+            ttk.Label(card, text=self.printer_warning, foreground="#B42318", background="white", wraplength=680).pack(anchor="w", pady=(8, 0))
         actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(12, 0))
         ttk.Button(actions, text="Atualizar lista", style="Secondary.TButton", command=self.refresh_printer_names).pack(side=LEFT)
         ttk.Button(actions, text="Imprimir teste", style="Secondary.TButton", command=self.test).pack(side=RIGHT)
@@ -646,8 +893,15 @@ class App:
             self.add_activity(f"Não foi possível consultar impressoras: {error}")
         if hasattr(self, "printers"):
             self.printers["values"] = names
-        if names and self.printer.get() not in names:
+        saved = self.load_config().get("printer")
+        warning = ""
+        if names and saved and self.printer.get() == saved and saved not in names:
+            warning = missing_printer_message(saved)
+            if warning != self.printer_warning:
+                self.add_activity(warning)
+        elif names and not self.printer.get():
             self.printer.set(names[0])
+        self.printer_warning = warning
 
     def save_printer(self):
         if not self.printer.get():
@@ -660,14 +914,18 @@ class App:
         CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
         CONFIG_FILE.write_text(json.dumps(saved))
         self.connector.configure_printer(self.printer.get(), PAPER_OPTIONS[self.paper_width.get()])
+        self.printer_warning = ""
         self.connected = True
         self.status.set("Conectado e aguardando pedidos")
         self.add_activity(f"Impressora configurada: {self.printer.get()}")
         self.show_dashboard("Conectado e aguardando pedidos")
 
     def logout(self):
+        self.cancel_login_retry()
+        self.reconnecting = False
         self.connector.stop()
         self.connected = False
+        self.offline = False
         try:
             if keyring and self.email.get():
                 keyring.delete_password("VersaPrintConnector", self.email.get().strip().lower())
@@ -849,13 +1107,20 @@ class App:
         except Exception:
             pass
 
+    def cancel_login_retry(self):
+        if self.login_retry:
+            self.root.after_cancel(self.login_retry)
+            self.login_retry = None
+
     def login(self, automatic=False):
+        self.cancel_login_retry()
         email, password = self.email.get().strip().lower(), self.password.get()
         printer = self.printer.get()
         paper_label = self.paper_width.get()
         if not email or not password:
             self.login_error.set("Informe o e-mail e a senha da sua conta.")
             return
+        self.reconnecting = automatic
         if hasattr(self, "login_button"):
             self.login_button.config(text="Entrando…", state="disabled")
 
@@ -873,7 +1138,11 @@ class App:
                     self.connector.configure_printer(printer, PAPER_OPTIONS.get(paper_label, DEFAULT_WIDTH))
                 self.events.put(("login_success", automatic))
             except Exception as error:
-                self.events.put(("login_error", (str(error), automatic)))
+                # Sem internet ao ligar o computador: espera, sem voltar para a tela de senha
+                if automatic and server_unreachable(error):
+                    self.events.put(("login_retry", str(error)))
+                else:
+                    self.events.put(("login_error", (str(error), automatic)))
         threading.Thread(target=authenticate, daemon=True).start()
 
     @staticmethod
@@ -951,8 +1220,20 @@ class App:
         }
         paper_width = PAPER_OPTIONS.get(self.paper_width.get(), DEFAULT_WIDTH)
         sample = {"receipt_mode": "summary", "font_size": "medium", "order": {"data": {"id": "TESTE", "attributes": attributes}}}
-        try: print_raw(self.printer.get(), escpos(build_receipt(sample, paper_width), paper_width), "Teste VersaDelivery")
-        except Exception as error: messagebox.showerror("Erro", f"Não foi possível imprimir o teste: {error}")
+        if self.testing:
+            return
+        self.testing = True
+        self.add_activity("Imprimindo teste…")
+        printer = self.printer.get()
+
+        # Em outra thread: esperar a impressora pode levar 15 s e a janela não pode travar
+        def run():
+            try:
+                print_raw(printer, escpos(build_receipt(sample, paper_width), paper_width), "Teste VersaDelivery")
+                self.events.put(("test_done", None))
+            except Exception as error:
+                self.events.put(("test_done", str(error)))
+        threading.Thread(target=run, daemon=True).start()
 
     def process_events(self):
         while not self.events.empty():
@@ -964,14 +1245,31 @@ class App:
                 return
             elif kind == "status":
                 self.connected = True
+                self.offline = value == OFFLINE_STATUS
                 self.status.set(value)
                 if self.dashboard_status and self.dashboard_status.winfo_exists():
                     self.dashboard_status.config(text=value)
                     self.dashboard_description.config(text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}")
-                    self.dashboard_dot.config(foreground=GREEN)
+                    self.dashboard_dot.config(text="○" if self.offline else "●", foreground="#9AA69F" if self.offline else GREEN)
+            elif kind == "login_retry":
+                self.offline = True
+                self.add_activity(value)
+                if self.dashboard_status and self.dashboard_status.winfo_exists():
+                    self.dashboard_status.config(text=OFFLINE_STATUS)
+                self.login_retry = self.root.after(LOGIN_RETRY_MS, lambda: self.login(automatic=True))
+            elif kind == "test_done":
+                self.testing = False
+                if value:
+                    self.add_activity(f"Teste não impresso: {value}")
+                    messagebox.showerror("Erro", f"Não foi possível imprimir o teste: {value}")
+                else:
+                    self.add_activity("Teste impresso")
+                    messagebox.showinfo("Teste", "Teste impresso. Confira o papel.")
             elif kind == "login_success":
                 automatic = value
                 self.logged_in = True
+                self.offline = False
+                self.reconnecting = False
                 self.connected = bool(self.printer.get())
                 self.add_activity("Conta conectada com sucesso")
                 self.show_dashboard("Conectado e aguardando pedidos" if self.connected else "Conta conectada")
@@ -982,6 +1280,8 @@ class App:
                 error, automatic = value
                 self.connector.stop()
                 self.connected = False
+                self.offline = False
+                self.reconnecting = False
                 self.logged_in = False
                 self.show_login(f"Não foi possível entrar: {error}")
                 self.show_window()
