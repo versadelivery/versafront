@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { LogOut, User, LayoutDashboard, Store, DollarSign, UserPlus } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { removeSuperAdminToken } from "@/lib/auth";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import Image from "next/image";
-import logo_inline from "../../../public/logo/logo-inline-black.svg";
+import logo_inline from "@/public/logo/logo-inline-black.svg";
+import favicon from "@/public/logo/favicon.svg";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
@@ -27,51 +28,59 @@ export function SuperAdminHeader() {
   ];
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-white shadow-sm">
-      <div className="container mx-auto">
-        <div className="flex h-16 items-center justify-between px-4">
-          <div className="flex items-center gap-8">
-            <Link href="/super-admin">
-              <Image src={logo_inline} alt="Logo" width={150} height={150} />
+    <header className="bg-white border-b border-[#E5E2DD]">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between lg:gap-6">
+          <div className="flex h-18 items-center">
+            <Link href="/super-admin" className="md:hidden">
+              <Image src={favicon} alt="Início" width={110} height={110} />
             </Link>
-            <nav className="flex items-center gap-1">
-              {navItems.map((item) => (
-                <Link key={item.href} href={item.href}>
-                  <Button
-                    variant="ghost"
-                    className={cn(
-                      "font-outfit text-gray-600 hover:text-black hover:bg-gray-100",
-                      pathname === item.href && "bg-gray-100 text-black"
-                    )}
-                  >
-                    <item.icon className="h-4 w-4 mr-2" />
-                    {item.label}
-                  </Button>
-                </Link>
-              ))}
-            </nav>
+            <Link href="/super-admin" className="hidden md:block">
+              <Image src={logo_inline} alt="Início" width={210} height={66} />
+            </Link>
           </div>
 
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2">
-              <Avatar>
-                <AvatarImage src="" />
-                <AvatarFallback className="bg-muted text-black">
+          {/* Uma nav só: desce para a segunda linha abaixo de lg. */}
+          <nav aria-label="Super Admin" className="order-last grid w-full grid-cols-4 gap-1 pb-2 lg:order-none lg:mr-auto lg:flex lg:w-auto lg:pb-0">
+            {navItems.map((item) => {
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-[#FAF9F7] hover:text-gray-900 lg:min-h-10 lg:flex-row lg:gap-2 lg:px-3 lg:text-sm",
+                    active && "bg-[#F0EFEB] text-gray-900"
+                  )}
+                >
+                  <item.icon className={cn("h-4 w-4", active && "text-primary")} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex h-18 items-center gap-5">
+            <div className="flex items-center gap-3">
+              <Avatar className="h-10 w-10">
+                <AvatarFallback className="bg-[#F0EFEB] text-muted-foreground">
                   <User className="h-5 w-5" />
                 </AvatarFallback>
               </Avatar>
               <div className="hidden md:block">
-                <p className="font-outfit text-sm font-medium text-black">Super Admin</p>
+                <p className="text-sm font-semibold text-gray-900">Super Admin</p>
               </div>
             </div>
             <Button
-              variant="destructive"
-              size="default"
+              variant="outline"
+              size="icon"
               onClick={handleSignOut}
-              className="text-white bg-destructive hover:bg-destructive/80 transition-all duration-500 font-outfit px-6 py-2 rounded-xs"
+              aria-label="Sair"
+              title="Sair"
+              className="h-10 w-10 rounded-md border-[#E5E2DD] text-muted-foreground hover:text-destructive hover:border-red-400 transition-colors cursor-pointer"
             >
-              Sair
-              <LogOut className="h-5 w-5 ml-2" />
+              <LogOut className="h-4.5 w-4.5" />
             </Button>
           </div>
         </div>

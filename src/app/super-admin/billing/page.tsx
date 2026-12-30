@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +26,6 @@ import {
   AlertTriangle,
   TrendingUp,
   Store,
-  RefreshCw,
   ExternalLink,
   Play,
 } from "lucide-react";
@@ -34,6 +33,24 @@ import { API_BASE_URL } from "@/api/routes";
 import { getSuperAdminToken } from "@/lib/auth";
 import { toast } from "sonner";
 import { BillingTiersEditor } from "@/components/super-admin/billing-tiers-editor";
+import {
+  actionClass,
+  EMPTY_VALUE,
+  EmptyState,
+  ErrorState,
+  headClass,
+  InfoRow,
+  LoadingState,
+  MobileCard,
+  MobileList,
+  Panel,
+  RefreshButton,
+  rowClass,
+  StatCard,
+  StatusTag,
+  SuperAdminPage,
+  type Tone,
+} from "@/components/super-admin/ui";
 
 interface MonthlyChargeAdmin {
   id: string;
@@ -79,58 +96,105 @@ interface BillingSummary {
   active_billing_shops_count: number;
 }
 
+const STATUS_TONES: Record<string, Tone> = {
+  paid: "green",
+  pending: "amber",
+  overdue: "red",
+  cancelled: "gray",
+};
+
+const formatCurrency = (value: number | string) => {
+  const numValue = typeof value === "string" ? parseFloat(value) : value;
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format(numValue);
+};
+
+const formatDate = (date: string) => {
+  return new Date(date).toLocaleDateString("pt-BR");
+};
+
+const formatCharge = (amount: string) => (parseFloat(amount) > 0 ? formatCurrency(amount) : "Grátis");
+
+function ChargeStatus({ charge }: { charge: MonthlyChargeAdmin }) {
+  return (
+    <StatusTag tone={STATUS_TONES[charge.attributes.status] ?? "gray"}>
+      {charge.attributes.status_description}
+    </StatusTag>
+  );
+}
+
+function renderActions(charge: MonthlyChargeAdmin) {
+  if (!charge.attributes.asaas_invoice_url) return null;
+  return (
+    <Button asChild variant="outline" size="sm" className={actionClass}>
+      <a
+        href={charge.attributes.asaas_invoice_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Abrir fatura"
+      >
+        <ExternalLink className="h-4 w-4" />
+        Fatura
+      </a>
+    </Button>
+  );
+}
+
 export default function SuperAdminBillingPage() {
   const [charges, setCharges] = useState<MonthlyChargeAdmin[]>([]);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [error, setError] = useState(false);
+  const refresh = () => setReloadKey((key) => key + 1);
 
-  const fetchData = async () => {
-    try {
+  useEffect(() => {
+    let active = true; // resposta de um filtro antigo não pode sobrescrever a do atual
+    const load = async () => {
       setIsLoading(true);
-      const token = getSuperAdminToken();
-
-      const [chargesRes, summaryRes] = await Promise.all([
-        fetch(
-          `${API_BASE_URL}/super_admins/billings${
-            statusFilter !== "all" ? `?status=${statusFilter}` : ""
-          }`,
-          {
+      setError(false);
+      try {
+        const token = getSuperAdminToken();
+        const [listRes, summaryRes] = await Promise.all([
+          fetch(
+            `${API_BASE_URL}/super_admins/billings${
+              statusFilter !== "all" ? `?status=${statusFilter}` : ""
+            }`,
+            {
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            }
+          ),
+          fetch(`${API_BASE_URL}/super_admins/billings/summary`, {
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
             },
-          }
-        ),
-        fetch(`${API_BASE_URL}/super_admins/billings/summary`, {
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        }),
-      ]);
-
-      if (!chargesRes.ok || !summaryRes.ok) {
-        throw new Error("Erro ao carregar dados");
+          }),
+        ]);
+        if (!listRes.ok || !summaryRes.ok) throw new Error();
+        const [list, totals] = await Promise.all([listRes.json(), summaryRes.json()]);
+        if (!active) return;
+        setCharges(list.data || []);
+        setSummary(totals);
+      } catch {
+        if (!active) return;
+        setCharges([]);
+        setSummary(null);
+        setError(true);
+      } finally {
+        if (active) setIsLoading(false);
       }
-
-      const chargesData = await chargesRes.json();
-      const summaryData = await summaryRes.json();
-
-      setCharges(chargesData.data || []);
-      setSummary(summaryData);
-    } catch (error) {
-      console.error("Erro:", error);
-      toast.error("Erro ao carregar dados de billing");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, [statusFilter]);
+    };
+    load();
+    return () => { active = false; };
+  }, [statusFilter, reloadKey]);
 
   const handleGenerateCharges = async () => {
     try {
@@ -154,7 +218,7 @@ export default function SuperAdminBillingPage() {
 
       // Aguarda um pouco e atualiza
       setTimeout(() => {
-        fetchData();
+        refresh();
       }, 3000);
     } catch (error) {
       console.error("Erro:", error);
@@ -164,290 +228,179 @@ export default function SuperAdminBillingPage() {
     }
   };
 
-  const formatCurrency = (value: number | string) => {
-    const numValue = typeof value === "string" ? parseFloat(value) : value;
-    return new Intl.NumberFormat("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    }).format(numValue);
-  };
-
-  const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString("pt-BR");
-  };
-
-  const getStatusBadgeVariant = (status: string) => {
-    switch (status) {
-      case "paid":
-        return "default";
-      case "overdue":
-        return "destructive";
-      case "pending":
-        return "secondary";
-      case "cancelled":
-        return "outline";
-      default:
-        return "secondary";
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-10 w-10 animate-spin text-gray-400" />
-      </div>
-    );
-  }
+  const counters = [
+    { label: "Pagas", value: summary?.paid_charges, variant: "default" },
+    { label: "Pendentes", value: summary?.pending_charges, variant: "secondary" },
+    { label: "Vencidas", value: summary?.overdue_charges, variant: "destructive" },
+    { label: "Lojas Ativas", value: summary?.active_billing_shops_count, variant: "outline" },
+  ] as const;
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">Cobranças</h1>
-            <p className="text-gray-600 mt-1">
-              Gerencie cobranças e mensalidades das lojas
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={fetchData} disabled={isLoading}>
-              <RefreshCw
-                className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`}
-              />
-              Atualizar
-            </Button>
-            <Button onClick={handleGenerateCharges} disabled={isGenerating}>
-              {isGenerating ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4 mr-2" />
-              )}
-              Gerar Cobranças
-            </Button>
-          </div>
-        </div>
+    <SuperAdminPage
+      title="Cobranças"
+      actions={
+        <>
+          <RefreshButton onClick={refresh} loading={isLoading} />
+          <Button
+            onClick={handleGenerateCharges}
+            disabled={isGenerating}
+            aria-label="Gerar Cobranças"
+            className="h-9 rounded-md text-sm cursor-pointer"
+          >
+            {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            <span className="hidden sm:inline">Gerar Cobranças</span>
+            <span className="sm:hidden">Gerar</span>
+          </Button>
+        </>
+      }
+    >
+      <BillingTiersEditor />
 
-        <BillingTiersEditor />
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-blue-100">
-                  <CreditCard className="h-5 w-5 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Total Cobranças</p>
-                  <p className="text-2xl font-bold">{summary?.total_charges || 0}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-green-100">
-                  <DollarSign className="h-5 w-5 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Receita do Mês</p>
-                  <p className="text-2xl font-bold text-green-600">
-                    {formatCurrency(summary?.current_month_revenue || 0)}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-amber-100">
-                  <TrendingUp className="h-5 w-5 text-amber-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Total Pendente</p>
-                  <p className="text-2xl font-bold text-amber-600">
-                    {formatCurrency(summary?.total_pending_amount || 0)}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-red-100">
-                  <AlertTriangle className="h-5 w-5 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Lojas Inadimplentes</p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {summary?.delinquent_shops_count || 0}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Stats secundários */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Pagas</span>
-                <Badge variant="default">{summary?.paid_charges || 0}</Badge>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Pendentes</span>
-                <Badge variant="secondary">{summary?.pending_charges || 0}</Badge>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Vencidas</span>
-                <Badge variant="destructive">{summary?.overdue_charges || 0}</Badge>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Lojas Ativas</span>
-                <Badge variant="outline">
-                  {summary?.active_billing_shops_count || 0}
-                </Badge>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tabela de cobranças */}
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <CardTitle className="flex items-center gap-2">
-                <Store className="h-5 w-5" />
-                Cobranças
-              </CardTitle>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder="Filtrar por status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos</SelectItem>
-                  <SelectItem value="pending">Pendentes</SelectItem>
-                  <SelectItem value="paid">Pagas</SelectItem>
-                  <SelectItem value="overdue">Vencidas</SelectItem>
-                  <SelectItem value="cancelled">Canceladas</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {charges.length === 0 ? (
-              <div className="text-center py-12 text-gray-500">
-                <CreditCard className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p>Nenhuma cobrança encontrada</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Loja</TableHead>
-                      <TableHead>Período</TableHead>
-                      <TableHead>Faturamento</TableHead>
-                      <TableHead>Mensalidade</TableHead>
-                      <TableHead>Tier</TableHead>
-                      <TableHead>Vencimento</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Ações</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {charges.map((charge) => (
-                      <TableRow key={charge.id}>
-                        <TableCell>
-                          <div>
-                            <p className="font-medium">
-                              {charge.attributes.shop?.name || "N/A"}
-                            </p>
-                            <p className="text-xs text-gray-500">
-                              {charge.attributes.shop?.owner?.email || ""}
-                            </p>
-                            {charge.attributes.shop?.billing_delinquent && (
-                              <Badge variant="destructive" className="mt-1 text-xs">
-                                Inadimplente
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {charge.attributes.reference_period}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrency(charge.attributes.monthly_revenue)}
-                        </TableCell>
-                        <TableCell className="font-bold">
-                          {parseFloat(charge.attributes.charge_amount) > 0
-                            ? formatCurrency(charge.attributes.charge_amount)
-                            : "Grátis"}
-                        </TableCell>
-                        <TableCell>
-                          <span className="text-xs">
-                            {charge.attributes.tier_description}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <span
-                            className={
-                              charge.attributes.is_overdue ? "text-red-500" : ""
-                            }
-                          >
-                            {formatDate(charge.attributes.due_date)}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={getStatusBadgeVariant(charge.attributes.status)}
-                          >
-                            {charge.attributes.status_description}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {charge.attributes.asaas_invoice_url && (
-                            <Button variant="ghost" size="sm" asChild>
-                              <a
-                                href={charge.attributes.asaas_invoice_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <ExternalLink className="h-4 w-4" />
-                              </a>
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Total Cobranças"
+          value={summary ? summary.total_charges || 0 : EMPTY_VALUE}
+          icon={CreditCard}
+          iconClass="text-blue-600"
+        />
+        <StatCard
+          label="Receita do Mês"
+          value={summary ? formatCurrency(summary.current_month_revenue || 0) : EMPTY_VALUE}
+          icon={DollarSign}
+          iconClass="text-green-600"
+          valueClass="text-green-600"
+        />
+        <StatCard
+          label="Total Pendente"
+          value={summary ? formatCurrency(summary.total_pending_amount || 0) : EMPTY_VALUE}
+          icon={TrendingUp}
+          iconClass="text-amber-600"
+          valueClass="text-amber-600"
+        />
+        <StatCard
+          label="Lojas Inadimplentes"
+          value={summary ? summary.delinquent_shops_count || 0 : EMPTY_VALUE}
+          icon={AlertTriangle}
+          iconClass="text-red-600"
+          valueClass="text-red-600"
+        />
       </div>
-    </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {counters.map((counter) => (
+          <Card key={counter.label} className="flex-row items-center justify-between gap-2 border-[#E5E2DD] p-4">
+            <span className="text-sm text-muted-foreground">{counter.label}</span>
+            <Badge variant={counter.variant}>{summary ? counter.value || 0 : EMPTY_VALUE}</Badge>
+          </Card>
+        ))}
+      </div>
+
+      <Panel
+        title="Cobranças"
+        icon={Store}
+        action={
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[180px] h-9 rounded-md border-[#E5E2DD] bg-white" aria-label="Filtrar por status">
+              <SelectValue placeholder="Filtrar por status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="pending">Pendentes</SelectItem>
+              <SelectItem value="paid">Pagas</SelectItem>
+              <SelectItem value="overdue">Vencidas</SelectItem>
+              <SelectItem value="cancelled">Canceladas</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        {isLoading ? (
+          <LoadingState />
+        ) : error ? (
+          <ErrorState message="Erro ao carregar as cobranças" onRetry={refresh} />
+        ) : charges.length === 0 ? (
+          <EmptyState icon={CreditCard}>Nenhuma cobrança encontrada</EmptyState>
+        ) : (
+          <>
+            <div className="hidden xl:block">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-[#FAF9F7]">
+                    <TableHead className={headClass}>Loja</TableHead>
+                    <TableHead className={headClass}>Período</TableHead>
+                    <TableHead className={headClass}>Faturamento</TableHead>
+                    <TableHead className={headClass}>Mensalidade</TableHead>
+                    <TableHead className={headClass}>Tier</TableHead>
+                    <TableHead className={headClass}>Vencimento</TableHead>
+                    <TableHead className={headClass}>Status</TableHead>
+                    <TableHead className={`${headClass} text-right`}>Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {charges.map((charge) => (
+                    <TableRow key={charge.id} className={rowClass}>
+                      <TableCell className="py-3 text-sm">
+                        <div className="max-w-[220px] whitespace-normal break-words">
+                          <p className="font-medium">{charge.attributes.shop?.name || "N/A"}</p>
+                          <p className="text-xs text-muted-foreground">{charge.attributes.shop?.owner?.email || ""}</p>
+                          {charge.attributes.shop?.billing_delinquent && (
+                            <div className="mt-1">
+                              <StatusTag tone="red">Inadimplente</StatusTag>
+                            </div>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="py-3 text-sm font-medium">{charge.attributes.reference_period}</TableCell>
+                      <TableCell className="py-3 text-sm">{formatCurrency(charge.attributes.monthly_revenue)}</TableCell>
+                      <TableCell className="py-3 text-sm font-bold">{formatCharge(charge.attributes.charge_amount)}</TableCell>
+                      <TableCell className="py-3 text-sm">
+                        <span className="text-xs">{charge.attributes.tier_description}</span>
+                      </TableCell>
+                      <TableCell className="py-3 text-sm">
+                        <span className={charge.attributes.is_overdue ? "text-red-500" : ""}>
+                          {formatDate(charge.attributes.due_date)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="py-3 text-sm">
+                        <ChargeStatus charge={charge} />
+                      </TableCell>
+                      <TableCell className="py-3 text-sm text-right">{renderActions(charge)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <MobileList>
+              {charges.map((charge) => (
+                <MobileCard
+                  key={charge.id}
+                  title={charge.attributes.shop?.name || "N/A"}
+                  tags={
+                    <>
+                      <ChargeStatus charge={charge} />
+                      {charge.attributes.shop?.billing_delinquent && <StatusTag tone="red">Inadimplente</StatusTag>}
+                    </>
+                  }
+                  actions={renderActions(charge)}
+                >
+                  {charge.attributes.shop?.owner?.email && (
+                    <InfoRow label="E-mail">{charge.attributes.shop.owner.email}</InfoRow>
+                  )}
+                  <InfoRow label="Período">{charge.attributes.reference_period}</InfoRow>
+                  <InfoRow label="Faturamento">{formatCurrency(charge.attributes.monthly_revenue)}</InfoRow>
+                  <InfoRow label="Mensalidade">{formatCharge(charge.attributes.charge_amount)}</InfoRow>
+                  <InfoRow label="Tier">{charge.attributes.tier_description}</InfoRow>
+                  <InfoRow label="Vencimento">
+                    <span className={charge.attributes.is_overdue ? "text-red-500" : ""}>
+                      {formatDate(charge.attributes.due_date)}
+                    </span>
+                  </InfoRow>
+                </MobileCard>
+              ))}
+            </MobileList>
+          </>
+        )}
+      </Panel>
+    </SuperAdminPage>
   );
 }

@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { SuperAdminHeader } from "@/components/super-admin/header";
-import { Footer } from "@/components/footer";
+import Footer from "@/components/landing/footer";
 import ProtectedSuperAdminRoute from "@/components/protected-super-admin-route";
 
 export default function SuperAdminLayout({
@@ -19,7 +19,7 @@ export default function SuperAdminLayout({
 
   return (
     <ProtectedSuperAdminRoute>
-      <div className="flex flex-col min-h-screen bg-gray-50">
+      <div className="flex flex-col min-h-screen bg-white">
         <SuperAdminHeader />
         <main className="flex-1">
           {children}

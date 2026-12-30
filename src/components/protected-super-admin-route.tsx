@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSuperAdminToken } from '@/lib/auth';
 import { Suspense } from 'react';
+import { LoadingState } from '@/components/super-admin/ui';
 
 const ProtectedSuperAdminRoute = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
@@ -19,9 +20,7 @@ const ProtectedSuperAdminRoute = ({ children }: { children: React.ReactNode }) =
 
   if (isAuthenticated === null) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-pulse">Carregando...</div>
-      </div>
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF9F7]"><LoadingState /></div>
     );
   }
 
@@ -31,9 +30,7 @@ const ProtectedSuperAdminRoute = ({ children }: { children: React.ReactNode }) =
 
   return (
     <Suspense fallback={
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-pulse">Carregando...</div>
-      </div>
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF9F7]"><LoadingState /></div>
     }>
       {children}
     </Suspense>

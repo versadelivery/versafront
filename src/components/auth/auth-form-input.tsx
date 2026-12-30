@@ -26,6 +26,7 @@ export function AuthFormInput({
         <input
           type={showPasswordToggle ? (showPassword ? "text" : "password") : type}
           name={name}
+          aria-label={label}
           value={value}
           onChange={onChange}
           onBlur={onBlur}

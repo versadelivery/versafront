@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -19,10 +17,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, DollarSign, Clock, CheckCircle, AlertTriangle, RefreshCw } from "lucide-react";
+import { Loader2, DollarSign, Clock, CheckCircle, AlertTriangle } from "lucide-react";
 import { API_BASE_URL } from "@/api/routes";
 import { getSuperAdminToken } from "@/lib/auth";
 import { toast } from "sonner";
+import {
+  actionClass,
+  EMPTY_VALUE,
+  EmptyState,
+  ErrorState,
+  errorText,
+  headClass,
+  InfoRow,
+  LoadingState,
+  MobileCard,
+  MobileList,
+  Panel,
+  RefreshButton,
+  rowClass,
+  StatCard,
+  StatusTag,
+  SuperAdminPage,
+  type Tone,
+} from "@/components/super-admin/ui";
 
 interface CommissionAttributes {
   id: number;
@@ -53,19 +70,28 @@ interface Summary {
   suspended_count: number;
 }
 
+const STATUS_TONES: Record<string, Tone> = {
+  pending: "amber",
+  available: "green",
+  paid: "blue",
+  reversed: "red",
+  suspended: "gray",
+};
+
 function formatCurrency(v: number | string) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v));
 }
 
-function statusBadge(status: string, description: string) {
-  const cls: Record<string, string> = {
-    pending: "bg-yellow-100 text-yellow-800",
-    available: "bg-green-100 text-green-800",
-    paid: "bg-blue-100 text-blue-800",
-    reversed: "bg-red-100 text-red-800",
-    suspended: "bg-gray-100 text-gray-700",
-  };
-  return <Badge className={`${cls[status] ?? ""} hover:${cls[status] ?? ""}`}>{description}</Badge>;
+const formatDate = (date: string) => new Date(date).toLocaleDateString("pt-BR");
+
+const formatCount = (count: number) => `${count} comissão(ões)`;
+
+function CommissionStatus({ commission }: { commission: Commission }) {
+  return (
+    <StatusTag tone={STATUS_TONES[commission.attributes.status] ?? "gray"}>
+      {commission.attributes.status_description}
+    </StatusTag>
+  );
 }
 
 export default function SuperAdminCommissionsPage() {
@@ -75,6 +101,9 @@ export default function SuperAdminCommissionsPage() {
   const [status, setStatus] = useState("all");
   const [creatingPayout, setCreatingPayout] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [error, setError] = useState(false);
+  const refresh = () => setReloadKey((key) => key + 1);
 
   const token = getSuperAdminToken();
 
@@ -83,25 +112,33 @@ export default function SuperAdminCommissionsPage() {
     Authorization: `Bearer ${token}`,
   };
 
-  const fetchAll = async () => {
-    setIsLoading(true);
-    try {
-      const [cRes, sRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/super_admins/commissions${status !== "all" ? `?status=${status}` : ""}`, { headers }),
-        fetch(`${API_BASE_URL}/super_admins/commissions/summary`, { headers }),
-      ]);
-      const cData = await cRes.json();
-      const sData = await sRes.json();
-      setCommissions(cData.data ?? []);
-      setSummary(sData);
-    } catch {
-      toast.error("Erro ao carregar comissões");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchAll(); }, [status]);
+  useEffect(() => {
+    let active = true; // resposta de um filtro antigo não pode sobrescrever a do atual
+    const load = async () => {
+      setIsLoading(true);
+      setError(false);
+      try {
+        const [listRes, summaryRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/super_admins/commissions${status !== "all" ? `?status=${status}` : ""}`, { headers }),
+          fetch(`${API_BASE_URL}/super_admins/commissions/summary`, { headers }),
+        ]);
+        if (!listRes.ok || !summaryRes.ok) throw new Error();
+        const [list, totals] = await Promise.all([listRes.json(), summaryRes.json()]);
+        if (!active) return;
+        setCommissions(list.data || []);
+        setSummary(totals);
+      } catch {
+        if (!active) return;
+        setCommissions([]);
+        setSummary(null);
+        setError(true);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, [status, reloadKey]);
 
   const handleRelease = async (commissionId: string) => {
     setReleasingId(commissionId);
@@ -111,13 +148,13 @@ export default function SuperAdminCommissionsPage() {
         headers,
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.error ?? "Erro ao liberar comissão");
       }
       toast.success("Comissão liberada antecipadamente");
-      fetchAll();
-    } catch (e: any) {
-      toast.error(e.message);
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e, "Erro ao liberar comissão"));
     } finally {
       setReleasingId(null);
     }
@@ -132,152 +169,179 @@ export default function SuperAdminCommissionsPage() {
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.error ?? "Erro ao criar repasse");
       }
       toast.success(`Repasse criado para ${shopName}`);
-      fetchAll();
-    } catch (e: any) {
-      toast.error(e.message);
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e, "Erro ao criar repasse"));
     } finally {
       setCreatingPayout(null);
     }
   };
 
+  // null quando a situação não tem ação: o cartão fica sem a linha de botões.
+  const renderActions = (c: Commission) => {
+    const a = c.attributes;
+    const spinner = <Loader2 className="h-4 w-4 animate-spin" />;
+    if (a.status === "pending") {
+      const busy = releasingId === c.id;
+      return (
+        <Button
+          size="sm"
+          variant="outline"
+          className={actionClass}
+          disabled={busy}
+          aria-label={busy ? "Liberar antecipado" : undefined}
+          onClick={() => handleRelease(c.id)}
+        >
+          {busy ? spinner : "Liberar antecipado"}
+        </Button>
+      );
+    }
+    const shopId = a.referrer_shop?.id;
+    if (a.status === "available" && shopId) {
+      const busy = creatingPayout === String(shopId);
+      return (
+        <Button
+          size="sm"
+          variant="outline"
+          className={actionClass}
+          disabled={busy}
+          aria-label={busy ? "Registrar repasse" : undefined}
+          onClick={() => handleCreatePayout(shopId, a.referrer_shop?.name ?? "")}
+        >
+          {busy ? spinner : "Registrar repasse"}
+        </Button>
+      );
+    }
+    return null;
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b">
-        <div className="container mx-auto px-4 py-6">
-          <h1 className="text-2xl font-bold">Indicações & Comissões</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Gestão de comissões do programa de indicações.
-          </p>
-        </div>
+    <SuperAdminPage title="Indicações & Comissões" actions={<RefreshButton onClick={refresh} loading={isLoading} />}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Disponível (a repassar)"
+          value={summary ? formatCurrency(summary.available_amount) : EMPTY_VALUE}
+          hint={summary ? formatCount(summary.available_count) : EMPTY_VALUE}
+          icon={DollarSign}
+          iconClass="text-green-600"
+        />
+        <StatCard
+          label="Em carência"
+          value={summary ? formatCurrency(summary.pending_amount) : EMPTY_VALUE}
+          hint={summary ? formatCount(summary.pending_count) : EMPTY_VALUE}
+          icon={Clock}
+          iconClass="text-amber-600"
+        />
+        <StatCard
+          label="Já repassado"
+          value={summary ? formatCurrency(summary.paid_amount) : EMPTY_VALUE}
+          hint={summary ? formatCount(summary.paid_count) : EMPTY_VALUE}
+          icon={CheckCircle}
+          iconClass="text-blue-600"
+        />
+        <StatCard
+          label="Suspenso (antifraude)"
+          hint={summary ? formatCount(summary.suspended_count) : EMPTY_VALUE}
+          icon={AlertTriangle}
+          iconClass="text-red-600"
+        />
       </div>
 
-      <div className="container mx-auto px-4 py-6 space-y-6">
-        {summary && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: "Disponível (a repassar)", value: formatCurrency(summary.available_amount), count: summary.available_count, icon: DollarSign, color: "text-green-600" },
-              { label: "Em carência", value: formatCurrency(summary.pending_amount), count: summary.pending_count, icon: Clock, color: "text-yellow-600" },
-              { label: "Já repassado", value: formatCurrency(summary.paid_amount), count: summary.paid_count, icon: CheckCircle, color: "text-blue-600" },
-              { label: "Suspenso (antifraude)", value: "", count: summary.suspended_count, icon: AlertTriangle, color: "text-red-600" },
-            ].map((c) => (
-              <Card key={c.label}>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                    <c.icon className={`h-4 w-4 ${c.color}`} />
-                    {c.label}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {c.value && <p className="text-xl font-bold">{c.value}</p>}
-                  <p className="text-sm text-muted-foreground">{c.count} comissão(ões)</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Comissões</CardTitle>
-            <div className="flex items-center gap-3">
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-44">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos</SelectItem>
-                  <SelectItem value="available">Disponível</SelectItem>
-                  <SelectItem value="pending">Em carência</SelectItem>
-                  <SelectItem value="paid">Repassado</SelectItem>
-                  <SelectItem value="reversed">Estornado</SelectItem>
-                  <SelectItem value="suspended">Suspenso</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button variant="outline" size="icon" onClick={fetchAll}>
-                <RefreshCw className="h-4 w-4" />
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="flex justify-center py-12">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            ) : commissions.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground text-sm">Nenhuma comissão encontrada.</p>
-            ) : (
+      <Panel
+        title="Comissões"
+        icon={DollarSign}
+        action={
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-[180px] h-9 rounded-md border-[#E5E2DD] bg-white" aria-label="Filtrar por status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="available">Disponível</SelectItem>
+              <SelectItem value="pending">Em carência</SelectItem>
+              <SelectItem value="paid">Repassado</SelectItem>
+              <SelectItem value="reversed">Estornado</SelectItem>
+              <SelectItem value="suspended">Suspenso</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        {isLoading ? (
+          <LoadingState />
+        ) : error ? (
+          <ErrorState message="Erro ao carregar comissões" onRetry={refresh} />
+        ) : commissions.length === 0 ? (
+          <EmptyState icon={DollarSign}>Nenhuma comissão encontrada.</EmptyState>
+        ) : (
+          <>
+            <div className="hidden xl:block">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Período</TableHead>
-                    <TableHead>Quem recebe</TableHead>
-                    <TableHead>Loja indicada</TableHead>
-                    <TableHead>Mensalidade</TableHead>
-                    <TableHead>Comissão</TableHead>
-                    <TableHead>Disponível em</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Ação</TableHead>
+                  <TableRow className="bg-[#FAF9F7]">
+                    <TableHead className={headClass}>Período</TableHead>
+                    <TableHead className={headClass}>Quem recebe</TableHead>
+                    <TableHead className={headClass}>Loja indicada</TableHead>
+                    <TableHead className={headClass}>Mensalidade</TableHead>
+                    <TableHead className={headClass}>Comissão</TableHead>
+                    <TableHead className={headClass}>Disponível em</TableHead>
+                    <TableHead className={headClass}>Status</TableHead>
+                    <TableHead className={headClass}>Ação</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {commissions.map((c) => {
                     const a = c.attributes;
-                    const isAvailable = a.status === "available";
-                    const shopId = a.referrer_shop?.id;
                     return (
-                      <TableRow key={c.id}>
-                        <TableCell>{a.reference_period}</TableCell>
-                        <TableCell className="font-semibold">{a.referrer_shop?.name}</TableCell>
-                        <TableCell className="text-muted-foreground">{a.referred_shop?.name}</TableCell>
-                        <TableCell>{formatCurrency(a.base_amount)}</TableCell>
-                        <TableCell className="font-semibold text-green-700">{formatCurrency(a.amount)}</TableCell>
-                        <TableCell>{new Date(a.available_at).toLocaleDateString("pt-BR")}</TableCell>
-                        <TableCell>{statusBadge(a.status, a.status_description)}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            {a.status === "pending" && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={releasingId === c.id}
-                                onClick={() => handleRelease(c.id)}
-                              >
-                                {releasingId === c.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  "Liberar antecipado"
-                                )}
-                              </Button>
-                            )}
-                            {isAvailable && shopId && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={creatingPayout === String(shopId)}
-                                onClick={() => handleCreatePayout(shopId, a.referrer_shop?.name ?? "")}
-                              >
-                                {creatingPayout === String(shopId) ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  "Registrar repasse"
-                                )}
-                              </Button>
-                            )}
-                          </div>
+                      <TableRow key={c.id} className={rowClass}>
+                        <TableCell className="py-3 text-sm">{a.reference_period}</TableCell>
+                        <TableCell className="py-3 text-sm font-semibold">
+                          <div className="max-w-[180px] whitespace-normal break-words">{a.referrer_shop?.name}</div>
                         </TableCell>
+                        <TableCell className="py-3 text-sm text-muted-foreground">
+                          <div className="max-w-[180px] whitespace-normal break-words">{a.referred_shop?.name}</div>
+                        </TableCell>
+                        <TableCell className="py-3 text-sm">{formatCurrency(a.base_amount)}</TableCell>
+                        <TableCell className="py-3 text-sm font-semibold text-green-700">{formatCurrency(a.amount)}</TableCell>
+                        <TableCell className="py-3 text-sm">{formatDate(a.available_at)}</TableCell>
+                        <TableCell className="py-3 text-sm">
+                          <CommissionStatus commission={c} />
+                        </TableCell>
+                        <TableCell className="py-3 text-sm">{renderActions(c)}</TableCell>
                       </TableRow>
                     );
                   })}
                 </TableBody>
               </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+            </div>
+
+            <MobileList>
+              {commissions.map((c) => {
+                const a = c.attributes;
+                return (
+                  <MobileCard
+                    key={c.id}
+                    title={a.referrer_shop?.name}
+                    tags={<CommissionStatus commission={c} />}
+                    actions={renderActions(c)}
+                  >
+                    <InfoRow label="Período">{a.reference_period}</InfoRow>
+                    <InfoRow label="Loja indicada">{a.referred_shop?.name}</InfoRow>
+                    <InfoRow label="Mensalidade">{formatCurrency(a.base_amount)}</InfoRow>
+                    <InfoRow label="Comissão">
+                      <span className="text-green-700">{formatCurrency(a.amount)}</span>
+                    </InfoRow>
+                    <InfoRow label="Disponível em">{formatDate(a.available_at)}</InfoRow>
+                  </MobileCard>
+                );
+              })}
+            </MobileList>
+          </>
+        )}
+      </Panel>
+    </SuperAdminPage>
   );
 }

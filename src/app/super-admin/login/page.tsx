@@ -2,11 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Loader2, Shield } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { AuthLayout } from "@/components/auth/auth-layout";
+import { AuthFormInput } from "@/components/auth/auth-form-input";
+import { errorText } from "@/components/super-admin/ui";
 import { setSuperAdminToken } from "@/lib/auth";
 import { API_BASE_URL } from "@/api/routes";
 
@@ -56,76 +55,49 @@ export default function SuperAdminLogin() {
       setSuperAdminToken(data.token);
       router.push("/super-admin");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao fazer login");
+      setError(errorText(err, "Erro ao fazer login"));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1 text-center">
-          <div className="flex justify-center mb-4">
-            <div className="p-3 bg-primary rounded-full">
-              <Shield className="h-8 w-8 text-primary-foreground" />
-            </div>
-          </div>
-          <CardTitle className="text-2xl font-bold">Super Admin</CardTitle>
-          <CardDescription>
-            Acesso restrito ao painel administrativo da plataforma
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                placeholder="admin@versa.com"
-                value={formData.email}
-                onChange={handleChange}
-                disabled={isLoading}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Senha</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                placeholder="********"
-                value={formData.password}
-                onChange={handleChange}
-                disabled={isLoading}
-                required
-              />
-            </div>
-            {error && (
-              <div className="text-sm text-red-500 text-center">
-                {error}
-              </div>
-            )}
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={isLoading}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Entrando...
-                </>
-              ) : (
-                "Entrar"
-              )}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <AuthLayout title="Super Admin">
+      <p className="-mt-6 mb-8 text-center text-sm text-[#474747]">Acesso restrito ao painel administrativo da plataforma</p>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <AuthFormInput
+          type="email"
+          name="email"
+          placeholder="seu@email.com"
+          value={formData.email}
+          onChange={handleChange}
+          disabled={isLoading}
+          label="Email"
+        />
+        <AuthFormInput
+          type="password"
+          name="password"
+          placeholder="Sua senha"
+          value={formData.password}
+          onChange={handleChange}
+          disabled={isLoading}
+          label="Senha"
+          showPasswordToggle
+        />
+        {error && (
+          <p role="alert" className="text-center text-sm text-red-500">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={isLoading}
+          aria-label={isLoading ? "Entrando..." : undefined}
+          className="w-full bg-[#1B1B1B] hover:bg-black text-white text-base font-medium py-4 rounded-2xl transition-colors cursor-pointer disabled:opacity-50"
+        >
+          {isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : "Entrar"}
+        </button>
+      </form>
+    </AuthLayout>
   );
 }
