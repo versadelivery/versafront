@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { parseWeightInput } from "@/utils/weight-input";
 import { formatWeight } from "@/utils/order-item-quantity";
 import { activeSteps } from "@/lib/active-options";
+import { StepOptionPhoto } from "@/components/step-option-photo";
 
 const ITEM_H = 44;
 const VISIBLE = 3;
@@ -565,21 +566,39 @@ export function ItemOptionsDialog({
                             onClick={() => { if (isSelected) advanceFrom("step:" + step.id); }}
                             className={cn(ROW, "cursor-pointer", isSelected && ROW_ON)}
                           >
-                            <RadioGroupItem
-                              value={option.id}
-                              id={`opt-${step.id}-${option.id}`}
-                              className={RADIO}
-                            />
-                            <span className={NAME}>
-                              {option.attributes.name}
-                              {option.attributes.description?.trim() && (
-                                <span className="block text-xs text-neutral-500">{option.attributes.description}</span>
-                              )}
-                            </span>
-                            {optionPrice > 0 && (
-                              <span className={PRICE}>
-                                +{formatPrice(optionPrice)}
-                              </span>
+                            {attrs.step_images_enabled ? (
+                              <>
+                                <span className={NAME}>
+                                  {option.attributes.name}
+                                  {option.attributes.description?.trim() && (
+                                    <span className="block text-xs text-neutral-500">{option.attributes.description}</span>
+                                  )}
+                                  {optionPrice > 0 && (
+                                    <span className="block text-sm tabular-nums text-neutral-600">+{formatPrice(optionPrice)}</span>
+                                  )}
+                                </span>
+                                <StepOptionPhoto url={option.attributes.image_url} className="w-16 sm:w-20" />
+                                <RadioGroupItem value={option.id} id={`opt-${step.id}-${option.id}`} className={RADIO} />
+                              </>
+                            ) : (
+                              <>
+                                <RadioGroupItem
+                                  value={option.id}
+                                  id={`opt-${step.id}-${option.id}`}
+                                  className={RADIO}
+                                />
+                                <span className={NAME}>
+                                  {option.attributes.name}
+                                  {option.attributes.description?.trim() && (
+                                    <span className="block text-xs text-neutral-500">{option.attributes.description}</span>
+                                  )}
+                                </span>
+                                {optionPrice > 0 && (
+                                  <span className={PRICE}>
+                                    +{formatPrice(optionPrice)}
+                                  </span>
+                                )}
+                              </>
                             )}
                           </label>
                         );

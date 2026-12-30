@@ -5,6 +5,9 @@ interface CatalogItemStepOption {
     name: string;
     description?: string | null;
     price?: string;
+    active?: boolean;
+    image_url?: string | null;
+    image_signed_id?: string | null;
   };
 }
 
@@ -96,6 +99,7 @@ export interface Item {
 export interface CatalogItemAttributes {
   prepare_methods_limit?: number | null;
   assembly_pricing_mode?: 'sum' | 'highest';
+  step_images_enabled?: boolean;
   assembly_print_label?: string | null;
   prepare_print_label?: string | null;
   extras_print_label?: string | null;
