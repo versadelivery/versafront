@@ -10,10 +10,11 @@ interface BarcodeScannerStatusProps {
 }
 
 // Faixa de estado do leitor: pronto quando o campo está em foco; senão vira botão para devolver o foco (ou F2).
+// Os estados têm a mesma altura: se crescesse ao perder o foco, a tela andaria no meio do clique e ele se perderia.
 export function BarcodeScannerStatus({ scanner, readyText = "Leitor pronto: bipe para adicionar.", loading = false }: BarcodeScannerStatusProps) {
   if (loading) {
     return (
-      <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground" aria-live="polite">
+      <p className="flex min-h-10 items-center gap-2 text-sm font-medium text-muted-foreground" aria-live="polite">
         <Loader2 aria-hidden className="h-3.5 w-3.5 shrink-0 animate-spin" />
         Carregando o catálogo para o leitor...
       </p>
@@ -23,7 +24,7 @@ export function BarcodeScannerStatus({ scanner, readyText = "Leitor pronto: bipe
   return (
     <div aria-live="polite">
       {scanner.hasFocus ? (
-        <p className="flex items-center gap-2 text-sm font-medium text-primary">
+        <p className="flex min-h-10 items-center gap-2 text-sm font-medium text-primary">
           <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-primary" />
           {readyText}
         </p>
@@ -31,7 +32,7 @@ export function BarcodeScannerStatus({ scanner, readyText = "Leitor pronto: bipe
         <button
           type="button"
           onClick={scanner.focusInput}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-3 py-2 text-left text-sm font-medium text-gray-900 transition-colors hover:border-primary/40 hover:bg-white"
+          className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-3 py-2 text-left text-sm font-medium text-gray-900 transition-colors hover:border-primary/40 hover:bg-white"
         >
           <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-gray-300" />
           <span className="flex-1">Clique aqui para o leitor voltar a funcionar.</span>

@@ -55,6 +55,12 @@ export function ruleAdjustment(rule: AdjustmentRule | null | undefined, itemsTot
   return rule.type === "discount" ? -amount : amount;
 }
 
+/** Desconto do cupom sobre os itens, na mesma conta da API (meio-centavo para cima) */
+export function couponDiscount(type: string | null | undefined, value: number | string, itemsTotal: number): number {
+  if (type === "fixed_value") return Math.min(Number(value) || 0, itemsTotal);
+  return Math.abs(ruleAdjustment({ type: "discount", value, valueType: "percentage" }, itemsTotal));
+}
+
 export const remaining = (total: number, first: number) => round2(total - first);
 
 /** Mensagem de erro do 1º valor (precisa ficar entre 0 e o total, sem chegar nele) ou null se está ok */

@@ -40,7 +40,7 @@ import { useSchedulingSlots } from "@/hooks/use-scheduling-slots";
 import { SCHEDULE_PRICE_NOTICE, describeSchedule } from "@/lib/scheduling";
 import { Switch } from "@/components/ui/switch";
 import { SplitPaymentPicker, type SplitValue } from "@/components/payments/split-payment-picker";
-import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from "@/lib/split-payment";
+import { SPLIT_METHODS, couponDiscount as couponDiscountFor, round2, ruleAdjustment, type SplitMethod } from "@/lib/split-payment";
 
 type PdvMethod = "cash" | "credit" | "debit" | "pix" | "store_credit" | "food_voucher";
 import { toScanItem } from "@/lib/barcode/to-scan-item";
@@ -189,8 +189,17 @@ export default function PDVPage() {
     }
   }, [scheduleAvailable]);
   const shopId = shop?.id;
-  const { paymentMethodsData } = usePayment();
-  const { deliveryConfig } = useDelivery();
+  const { paymentMethodsData, hasPaymentError, reloadPayment } = usePayment();
+  const { deliveryConfig, hasConfigError, reloadConfig } = useDelivery();
+  // Sem as configurações da loja o total e as formas de pagamento seriam inventados: não finaliza.
+  // Configuração antiga (recarga falhou) continua valendo, para a venda não parar.
+  const isPaymentLoaded = !!paymentMethodsData?.data?.attributes;
+  const isPreviewReady = !!deliveryConfig && isPaymentLoaded;
+  const hasPreviewError = !isPreviewReady && (hasConfigError || hasPaymentError);
+  const retryPreview = () => {
+    if (!deliveryConfig) reloadConfig();
+    if (!isPaymentLoaded) reloadPayment();
+  };
 
   const { catalog, isLoading } = useCatalogGroup();
   const { categories, isLoading: categoriesLoading } = useCatalogCategories();
@@ -417,13 +426,14 @@ export default function PDVPage() {
     const attrs = paymentMethodsData?.data?.attributes;
     if (!attrs) return 0;
     const attrKey = pdvPaymentMethodToApi(paymentMethod);
-    const adjType = attrs[`${attrKey}_adjustment_type` as keyof typeof attrs] as string;
-    if (!adjType || adjType === "none") return 0;
-    const adjValue = parseFloat(String(attrs[`${attrKey}_adjustment_value` as keyof typeof attrs] || "0"));
-    const valType = attrs[`${attrKey}_value_type` as keyof typeof attrs] as string;
-    if (adjValue <= 0) return 0;
-    const amount = valType === "percentage" ? cartTotal * (adjValue / 100) : adjValue;
-    return adjType === "discount" ? -amount : amount;
+    return ruleAdjustment(
+      {
+        type: attrs[`${attrKey}_adjustment_type` as keyof typeof attrs] as string,
+        value: attrs[`${attrKey}_adjustment_value` as keyof typeof attrs] as string,
+        valueType: attrs[`${attrKey}_value_type` as keyof typeof attrs] as string,
+      },
+      cartTotal,
+    );
   };
 
   // Dividido: cada forma leva o acréscimo/desconto dela sobre a sua parte (só depois de fechar as 2 partes)
@@ -601,13 +611,7 @@ export default function PDVPage() {
       setCouponDiscount(0);
       return;
     }
-    let discount = 0;
-    if (appliedCoupon.discount_type === "fixed_value") {
-      discount = Math.min(parseFloat(appliedCoupon.value), cartTotal);
-    } else {
-      discount = cartTotal * (parseFloat(appliedCoupon.value) / 100);
-    }
-    setCouponDiscount(discount);
+    setCouponDiscount(couponDiscountFor(appliedCoupon.discount_type, appliedCoupon.value, cartTotal));
   }, [cartTotal, appliedCoupon]);
 
   // Desconto/acréscimo de retirada: a API aplica em todo pedido sem entrega (retirada, balcão e mesa)
@@ -615,9 +619,9 @@ export default function PDVPage() {
     { type: deliveryConfig?.pickup_adjustment_type, value: deliveryConfig?.pickup_adjustment_value, valueType: deliveryConfig?.pickup_value_type },
     cartTotal,
   );
-  const orderTotal = Math.max(cartTotal - couponDiscount + paymentAdjustment + deliveryFee + pickupAdj, 0);
+  const orderTotal = Math.max(round2(cartTotal - couponDiscount + paymentAdjustment + deliveryFee + pickupAdj), 0);
   // Valor a dividir entre as 2 formas: o pedido sem acréscimo/desconto de forma de pagamento
-  const splitBase = Math.max(cartTotal - couponDiscount + deliveryFee + pickupAdj, 0);
+  const splitBase = Math.max(round2(cartTotal - couponDiscount + deliveryFee + pickupAdj), 0);
   const splitAdjustFor = (method: SplitMethod, amount: number) => {
     const attrs = paymentMethodsData?.data?.attributes as Record<string, unknown> | undefined;
     if (!attrs) return 0;
@@ -643,7 +647,7 @@ export default function PDVPage() {
   const availablePaymentMethods = (() => {
     const attrs = paymentMethodsData?.data?.attributes;
     const methods: { value: PdvMethod; label: string }[] = [];
-    if (!attrs) return [{ value: "credit" as const, label: "Crédito" }, { value: "debit" as const, label: "Débito" }, { value: "cash" as const, label: "Dinheiro" }, { value: "pix" as const, label: "PIX" }];
+    if (!attrs) return methods;
     // O PDV usa as chaves *_pdv (as sem sufixo são as do site). API antiga (sem *_pdv): segue o campo do site.
     if (attrs.credit_pdv ?? attrs.credit) methods.push({ value: "credit", label: "Crédito" });
     if (attrs.debit_pdv ?? attrs.debit) methods.push({ value: "debit", label: "Débito" });
@@ -837,6 +841,14 @@ export default function PDVPage() {
 
   const processOrder = async () => {
     if (cart.length === 0) { toast.error("Adicione itens ao carrinho"); return; }
+
+    // O atalho não passa pelo botão travado
+    if (!isPreviewReady) {
+      toast.error(hasPreviewError
+        ? "Não conseguimos carregar os dados da loja. Tente de novo para finalizar o pedido."
+        : "Aguarde o carregamento dos dados da loja");
+      return;
+    }
 
     if (availablePaymentMethods.length === 0) {
       toast.error("Configure pelo menos um método de pagamento nas configurações");
@@ -1772,7 +1784,11 @@ export default function PDVPage() {
               </h2>
             </div>
             <div className="px-5 py-4 space-y-4">
-              {availablePaymentMethods.length === 0 ? (
+              {!isPaymentLoaded ? (
+                <p className="text-sm text-muted-foreground">
+                  {hasPaymentError ? "Formas de pagamento não carregadas" : "Carregando formas de pagamento…"}
+                </p>
+              ) : availablePaymentMethods.length === 0 ? (
                 <div className="bg-white border border-red-400 rounded-md px-4 py-3">
                   <p className="text-sm text-red-600 font-medium">Nenhum método de pagamento configurado</p>
                   <p className="text-xs text-red-500 mt-1">Configure os métodos de pagamento nas configurações da loja.</p>
@@ -1881,11 +1897,21 @@ export default function PDVPage() {
           </div>
 
           {/* Finalizar */}
+          {hasPreviewError && (
+            <div className="space-y-2 rounded-md border border-[#E5E2DD] bg-white px-4 py-3" role="alert">
+              <p className="text-sm text-amber-700">
+                Não conseguimos carregar os dados da loja. Tente de novo para finalizar o pedido.
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={retryPreview} className="cursor-pointer border border-gray-300">
+                Tentar de novo
+              </Button>
+            </div>
+          )}
           {isTableOrder ? (
             <div className="space-y-2">
               <Button
                 onClick={processOrder}
-                disabled={cart.length === 0 || isProcessingOrder}
+                disabled={cart.length === 0 || isProcessingOrder || !isPreviewReady}
                 className="w-full h-12 text-base font-semibold gap-2 border border-gray-300 cursor-pointer"
                 size="lg"
               >
@@ -1907,7 +1933,7 @@ export default function PDVPage() {
           ) : (
             <Button
               onClick={processOrder}
-              disabled={cart.length === 0 || isProcessingOrder || isBelowMinOrder}
+              disabled={cart.length === 0 || isProcessingOrder || isBelowMinOrder || !isPreviewReady}
               className="w-full h-12 text-base font-semibold gap-2 border border-gray-300 cursor-pointer"
               size="lg"
             >

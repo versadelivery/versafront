@@ -38,7 +38,7 @@ import { AddressNumberField } from '@/components/address-number-field'
 import { hasAddressNumber, normalizeAddressNumber, splitStreetNumber } from '@/utils/address-number'
 import { SplitPaymentPicker, type SplitValue } from '@/components/payments/split-payment-picker'
 import { sortByPaymentOrder } from '@/lib/payment-order'
-import { SPLIT_METHODS, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
+import { SPLIT_METHODS, couponDiscount as couponDiscountFor, round2, ruleAdjustment, type SplitMethod } from '@/lib/split-payment'
 import { orderApiUrl, orderPath } from '@/lib/order-token'
 import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/free-delivery'
 import { kmLocationError } from '@/lib/pdv-customer-rules'
@@ -484,13 +484,7 @@ export default function CheckoutPage() {
   // Recalcular desconto do cupom quando totalPrice mudar
   useEffect(() => {
     if (!appliedCoupon) return
-    let discount = 0
-    if (appliedCoupon.discount_type === 'fixed_value') {
-      discount = Math.min(parseFloat(appliedCoupon.value), totalPrice)
-    } else {
-      discount = totalPrice * (parseFloat(appliedCoupon.value) / 100)
-    }
-    setCouponDiscount(discount)
+    setCouponDiscount(couponDiscountFor(appliedCoupon.discount_type, appliedCoupon.value, totalPrice))
   }, [totalPrice, appliedCoupon])
 
   // Verificar se há métodos de pagamento disponíveis
@@ -751,14 +745,8 @@ export default function CheckoutPage() {
         setCouponLoading(false)
         return
       }
-      let discount = 0
-      if (couponData.discount_type === 'fixed_value') {
-        discount = Math.min(parseFloat(couponData.value), totalPrice)
-      } else {
-        discount = totalPrice * (parseFloat(couponData.value) / 100)
-      }
       setAppliedCoupon(couponData)
-      setCouponDiscount(discount)
+      setCouponDiscount(couponDiscountFor(couponData.discount_type, couponData.value, totalPrice))
       toast.success('Cupom aplicado!')
     } catch (error: any) {
       const msg = error.response?.data?.error || 'Cupom inválido'
@@ -777,14 +765,15 @@ export default function CheckoutPage() {
 
   const calculatePaymentAdjustment = (): number => {
     if (!shopPaymentConfig) return 0
-    const attrKey = (paymentMethod === 'manual_pix' || paymentMethod === 'asaas_pix') ? paymentMethod : paymentMethod
-    const adjType = shopPaymentConfig[`${attrKey}_adjustment_type` as keyof typeof shopPaymentConfig] as string
-    if (!adjType || adjType === 'none') return 0
-    const adjValue = parseFloat(String(shopPaymentConfig[`${attrKey}_adjustment_value` as keyof typeof shopPaymentConfig] || '0'))
-    const valType = shopPaymentConfig[`${attrKey}_value_type` as keyof typeof shopPaymentConfig] as string
-    if (adjValue <= 0) return 0
-    const amount = valType === 'percentage' ? totalPrice * (adjValue / 100) : adjValue
-    return adjType === 'discount' ? -amount : amount
+    const attrKey = paymentMethod
+    return ruleAdjustment(
+      {
+        type: shopPaymentConfig[`${attrKey}_adjustment_type` as keyof typeof shopPaymentConfig] as string,
+        value: shopPaymentConfig[`${attrKey}_adjustment_value` as keyof typeof shopPaymentConfig] as string,
+        valueType: shopPaymentConfig[`${attrKey}_value_type` as keyof typeof shopPaymentConfig] as string,
+      },
+      totalPrice || 0,
+    )
   }
 
   // Dividido: cada forma leva o acréscimo/desconto dela sobre a sua parte (só depois de fechar as 2 partes)
@@ -792,7 +781,7 @@ export default function CheckoutPage() {
   const splitAdjustFor = (method: SplitMethod, amount: number) => {
     if (!shopPaymentConfig) return 0
     const cfg = shopPaymentConfig as unknown as Record<string, unknown>
-    const base = (totalPrice || 0) + (calculateDeliveryFee() || 0) - (couponDiscount || 0) + pickupAdjustment
+    const base = Math.max(round2((totalPrice || 0) + (calculateDeliveryFee() || 0) - (couponDiscount || 0) + pickupAdjustment), 0)
     return ruleAdjustment(
       { type: cfg[`${method}_adjustment_type`] as string, value: cfg[`${method}_adjustment_value`] as string, valueType: cfg[`${method}_value_type`] as string },
       totalPrice || 0,
@@ -825,7 +814,7 @@ export default function CheckoutPage() {
 
   const calculateTotal = () => {
     const total = (totalPrice || 0) + (calculateDeliveryFee() || 0) - (couponDiscount || 0) + (paymentAdjustment || 0) + pickupAdjustment
-    return isNaN(total) ? 0 : Math.max(total, 0)
+    return isNaN(total) ? 0 : Math.max(round2(total), 0)
   }
 
   const cashDueForChange = (() => {
@@ -1732,7 +1721,7 @@ export default function CheckoutPage() {
                   </Alert>
                 )}
                 {!!shopPaymentConfig?.allow_split_payment && calculateTotal() > 0 && (
-                  <SplitPaymentPicker idPrefix="site-split" title="Combinar 2 meios de pagamento" total={calculateTotal() - paymentAdjustment} methods={splitMethods} onChange={setSplit} adjustFor={splitAdjustFor} />
+                  <SplitPaymentPicker idPrefix="site-split" title="Combinar 2 meios de pagamento" total={round2(calculateTotal() - paymentAdjustment)} methods={splitMethods} onChange={setSplit} adjustFor={splitAdjustFor} />
                 )}
                 {fieldErrors.payment && <p className="text-sm text-red-500">{fieldErrors.payment}</p>}
                 {!split.active && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

@@ -67,6 +67,8 @@ export function useDelivery() {
     isLoading: isLoadingConfig,
     /** Desistiu de carregar (já fora das novas tentativas automáticas) */
     hasConfigError: isError && !isFetching,
+    /** A última recarga falhou e o que está na tela é a configuração antiga */
+    isConfigStale: isError && !!deliveryConfig,
     reloadConfig: refetch,
     updateDeliveryConfig,
     createNeighborhood,

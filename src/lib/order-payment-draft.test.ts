@@ -61,3 +61,14 @@ test("1º valor preenche o restante na 2ª fatia; igual detecta mudança", () =>
   assert.equal(draftsEqual(d, split("cash", "credit", "30", "70")), true);
   assert.equal(draftsEqual(d, split("cash", "debit", "30", "70")), false);
 });
+
+test("pedido dividido com valor novo: mesma proporção da API, a última parte leva o centavo", async () => {
+  const { rescaleDraft } = await import("./order-payment-draft.ts");
+  const draft: PaymentDraft = { split: true, method: "cash", parts: [{ method: "cash", amount: "10" }, { method: "credit", amount: "20" }] };
+  assert.deepEqual(rescaleDraft(draft, 40).parts.map((p) => p.amount), ["13,33", "26,67"]);
+  assert.deepEqual(rescaleDraft(draft, 30).parts.map((p) => p.amount), ["10", "20"]);
+  const half: PaymentDraft = { ...draft, parts: [{ method: "cash", amount: "10" }, { method: "credit", amount: "10" }] };
+  assert.deepEqual(rescaleDraft(half, 20.01).parts.map((p) => p.amount), ["10,01", "10"]);
+  const single: PaymentDraft = { ...draft, split: false };
+  assert.equal(rescaleDraft(single, 40), single);
+});

@@ -76,6 +76,23 @@ export const draftsEqual = (a: PaymentDraft, b: PaymentDraft) =>
     ? a.parts.every((p, i) => p.method === b.parts[i].method && parseMoney(p.amount) === parseMoney(b.parts[i].amount))
     : a.method === b.method);
 
+/**
+ * Pedido dividido cujo valor mudou sem o atendente mexer no pagamento: a API mantém a proporção das partes e a
+ * última leva a sobra dos centavos (Orders::PaymentPlan.rescale). A prévia mostra as mesmas partes.
+ */
+export function rescaleDraft(draft: PaymentDraft, newBase: number): PaymentDraft {
+  if (!draft.split) return draft;
+  const [first, second] = draft.parts.map((p) => Math.round(parseMoney(p.amount) * 100));
+  const oldBase = first + second;
+  if (!(oldBase > 0)) return draft;
+  const base = Math.round(newBase * 100);
+  const scaled = Number((BigInt(2) * BigInt(first) * BigInt(base) + BigInt(oldBase)) / (BigInt(2) * BigInt(oldBase)));
+  return {
+    ...draft,
+    parts: [{ ...draft.parts[0], amount: toText(scaled / 100) }, { ...draft.parts[1], amount: toText((base - scaled) / 100) }],
+  };
+}
+
 export type RuleOf = (method: string) => AdjustmentRule | null | undefined;
 
 /** Acréscimo/desconto total do rascunho. itemsTotal = só os itens (o percentual incide nele); baseTotal = valor sem acréscimo de forma */
