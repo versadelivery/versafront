@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatPayments, paymentsOf, round2, type AdjustmentRule } from '@/lib/split-payment'
-import { draftAdjustment, draftCashDue, draftError, draftFromOrder, draftPayload, draftsEqual, type PaymentDraft } from '@/lib/order-payment-draft'
+import { draftAdjustment, draftCashDue, draftError, draftFromOrder, draftPayload, draftsEqual, rescaleDraft, type PaymentDraft } from '@/lib/order-payment-draft'
 import { OrderPaymentEditor } from '@/components/admin/order-payment-editor'
 import { usePayment } from '@/app/admin/settings/payment/usePayment'
 import { useUsers } from '@/app/admin/settings/users/hooks/useUsers';
@@ -10,6 +10,7 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { isWeightItem, formatWeight, orderItemQuantityLabel } from '@/utils/order-item-quantity';
 import { calculateItemTotal } from '@/utils/order-item-total';
+import { editedCouponDiscount, editedPickupAdjustment } from '@/lib/edited-order-adjustments';
 import { editedOrderDeliveryFee, type FreeDeliveryItemRule } from '@/lib/free-delivery';
 import { orderObservations } from '@/lib/order-observations';
 import { NO_NUMBER, isNoNumber } from '@/utils/address-number';
@@ -168,6 +169,66 @@ const getPaymentMethodLabel = (method: string) => {
 // Botões de seleção da edição (alvo de toque maior no celular)
 const EDIT_CHIP = 'text-sm px-3 py-1.5 rounded-md border transition-colors cursor-pointer';
 
+const PER_KM_DELIVERY_REASON = 'A taxa é por distância: crie um novo pedido de entrega.';
+
+// Só ids do catálogo: adicionais/preparos/etapas cujo item foi apagado do catálogo (id nulo) a API preserva
+const catalogIds = (list: any[] | undefined) =>
+  (list || []).map((entry: any) => entry.id).filter((id: unknown) => id != null).sort();
+
+const stepChoices = (list: any[] | undefined) =>
+  (list || [])
+    .filter((step: any) => step.catalog_item_step_id != null && step.catalog_item_step_option_id != null)
+    .map((step: any) => ({
+      catalog_item_step_id: step.catalog_item_step_id,
+      catalog_item_step_option_id: step.catalog_item_step_option_id,
+    }))
+    .sort((a: any, b: any) => a.catalog_item_step_id - b.catalog_item_step_id);
+
+/** Linhas já existentes que mudaram, no formato que a API recebe */
+function changedItems(edited: OrderItem[], original: OrderItem[]) {
+  const changes: any[] = [];
+  edited.forEach((editedItem) => {
+    if (editedItem._isNew) return;
+    const originalItem = original.find((i) => i.id === editedItem.id);
+    if (!originalItem) return;
+
+    const itemChange: any = { id: editedItem.id };
+    let hasChange = false;
+
+    // A API só grava weight_confirmed junto com o peso, então confirmar sem mudar o peso também envia o peso
+    const confirmedNow = !!editedItem.weight_confirmed && !originalItem.weight_confirmed;
+    if (isWeightItem(editedItem) && (Number(editedItem.weight) !== Number(originalItem.weight) || confirmedNow)) {
+      itemChange.weight = editedItem.weight;
+      if (editedItem.weight_confirmed) itemChange.weight_confirmed = true;
+      hasChange = true;
+    }
+
+    const newExtraIds = catalogIds(editedItem.selected_extras);
+    if (JSON.stringify(catalogIds(originalItem.selected_extras)) !== JSON.stringify(newExtraIds)) {
+      itemChange.extras_ids = newExtraIds;
+      hasChange = true;
+    }
+
+    const newMethodIds = catalogIds(editedItem.selected_prepare_methods);
+    if (JSON.stringify(catalogIds(originalItem.selected_prepare_methods)) !== JSON.stringify(newMethodIds)) {
+      itemChange.prepare_methods_ids = newMethodIds;
+      hasChange = true;
+    }
+
+    const newSteps = stepChoices(editedItem.selected_steps);
+    if (JSON.stringify(stepChoices(originalItem.selected_steps)) !== JSON.stringify(newSteps)) {
+      itemChange.steps = newSteps;
+      hasChange = true;
+    }
+
+    if (hasChange) changes.push(itemChange);
+  });
+  return changes;
+}
+
+const sumItems = (items: OrderItem[]) =>
+  items.reduce((sum, item) => sum + (item.total_price ?? item.price * item.quantity), 0);
+
 const formatFullDate = (dateString: string) => {
   const date = new Date(dateString);
   return date.toLocaleDateString('pt-BR', {
@@ -255,7 +316,7 @@ export default function OrderDetailsModal({
   const itemsLocked = !!order.itemsLocked || order.status === 'delivered' || order.status === 'ready';
   const editingItems = isEditingMode && !itemsLocked;
   const [editedOrder, setEditedOrder] = useState(order);
-  const { paymentMethodsData } = usePayment();
+  const { paymentMethodsData, hasPaymentError, isError: isPaymentStale, reloadPayment } = usePayment();
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft>(() => draftFromOrder(order));
   // Baixa do pagamento: só o operador marca (depois de conferir o comprovante); entregar o pedido não paga
   const isPaidNow = order.payment_status === 'paid';
@@ -274,7 +335,7 @@ export default function OrderDetailsModal({
   // Peso lido da etiqueta quando o item novo ainda precisa passar pelo modal de opções
   const [scaleWeight, setScaleWeight] = useState<number | undefined>(undefined);
   const { shop, isLoading: isShopLoading } = useShop();
-  const { deliveryConfig, hasConfigError, reloadConfig } = useDelivery();
+  const { deliveryConfig, neighborhoods, hasConfigError, isConfigStale, reloadConfig } = useDelivery();
   const isSavingRef = useRef(false);
   const lastSyncedOrderRef = useRef(order);
 
@@ -321,66 +382,123 @@ export default function OrderDetailsModal({
     setPaymentDraft(draftFromOrder(order));
   }, [orderSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const editedSubtotal = (editedOrder.items || []).reduce(
-    (sum: number, item: any) => sum + (item.total_price ?? item.price * item.quantity),
-    0,
-  );
+  const editedSubtotal = sumItems(editedOrder.items || []);
   const savedManualAdjustment = order.manual_adjustment || 0;
-  // Cupom acompanha os itens (mesma regra da API): percentual mantém a taxa, fixo nunca passa dos itens
   const savedItemsTotal = Number(order.total_items_price) || 0;
-  const editedDiscount = (() => {
-    const saved = editedOrder.discount_amount || 0;
-    if (!saved || !order.coupon_code) return saved;
-    if (order.coupon_discount_type === 'percentage') return savedItemsTotal > 0 ? round2(saved * editedSubtotal / savedItemsTotal) : saved;
-    return Math.min(Number(order.coupon_value) || saved, editedSubtotal);
-  })();
+  const itemChanges = changedItems(editedOrder.items || [], order.items || []);
+  const itemsChanged = removedItemIds.length > 0 || newItemsToAdd.length > 0 || itemChanges.length > 0;
+  const typeChanged = editedOrder.withdrawal !== order.withdrawal;
+  // Totais dos itens na ordem em que a API recalcula: gravado, sem os removidos, com os alterados, com os novos
+  const itemsTotals = [savedItemsTotal];
+  if (removedItemIds.length > 0) itemsTotals.push(sumItems(order.items.filter((i) => !removedItemIds.includes(i.id))));
+  if (itemChanges.length > 0) itemsTotals.push(sumItems(editedOrder.items.filter((i) => !i._isNew)));
+  if (newItemsToAdd.length > 0) itemsTotals.push(editedSubtotal);
+
+  // Na edição, configuração antiga (recarga falhou) conta como ausente: a API grava com a atual
+  const trustedConfig = isConfigStale ? undefined : deliveryConfig;
+
+  // Retirada que vira entrega: o endereço vai junto na própria troca, com o bairro quando a loja cobra por bairro
+  const becomingDelivery = isEditingMode && !!order.withdrawal && !editedOrder.withdrawal;
+  const needsNeighborhood = becomingDelivery && deliveryConfig?.delivery_fee_kind === 'per_neighborhood';
+  const chosenNeighborhood = needsNeighborhood
+    ? neighborhoods.find((n) => String(n.id) === String(editedOrder.address?.neighborhood_id))
+    : undefined;
+  const awaitingNeighborhood = needsNeighborhood && !chosenNeighborhood;
+  const deliveryByKmUnavailable = becomingDelivery && deliveryConfig?.delivery_fee_kind === 'per_km';
+  const isAddressIncomplete = becomingDelivery && !deliveryByKmUnavailable && (
+    !editedOrder.address?.address?.trim()
+    || !editedOrder.address?.number?.trim()
+    || (needsNeighborhood ? awaitingNeighborhood : !editedOrder.address?.neighborhood?.trim())
+  );
+  const deliveryBlockReason = deliveryByKmUnavailable
+    ? PER_KM_DELIVERY_REASON
+    : isAddressIncomplete ? 'Informe rua, número e bairro da entrega.' : null;
+  const shownFeeKind = becomingDelivery ? deliveryConfig?.delivery_fee_kind : editedOrder.address?.delivery_fee_kind;
+
+  // Cupom acompanha os itens (mesma regra e mesmo centavo da API)
+  const editedDiscount = !isEditingMode ? (order.discount_amount || 0) : editedCouponDiscount({
+    current: order.discount_amount || 0,
+    hasCoupon: !!order.coupon_code,
+    discountType: order.coupon_discount_type,
+    couponValue: order.coupon_value,
+    itemsTotals,
+  });
+  // Desconto/acréscimo de retirada que a API vai gravar; null = falta a configuração de entrega
+  const livePickupAdjustment = !isEditingMode ? (order.pickup_adjustment_amount || 0) : editedPickupAdjustment({
+    current: order.pickup_adjustment_amount || 0,
+    wasPickup: !!order.withdrawal,
+    isPickup: !!editedOrder.withdrawal,
+    config: trustedConfig,
+    itemsTotals,
+  });
+  const shownPickupAdjustment = livePickupAdjustment ?? 0;
 
   // Mudar os itens pode passar (ou perder) o mínimo de frete grátis: a prévia usa a mesma regra que a API grava
   const editedDeliveryFee = isEditingMode && !editedOrder.withdrawal
     ? editedOrderDeliveryFee({
         currentFee: order.delivery_fee ?? 0,
-        itemsChanged: JSON.stringify(editedOrder.items) !== JSON.stringify(order.items),
-        typeChanged: editedOrder.withdrawal !== order.withdrawal,
+        itemsChanged,
+        typeChanged,
         splitPayment: !!order.payments?.length,
-        rawConfig: deliveryConfig,
+        rawConfig: trustedConfig,
         items: editedOrder.items,
         itemsTotal: editedSubtotal,
-        neighborhoodId: order.address?.neighborhood_id,
+        neighborhoodId: needsNeighborhood ? chosenNeighborhood?.id : order.address?.neighborhood_id,
         distanceKm: order.address?.distance_km,
       })
     : (order.delivery_fee ?? 0);
-  // Sem a configuração de entrega não dá para saber a taxa que será gravada: a tela avisa e não salva
+  // Sem a configuração da loja não dá para saber o que a API vai gravar: a tela avisa e não salva
   const isFeeUnknown = editedDeliveryFee === null;
   const shownDeliveryFee = editedDeliveryFee ?? 0;
+  const isBaseUnknown = isFeeUnknown || livePickupAdjustment === null;
 
   // Valor sem o acréscimo/desconto da forma de pagamento: é ele que se divide entre as formas
   const baseTotal = Math.max(round2(editedSubtotal
     + (editedOrder.withdrawal ? 0 : shownDeliveryFee)
     - editedDiscount
-    + (editedOrder.pickup_adjustment_amount || 0)
+    + shownPickupAdjustment
     + savedManualAdjustment), 0);
-  const paymentAttrs = paymentMethodsData?.data?.attributes as Record<string, unknown> | undefined;
+  const loadedPaymentAttrs = paymentMethodsData?.data?.attributes as Record<string, unknown> | undefined;
+  const paymentAttrs = isPaymentStale ? undefined : loadedPaymentAttrs;
   const ruleOf = (method: string): AdjustmentRule | null => paymentAttrs ? ({
     type: paymentAttrs[`${method}_adjustment_type`] as string,
     value: paymentAttrs[`${method}_adjustment_value`] as string,
     valueType: paymentAttrs[`${method}_value_type`] as string,
   }) : null;
-  // Em edição o acréscimo/desconto só é refeito (com a config atual da loja) quando o pagamento ou os itens mudaram;
-  // senão mostra o que está gravado, para um pedido antigo não parecer repreçado só por abrir a edição.
-  const originalSubtotal = (order.items || []).reduce((sum: number, item: any) => sum + (item.total_price ?? item.price * item.quantity), 0);
-  const repriced = !draftsEqual(paymentDraft, draftFromOrder(order)) || removedItemIds.length > 0 || newItemsToAdd.length > 0
-    || Math.abs(editedSubtotal - originalSubtotal) > 0.004;
-  const shownPaymentAdjustment = isEditingMode && paymentAttrs && repriced
-    ? draftAdjustment(paymentDraft, ruleOf, editedSubtotal, baseTotal)
-    : (editedOrder.payment_adjustment_amount || 0);
+  // Em edição o acréscimo/desconto só é refeito (com a config atual da loja) quando o pagamento, os itens ou o tipo
+  // mudaram; senão mostra o que está gravado, para um pedido antigo não parecer repreçado só por abrir a edição.
+  const paymentTouched = !draftsEqual(paymentDraft, draftFromOrder(order));
+  const repriced = paymentTouched || itemsChanged || typeChanged;
+  const isPaymentUnknown = isEditingMode && repriced && !paymentAttrs;
+  const shownDraft = isEditingMode && repriced && !paymentTouched && !isBaseUnknown
+    ? rescaleDraft(paymentDraft, baseTotal)
+    : paymentDraft;
+  const shownPaymentAdjustment = isPaymentUnknown
+    ? 0
+    : isEditingMode && repriced
+      ? draftAdjustment(shownDraft, ruleOf, editedSubtotal, baseTotal)
+      : (editedOrder.payment_adjustment_amount || 0);
 
   const editedTotal = Math.max(round2(baseTotal + shownPaymentAdjustment), 0);
+
+  const isPreviewUnknown = isBaseUnknown || isPaymentUnknown;
+  const hasPreviewError = (isBaseUnknown && hasConfigError) || (isPaymentUnknown && hasPaymentError);
+  const retryPreview = () => {
+    if (!trustedConfig) reloadConfig();
+    if (!paymentAttrs) reloadPayment();
+  };
 
   const handleSaveAllChanges = async () => {
     if (isSaving) return;
     // Ctrl+S não passa pelo botão travado
-    if (isFeeUnknown) {
-      toast.error('A taxa de entrega ainda não foi calculada. Aguarde ou tente de novo.');
+    if (isPreviewUnknown) {
+      toast.error(hasPreviewError
+        ? 'Não conseguimos calcular o valor do pedido. Tente de novo para salvar.'
+        : 'O valor do pedido ainda está sendo calculado. Aguarde um instante.');
+      return;
+    }
+    if (deliveryBlockReason) {
+      toast.error(deliveryBlockReason);
       return;
     }
     if (onUpdateOrder) {
@@ -393,7 +511,17 @@ export default function OrderDetailsModal({
         changes.customer = { ...changes.customer, phone: editedOrder.customer?.phone ?? '' };
       }
 
-      if (editedOrder.address) {
+      if (becomingDelivery) {
+        const draft = editedOrder.address!;
+        changes.address = {
+          address: draft.address,
+          number: draft.number,
+          neighborhood: draft.neighborhood ?? '',
+          complement: draft.complement ?? '',
+          reference: draft.reference ?? '',
+          ...(chosenNeighborhood && { shop_delivery_neighborhood_id: chosenNeighborhood.id }),
+        };
+      } else if (editedOrder.address && !(order.withdrawal && editedOrder.withdrawal)) {
         const origAddress: Partial<NonNullable<typeof order.address>> = order.address ?? {};
         if ((editedOrder.address.address || '') !== (origAddress.address || '')) {
           changes.address = { ...changes.address, address: editedOrder.address.address };
@@ -422,7 +550,6 @@ export default function OrderDetailsModal({
       // O total nunca vai daqui: a API o refaz a partir dos itens e do pagamento (um total do cliente repreçaria pedidos antigos)
 
       // Pagamento: só vai para a API quando o atendente mexeu; a conferência (soma = valor do pedido) é aqui e na API
-      const paymentTouched = !draftsEqual(paymentDraft, draftFromOrder(order));
       if (paymentTouched) {
         const cashDue = draftCashDue(paymentDraft, baseTotal, editedSubtotal, ruleOf);
         const paymentProblem = draftError(paymentDraft, baseTotal, cashDue);
@@ -439,61 +566,8 @@ export default function OrderDetailsModal({
         changes.withdrawal = editedOrder.withdrawal;
       }
 
-      const editedItemsList: any[] = [];
-      editedOrder.items.forEach((editedItem: any) => {
-        if ((editedItem as any)._isNew) return;
-        const originalItem = order.items.find((i: any) => i.id === editedItem.id);
-        if (!originalItem) return;
-
-        const itemChange: any = { id: editedItem.id };
-        let hasChange = false;
-
-        // A API só grava weight_confirmed junto com o peso, então confirmar sem mudar o peso também envia o peso
-        const confirmedNow = !!editedItem.weight_confirmed && !originalItem.weight_confirmed;
-        if (isWeightItem(editedItem) && (Number(editedItem.weight) !== Number(originalItem.weight) || confirmedNow)) {
-          itemChange.weight = editedItem.weight;
-          if (editedItem.weight_confirmed) itemChange.weight_confirmed = true;
-          hasChange = true;
-        }
-
-        // Só ids do catálogo: adicionais/preparos/etapas cujo item foi apagado do catálogo (id nulo) a API preserva
-        const catalogIds = (list: any[] | undefined) =>
-          (list || []).map((entry: any) => entry.id).filter((id: unknown) => id != null).sort();
-        const origExtraIds = catalogIds(originalItem.selected_extras);
-        const newExtraIds = catalogIds(editedItem.selected_extras);
-        if (JSON.stringify(origExtraIds) !== JSON.stringify(newExtraIds)) {
-          itemChange.extras_ids = newExtraIds;
-          hasChange = true;
-        }
-
-        const origMethodIds = catalogIds(originalItem.selected_prepare_methods);
-        const newMethodIds = catalogIds(editedItem.selected_prepare_methods);
-        if (JSON.stringify(origMethodIds) !== JSON.stringify(newMethodIds)) {
-          itemChange.prepare_methods_ids = newMethodIds;
-          hasChange = true;
-        }
-
-        const stepChoices = (list: any[] | undefined) =>
-          (list || [])
-            .filter((step: any) => step.catalog_item_step_id != null && step.catalog_item_step_option_id != null)
-            .map((step: any) => ({
-              catalog_item_step_id: step.catalog_item_step_id,
-              catalog_item_step_option_id: step.catalog_item_step_option_id,
-            }))
-            .sort((a: any, b: any) => a.catalog_item_step_id - b.catalog_item_step_id);
-        const origSteps = stepChoices(originalItem.selected_steps);
-        const newSteps = stepChoices(editedItem.selected_steps);
-        if (JSON.stringify(origSteps) !== JSON.stringify(newSteps)) {
-          itemChange.steps = newSteps;
-          hasChange = true;
-        }
-
-        if (hasChange) {
-          editedItemsList.push(itemChange);
-        }
-      });
-      if (editedItemsList.length > 0) {
-        changes.items = editedItemsList;
+      if (itemChanges.length > 0) {
+        changes.items = itemChanges;
         // A API recalcula o valor dos itens (peso, adicionais) e do pedido; um total calculado aqui poderia divergir
         delete changes.total;
       }
@@ -1044,7 +1118,7 @@ export default function OrderDetailsModal({
                   <SelectItem value="withdrawal">
                     <span className="flex items-center gap-1.5"><Package className="w-3.5 h-3.5" /> Retirada</span>
                   </SelectItem>
-                  <SelectItem value="delivery">
+                  <SelectItem value="delivery" disabled={order.withdrawal && deliveryConfig?.delivery_fee_kind === 'per_km'}>
                     <span className="flex items-center gap-1.5"><Truck className="w-3.5 h-3.5" /> Delivery</span>
                   </SelectItem>
                 </SelectContent>
@@ -1067,6 +1141,9 @@ export default function OrderDetailsModal({
                   </>
                 )}
               </span>
+            )}
+            {isEditingMode && !itemsLocked && order.withdrawal && deliveryConfig?.delivery_fee_kind === 'per_km' && (
+              <p className="text-xs text-muted-foreground">{PER_KM_DELIVERY_REASON}</p>
             )}
           </div>
 
@@ -1099,7 +1176,7 @@ export default function OrderDetailsModal({
                   variant="outline"
                   size="sm"
                   onClick={handleSaveAllChanges}
-                  disabled={isSaving || isFeeUnknown}
+                  disabled={isSaving || isPreviewUnknown || !!deliveryBlockReason}
                   className="border border-green-400 text-green-700 cursor-pointer rounded-md hover:bg-green-50 disabled:cursor-not-allowed"
                 >
                   {isSaving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
@@ -1171,6 +1248,7 @@ export default function OrderDetailsModal({
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-sm text-muted-foreground">Rua</span>
                           <Input
+                            aria-label="Rua"
                             className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
                             value={editedOrder.address?.address || ''}
                             onChange={(e) => handleInputChange('customer', 'address', e.target.value)}
@@ -1178,11 +1256,37 @@ export default function OrderDetailsModal({
                         </div>
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-sm text-muted-foreground">Bairro</span>
-                          <Input
-                            className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
-                            value={editedOrder.address?.neighborhood || ''}
-                            onChange={(e) => handleInputChange('customer', 'neighborhood', e.target.value)}
-                          />
+                          {needsNeighborhood ? (
+                            <Select
+                              value={chosenNeighborhood ? String(chosenNeighborhood.id) : ''}
+                              onValueChange={(id) => setEditedOrder((prev: any) => ({
+                                ...prev,
+                                address: {
+                                  ...(prev.address || {}),
+                                  neighborhood_id: id,
+                                  neighborhood: neighborhoods.find((n) => String(n.id) === id)?.name ?? '',
+                                },
+                              }))}
+                            >
+                              <SelectTrigger aria-label="Bairro" className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white cursor-pointer">
+                                <SelectValue placeholder="Escolha o bairro" />
+                              </SelectTrigger>
+                              <SelectContent className="rounded-md border-[#E5E2DD]">
+                                {neighborhoods.map((n) => (
+                                  <SelectItem key={n.id} value={String(n.id)}>
+                                    {n.name} · {formatCurrency(Number(n.amount))}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Input
+                              aria-label="Bairro"
+                              className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
+                              value={editedOrder.address?.neighborhood || ''}
+                              onChange={(e) => handleInputChange('customer', 'neighborhood', e.target.value)}
+                            />
+                          )}
                         </div>
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-sm text-muted-foreground">Numero</span>
@@ -1197,6 +1301,7 @@ export default function OrderDetailsModal({
                               S/N
                             </label>
                             <Input
+                              aria-label="Número"
                               className="h-8 w-32 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
                               value={editedOrder.address?.number || ''}
                               disabled={isNoNumber(editedOrder.address?.number)}
@@ -1207,6 +1312,7 @@ export default function OrderDetailsModal({
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-sm text-muted-foreground">Complemento</span>
                           <Input
+                            aria-label="Complemento"
                             className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
                             value={editedOrder.address?.complement || ''}
                             onChange={(e) => handleInputChange('customer', 'complement', e.target.value)}
@@ -1215,6 +1321,7 @@ export default function OrderDetailsModal({
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-sm text-muted-foreground">Referencia</span>
                           <Input
+                            aria-label="Referência"
                             className="h-8 w-48 text-sm border-[#E5E2DD] rounded-md bg-white text-right"
                             value={editedOrder.address?.reference || ''}
                             onChange={(e) => handleInputChange('customer', 'reference', e.target.value)}
@@ -1252,6 +1359,10 @@ export default function OrderDetailsModal({
                       </>
                     )}
                   </div>
+
+                  {isAddressIncomplete && (
+                    <p className="pt-2 text-sm text-amber-700" role="alert">{deliveryBlockReason}</p>
+                  )}
 
                   {hasRoute && !isEditingMode && (
                     <div className="mt-3">
@@ -1314,12 +1425,12 @@ export default function OrderDetailsModal({
                   {isEditingMode ? (
                     <div className="py-1.5">
                       <OrderPaymentEditor
-                        draft={paymentDraft}
+                        draft={shownDraft}
                         onChange={setPaymentDraft}
                         baseTotal={baseTotal}
                         itemsTotal={editedSubtotal}
                         ruleOf={ruleOf}
-                        splitAllowed={!!(paymentAttrs as any)?.allow_split_payment}
+                        splitAllowed={!!(loadedPaymentAttrs as any)?.allow_split_payment}
                       />
                     </div>
                   ) : (
@@ -1432,23 +1543,27 @@ export default function OrderDetailsModal({
                       value={
                         isFeeUnknown
                           ? (hasConfigError ? 'Não calculada' : 'Calculando…')
-                          : shownDeliveryFee === 0 && editedOrder.address?.delivery_fee_kind !== 'to_be_agreed'
-                          ? <span className="text-green-600 font-medium">Grátis</span>
+                          : deliveryByKmUnavailable
+                          ? 'Indisponível'
+                          : awaitingNeighborhood
+                          ? 'Escolha o bairro'
+                          : shownDeliveryFee === 0
+                          ? (shownFeeKind === 'to_be_agreed' ? 'A combinar' : <span className="text-green-600 font-medium">Grátis</span>)
                           : formatCurrency(shownDeliveryFee)
                       }
                     />
                   )}
 
-                  {isFeeUnknown && hasConfigError && (
+                  {hasPreviewError && (
                     <div className="space-y-2 py-2" role="alert">
                       <p className="text-sm text-amber-700">
-                        Não conseguimos calcular a taxa de entrega. Tente de novo para salvar o pedido.
+                        Não conseguimos calcular o valor do pedido. Tente de novo para salvar.
                       </p>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => reloadConfig()}
+                        onClick={retryPreview}
                         className="cursor-pointer rounded-md border border-gray-300"
                       >
                         Tentar de novo
@@ -1456,14 +1571,14 @@ export default function OrderDetailsModal({
                     </div>
                   )}
 
-                  {order.coupon_code && order.discount_amount && order.discount_amount > 0 && (
+                  {order.coupon_code && editedDiscount > 0 && (
                     <div className="flex items-start justify-between py-1.5">
                       <span className="text-sm text-muted-foreground flex items-center gap-1.5">
                         <Tag className="w-3.5 h-3.5 text-green-500" />
                         Cupom ({order.coupon_code})
                       </span>
                       <span className="text-sm font-medium text-green-600">
-                        -{formatCurrency(order.discount_amount)}
+                        -{formatCurrency(editedDiscount)}
                       </span>
                     </div>
                   )}
@@ -1490,13 +1605,13 @@ export default function OrderDetailsModal({
                     </div>
                   )}
 
-                  {!!order.pickup_adjustment_amount && (
+                  {!!shownPickupAdjustment && (
                     <div className="flex items-start justify-between py-1.5">
-                      <span className={cn('text-sm', order.pickup_adjustment_amount < 0 ? 'text-green-600' : 'text-orange-600')}>
-                        {order.pickup_adjustment_amount < 0 ? 'Desconto na retirada' : 'Acréscimo na retirada'}
+                      <span className={cn('text-sm', shownPickupAdjustment < 0 ? 'text-green-600' : 'text-orange-600')}>
+                        {shownPickupAdjustment < 0 ? 'Desconto na retirada' : 'Acréscimo na retirada'}
                       </span>
-                      <span className={cn('text-sm font-medium', order.pickup_adjustment_amount < 0 ? 'text-green-600' : 'text-orange-600')}>
-                        {order.pickup_adjustment_amount < 0 ? '-' : '+'}{formatCurrency(Math.abs(order.pickup_adjustment_amount))}
+                      <span className={cn('text-sm font-medium', shownPickupAdjustment < 0 ? 'text-green-600' : 'text-orange-600')}>
+                        {shownPickupAdjustment < 0 ? '-' : '+'}{formatCurrency(Math.abs(shownPickupAdjustment))}
                       </span>
                     </div>
                   )}
@@ -1515,7 +1630,9 @@ export default function OrderDetailsModal({
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-base font-bold text-gray-900">Total</span>
                     <span className="text-lg font-bold text-primary">
-                      {formatCurrency(editedTotal)}{isFeeUnknown && ' + taxa'}
+                      {isPreviewUnknown
+                        ? (hasPreviewError ? 'Não calculado' : 'Calculando…')
+                        : <>{formatCurrency(editedTotal)}{awaitingNeighborhood && ' + taxa'}</>}
                     </span>
                   </div>
                 </div>

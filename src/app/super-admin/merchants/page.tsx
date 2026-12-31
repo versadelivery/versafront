@@ -236,6 +236,7 @@ function MerchantsPageContent() {
       }
 
       const response = await impersonateShop(shopId, superAdminToken || "");
+      // Outra loja, mesma aba: applySession limpa o QueryClient e reconecta os canais antes de trocar de unidade
       applySession(response.token, response.user, response.activeShopId);
       toast.success("Sessão aberta na unidade selecionada");
       router.push('/admin');

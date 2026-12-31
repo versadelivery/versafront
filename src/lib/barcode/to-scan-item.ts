@@ -1,4 +1,5 @@
 import type { ScanItem } from './parse-barcode.ts'
+import { todayDayKey } from '../day-key.ts'
 
 export interface CatalogItemLike {
   id: string | number
@@ -31,11 +32,8 @@ export function toScanItem<R extends CatalogItemLike>(raw: R, groupActive = true
     scaleCode: attributes.scale_code ?? null,
     itemType: attributes.item_type,
     price: toNumber(hasDiscount ? discount : attributes.price),
-    active: groupActive && attributes.active !== false && attributes.available_pdv !== false && attributes[todayKey()] !== false,
+    // Mesma regra do servidor: o item só vende nos dias marcados (ex.: promoção só na quinta)
+    active: groupActive && attributes.active !== false && attributes.available_pdv !== false && attributes[todayDayKey()] !== false,
     raw,
   }
 }
-
-const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-// Mesma regra do servidor: o item só vende nos dias marcados (ex.: promoção só na quinta).
-const todayKey = () => `${DAY_KEYS[new Date().getDay()]}_active`

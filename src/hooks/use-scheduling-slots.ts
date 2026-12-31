@@ -18,6 +18,8 @@ export function useSchedulingSlots({ shopId, withdrawal, admin = false, enabled 
     // trocar entre entrega e retirada não pode piscar o cartão de agendamento
     placeholderData: (previous) => previous,
     refetchInterval: 60_000,
+    // O checkout segura o aviso de loja fechada até saber se dá para agendar: não insistir 3 vezes
+    retry: 1,
     refetchOnWindowFocus: true,
   })
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import { acceptsScheduling } from '@/lib/scheduling'
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { useParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { RotateCcw, AlertTriangle, ArrowRight, Clock } from "lucide-react"
@@ -43,7 +43,9 @@ export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogPr
   const theme = useMemo(() => getTextColors(cardColor), [cardColor])
 
   // Busca pedidos do cliente no grupo, atualiza a cada 60s e ao focar a janela
-  const phone = typeof window !== "undefined" ? getPhone() : null
+  // Lido só depois de montar: o servidor não tem o telefone, e a primeira pintura precisa ser igual à dele
+  const [phone, setPhone] = useState<string | null>(null)
+  useEffect(() => setPhone(getPhone()), [])
 
   const { data: ordersData } = useQuery({
     queryKey: ["customer-orders", phone, route.groupSlug],

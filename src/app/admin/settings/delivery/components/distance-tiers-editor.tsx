@@ -5,109 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { DeliveryDistanceTier } from "@/services/delivery-service";
-import { formatCurrencyInput, formatCurrencyValue, parseCurrencyInput } from "@/utils/format-price";
-
-/**
- * Uma faixa do formulário. `upToKm` é a distância final; a inicial é sempre a
- * final da faixa anterior, o que torna impossível cadastrar sobreposições ou
- * intervalos vazios. A última faixa é sempre aberta ("acima de X km").
- */
-export interface TierDraft {
-  key: string;
-  upToKm: string;
-  amount: string;
-  hasFreeDelivery: boolean;
-  freeDeliveryThreshold: string;
-}
-
-export const createTierKey = () =>
-  `tier-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-const newTierDraft = (upToKm = "", amount = ""): TierDraft => ({
-  key: createTierKey(),
-  upToKm,
-  amount,
-  hasFreeDelivery: false,
-  freeDeliveryThreshold: "",
-});
-
-export const DEFAULT_TIER_DRAFTS: TierDraft[] = [
-  newTierDraft("3", "5,00"),
-  newTierDraft("5", "8,00"),
-  newTierDraft("10", "12,00"),
-  newTierDraft("", "20,00"),
-];
-
-export function tiersToDrafts(tiers: DeliveryDistanceTier[]): TierDraft[] {
-  if (tiers.length === 0) return DEFAULT_TIER_DRAFTS.map(tier => ({ ...tier, key: createTierKey() }));
-
-  return [...tiers]
-    .sort((a, b) => a.min_km - b.min_km)
-    .map(tier => ({
-      key: createTierKey(),
-      upToKm: tier.max_km === null ? "" : String(tier.max_km),
-      amount: formatCurrencyValue(tier.amount),
-      hasFreeDelivery: !!tier.min_value_free_delivery,
-      freeDeliveryThreshold: tier.min_value_free_delivery ? formatCurrencyValue(tier.min_value_free_delivery) : "",
-    }));
-}
-
-export function draftsToTiers(drafts: TierDraft[]): DeliveryDistanceTier[] {
-  let minKm = 0;
-
-  return drafts.map((draft, index) => {
-    const isLast = index === drafts.length - 1;
-    const maxKm = isLast ? null : parseFloat(draft.upToKm.replace(",", "."));
-    const tier: DeliveryDistanceTier = {
-      min_km: minKm,
-      max_km: Number.isFinite(maxKm as number) ? (maxKm as number) : null,
-      amount: parseCurrencyInput(draft.amount),
-      // Sempre enviado: sem a chave a API entende "app antigo" e mantém o mínimo salvo
-      min_value_free_delivery: draft.hasFreeDelivery ? parseCurrencyInput(draft.freeDeliveryThreshold) : null,
-    };
-    minKm = tier.max_km ?? minKm;
-    return tier;
-  });
-}
-
-export function validateDrafts(drafts: TierDraft[]): string | null {
-  if (drafts.length === 0) return "Cadastre ao menos uma faixa de quilometragem";
-
-  let previous = 0;
-
-  for (let index = 0; index < drafts.length; index += 1) {
-    const draft = drafts[index];
-    const isLast = index === drafts.length - 1;
-
-    if (parseCurrencyInput(draft.amount) < 0) {
-      return "Os valores das faixas não podem ser negativos";
-    }
-
-    if (draft.hasFreeDelivery) {
-      const threshold = parseCurrencyInput(draft.freeDeliveryThreshold);
-      if (threshold <= 0) return `Informe o valor mínimo da taxa gratuita na ${index + 1}ª faixa ou desligue a opção`;
-      if (threshold <= parseCurrencyInput(draft.amount)) {
-        return `Na ${index + 1}ª faixa, o valor mínimo para taxa gratuita deve ser maior que o valor da entrega`;
-      }
-    }
-
-    if (isLast) break;
-
-    const upTo = parseFloat(draft.upToKm.replace(",", "."));
-    if (!Number.isFinite(upTo)) return "Informe a distância final de todas as faixas";
-    if (upTo <= previous) {
-      return `A distância final da ${index + 1}ª faixa deve ser maior que ${formatKm(previous)} km`;
-    }
-    previous = upTo;
-  }
-
-  return null;
-}
-
-function formatKm(value: number): string {
-  return String(value).replace(".", ",");
-}
+import { formatCurrencyInput } from "@/utils/format-price";
+import { formatKm, newTierDraft, parseKm, TierDraft } from "@/lib/delivery-distance-tiers";
 
 interface DistanceTiersEditorProps {
   drafts: TierDraft[];
@@ -134,8 +33,7 @@ export function DistanceTiersEditor({ drafts, onChange, error }: DistanceTiersEd
   const minKmFor = (index: number): number => {
     let minKm = 0;
     for (let i = 0; i < index; i += 1) {
-      const upTo = parseFloat(drafts[i].upToKm.replace(",", "."));
-      if (Number.isFinite(upTo)) minKm = upTo;
+      minKm = parseKm(drafts[i].upToKm) ?? minKm;
     }
     return minKm;
   };
@@ -169,29 +67,24 @@ export function DistanceTiersEditor({ drafts, onChange, error }: DistanceTiersEd
 
                 <div className="sm:w-36">
                   <Label className="mb-1.5 block text-sm font-medium">Até</Label>
-                  {isLast ? (
-                    <div className="flex h-10 items-center rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-3 text-sm text-muted-foreground">
-                      Sem limite
-                    </div>
-                  ) : (
-                    <div className="relative">
-                      <Input
-                        type="text"
-                        inputMode="decimal"
-                        value={draft.upToKm}
-                        onChange={(event) =>
-                          updateDraft(draft.key, {
-                            upToKm: event.target.value.replace(/[^\d.,]/g, ""),
-                          })
-                        }
-                        placeholder="Ex: 3"
-                        className="h-10 rounded-md border-[#E5E2DD] bg-white pr-10 text-sm"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                        km
-                      </span>
-                    </div>
-                  )}
+                  <div className="relative">
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      value={draft.upToKm}
+                      onChange={(event) =>
+                        updateDraft(draft.key, {
+                          upToKm: event.target.value.replace(/[^\d.,]/g, ""),
+                        })
+                      }
+                      placeholder={isLast ? "Sem limite" : "Ex: 3"}
+                      aria-label={`Até, faixa ${index + 1}`}
+                      className="h-10 rounded-md border-[#E5E2DD] bg-white pr-10 text-sm"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                      km
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex-1">

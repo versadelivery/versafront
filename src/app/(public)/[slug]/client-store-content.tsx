@@ -12,6 +12,9 @@ import { normalizeItems } from './normalize-items';
 import { fetchShopByGroupAndSlug } from './slug-service';
 import type { CatalogItem } from './types';
 import { useClient } from './client-context';
+import { loadAhoy } from '@/lib/ahoy';
+import { todayDayKey } from '@/lib/day-key';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { getTextColors } from './theme-utils';
 import { hiddenCategoryIds } from './category-availability';
 import ReviewsSection from './components/reviews-section';
@@ -57,7 +60,10 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
     refetchOnWindowFocus: true,    // refetch ao voltar pra aba
   });
 
-  const shop = queryShop ?? initialShop;
+  // O ShopStatusProvider (layout) pode criar a query antes desta página, e aí o initialData é ignorado.
+  // Na primeira pintura vale o dado do servidor, mesmo que essa busca do navegador já tenha voltado.
+  const hydrated = useHydrated();
+  const shop = (hydrated && queryShop) || initialShop;
   const shopAttrs = (shop?.data?.attributes || {}) as any;
 
   const route = useMemo(
@@ -98,13 +104,14 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
 
   useEffect(() => {
     const groupId = shopAttrs.group_id ?? shopAttrs.group?.id;
-    import('@/lib/ahoy')
-      .then(({ default: ahoy }) => {
+    // Bloqueador de anúncio pode impedir o carregamento: a loja segue sem registrar a visita
+    loadAhoy()
+      .then((ahoy) =>
         ahoy.track("catalog_view", {
           shop_id: shop.data.id,
           ...(groupId ? { group_id: groupId } : {}),
-        });
-      })
+        })
+      )
       .catch(() => {});
   }, [shop.data.id, shopAttrs.group_id, shopAttrs.group?.id]);
 
@@ -116,16 +123,15 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       ? rawGroups.data
       : (Array.isArray(rawGroups?.data?.data) ? rawGroups.data.data : []));
 
-  const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
-  const todayDayKey = `${dayKeys[new Date().getDay()]}_active`;
+  const today = todayDayKey();
 
   const rawCategories: any = shop?.data.attributes.catalog_categories;
   const allCategories: any[] = Array.isArray(rawCategories)
     ? rawCategories
     : (Array.isArray(rawCategories?.data) ? rawCategories.data : []);
   const hasCategories = allCategories.length > 0;
-  const normalizedCategories = allCategories.filter((category: any) => category.attributes?.[todayDayKey] !== false);
-  const hiddenIds = hiddenCategoryIds(shop?.data.attributes, todayDayKey);
+  const normalizedCategories = allCategories.filter((category: any) => category.attributes?.[today] !== false);
+  const hiddenIds = hiddenCategoryIds(shop?.data.attributes, today);
 
   const groups = normalizedGroups
     .filter((g: any) => g.attributes?.active !== false)
@@ -135,7 +141,7 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       const activeItems = items.filter((item: CatalogItem) => {
         const attrs = item.attributes as any;
         if (attrs?.active === false) return false;
-        if (attrs?.[todayDayKey] === false) return false;
+        if (attrs?.[today] === false) return false;
         return true;
       });
       if (activeItems.length === 0) return null;

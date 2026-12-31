@@ -169,7 +169,7 @@ export default function CloseTableModal({
             </div>
             <div className="flex items-center gap-2 text-sm">
               <span className="text-muted-foreground ml-6">Aberto por:</span>
-              <span className="font-medium">{sessionAttrs.opened_by_name}</span>
+              <span className="font-medium">{sessionAttrs.opened_by_name ?? "Não informado"}</span>
             </div>
             {sessionAttrs.notes && (
               <div className="text-sm mt-2">

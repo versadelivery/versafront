@@ -20,6 +20,7 @@ import {
 import { Loader2, DollarSign, Clock, CheckCircle, AlertTriangle } from "lucide-react";
 import { API_BASE_URL } from "@/api/routes";
 import { getSuperAdminToken } from "@/lib/auth";
+import { formatDateOnly } from "@/lib/date-only";
 import { toast } from "sonner";
 import {
   actionClass,
@@ -84,7 +85,6 @@ function formatCurrency(v: number | string) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v));
 }
 
-const formatDate = (date: string) => new Date(date).toLocaleDateString("pt-BR");
 
 const formatCount = (count: number) => `${count} comissão(ões)`;
 
@@ -311,7 +311,7 @@ export default function SuperAdminCommissionsPage() {
                         </TableCell>
                         <TableCell className="py-3 text-sm">{formatCurrency(a.base_amount)}</TableCell>
                         <TableCell className="py-3 text-sm font-semibold text-green-700">{formatCurrency(a.amount)}</TableCell>
-                        <TableCell className="py-3 text-sm">{formatDate(a.available_at)}</TableCell>
+                        <TableCell className="py-3 text-sm">{formatDateOnly(a.available_at)}</TableCell>
                         <TableCell className="py-3 text-sm">
                           <CommissionStatus commission={c} />
                         </TableCell>
@@ -341,7 +341,7 @@ export default function SuperAdminCommissionsPage() {
                     <InfoRow label="Comissão">
                       <span className="text-green-700">{formatCurrency(a.amount)}</span>
                     </InfoRow>
-                    <InfoRow label="Disponível em">{formatDate(a.available_at)}</InfoRow>
+                    <InfoRow label="Disponível em">{formatDateOnly(a.available_at)}</InfoRow>
                   </MobileCard>
                 );
               })}

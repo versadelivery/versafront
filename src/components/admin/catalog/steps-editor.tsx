@@ -1,15 +1,18 @@
 "use client";
 
-import { CSSProperties, ReactNode } from "react";
+import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
 import { DndContext, DragEndEvent, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Copy, GripVertical, Plus, Trash2 } from "lucide-react";
+import { Copy, GripVertical, ImagePlus, Loader2, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { shrinkImage } from "@/lib/shrink-image";
+import { fixImageUrl } from "@/utils/image-url";
 
 export interface StepOption {
   uid: string;
@@ -19,7 +22,14 @@ export interface StepOption {
   description: string;
   // Inativa = fica salva mas some da vitrine/PDV (ex.: faltou no estoque)
   active: boolean;
+  // Foto exibida (salva ou recém-escolhida)
+  imageUrl?: string | null;
+  imageSignedId?: string | null;
+  // O que enviar: undefined = não mexe, "" = remove, File = nova, texto = copia foto já salva
+  image?: File | string;
 }
+
+type OptionPhoto = Pick<StepOption, "imageUrl" | "imageSignedId" | "image">;
 
 export interface Step {
   uid: string;
@@ -40,10 +50,10 @@ export type AssemblyMode = "sum" | "highest";
 let counter = 0;
 const uid = () => `s${++counter}`;
 
-export const newOption = (name = "", price = "", id?: string, description = "", active = true): StepOption => ({ uid: uid(), id, name, price, description, active });
+export const newOption = (name = "", price = "", id?: string, description = "", active = true, photo: OptionPhoto = {}): StepOption => ({ uid: uid(), id, name, price, description, active, ...photo });
 export const newStep = (): Step => ({ uid: uid(), name: "", description: "", printLabel: "", includeInPrint: true, required: true, options: [newOption()] });
 
-interface ApiOption { id: string; attributes: { name: string; description?: string | null; active?: boolean; price?: string | number | null } }
+interface ApiOption { id: string; attributes: { name: string; description?: string | null; active?: boolean; price?: string | number | null; image_url?: string | null; image_signed_id?: string | null } }
 interface ApiStep { id: string; attributes: { name: string; description?: string | null; print_label?: string | null; include_in_print?: boolean; required?: boolean; options?: { data?: ApiOption[] } } }
 
 // Converte a resposta da API (JSON:API) em etapas editáveis, já na ordem salva
@@ -59,7 +69,7 @@ export function stepsFromApi(data: ApiStep[] | undefined): Step[] {
     required: step.attributes.required ?? true,
     options: step.attributes.options?.data?.length
       ? step.attributes.options.data.map((o) =>
-          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id, o.attributes.description ?? "", o.attributes.active !== false)
+          newOption(o.attributes.name, o.attributes.price ? parseFloat(String(o.attributes.price)).toFixed(2).replace(".", ",") : "", o.id, o.attributes.description ?? "", o.attributes.active !== false, { imageUrl: fixImageUrl(o.attributes.image_url), imageSignedId: o.attributes.image_signed_id })
         )
       : [newOption()],
   }));
@@ -114,13 +124,85 @@ interface OptionsEditorProps {
   addLabel?: string;
   // Campo opcional de descrição por opção (só existe nas etapas de montagem)
   withDescription?: boolean;
+  // Foto por opção: só nas etapas de montagem, com a chave do item ligada
+  withImage?: boolean;
+  // +1 quando uma foto começa a ser reduzida, -1 quando termina (o modal trava o salvar)
+  onPhotoBusy?: (delta: 1 | -1) => void;
+}
+
+// Última linha do cartão da opção: adicionar, trocar ou remover a foto
+function OptionPhotoField({ option, onPatch, onBusy }: { option: StepOption; onPatch: (patch: OptionPhoto) => void; onBusy?: (delta: 1 | -1) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const name = option.name.trim() || "opção";
+
+  const pick = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*,.heic,.heif";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      setBusy(true);
+      onBusy?.(1);
+      try {
+        const image = await shrinkImage(file);
+        onPatch({ image, imageUrl: URL.createObjectURL(image) });
+      } catch (error) {
+        toast.error((error as Error).message);
+      } finally {
+        setBusy(false);
+        onBusy?.(-1);
+      }
+    };
+    input.click();
+  };
+
+  return (
+    <div className="col-start-2 -col-end-1 row-start-4 flex flex-wrap items-center gap-2">
+      {busy ? (
+        <span role="status" className="flex h-11 items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Preparando foto...
+        </span>
+      ) : option.imageUrl ? (
+        <>
+          {failedUrl === option.imageUrl ? (
+            <span className="text-xs text-muted-foreground">Foto escolhida</span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={option.imageUrl} alt="" onError={() => setFailedUrl(option.imageUrl!)} className="h-14 w-14 rounded-md border bg-gray-50 object-contain" />
+          )}
+          <Button type="button" variant="outline" className="h-11" onClick={pick} aria-label={`Trocar foto de ${name}`}>Trocar</Button>
+          <Button type="button" variant="ghost" className="h-11 text-destructive" onClick={() => onPatch({ image: "", imageUrl: null, imageSignedId: null })} aria-label={`Remover foto de ${name}`}>Remover</Button>
+        </>
+      ) : (
+        <Button type="button" variant="outline" className="h-11 border-dashed" onClick={pick} aria-label={`Adicionar foto de ${name}`}>
+          <ImagePlus className="h-4 w-4" /> Adicionar foto
+        </Button>
+      )}
+    </div>
+  );
 }
 
 // Lista de opções (nome + preço) arrastável, usada nas etapas de montagem e nas listas de adicionais
-export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opções", addLabel = "Nova opção", withDescription = false }: OptionsEditorProps) {
+export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opções", addLabel = "Nova opção", withDescription = false, withImage = false, onPhotoBusy }: OptionsEditorProps) {
   const sensors = useListSensors();
   const canRemove = options.length > minOptions;
-  const patch = (optionUid: string, p: Partial<StepOption>) => onChange(options.map((o) => (o.uid === optionUid ? { ...o, ...p } : o)));
+  // A foto chega depois (redução assíncrona): monta a partir da lista atual, sem perder o que foi digitado no meio
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  // Etapa excluída ou modal fechado durante a redução: a foto atrasada não pode reescrever o formulário
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const patch = (optionUid: string, p: Partial<StepOption>) => {
+    if (!mounted.current) return;
+    // Atualiza a ref já: duas fotos podem terminar antes do próximo render
+    optionsRef.current = optionsRef.current.map((o) => (o.uid === optionUid ? { ...o, ...p } : o));
+    onChange(optionsRef.current);
+  };
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -201,6 +283,7 @@ export function OptionsEditor({ options, onChange, minOptions = 1, label = "Opç
                       <Trash2 className={cn("h-4 w-4", canRemove ? "text-destructive" : "text-muted-foreground/30")} />
                     </Button>
                     </div>
+                    {withImage && <OptionPhotoField option={option} onPatch={(p) => patch(option.uid, p)} onBusy={onPhotoBusy} />}
                   </>
                 )}
               </SortableRow>
@@ -253,13 +336,21 @@ interface StepsEditorProps {
   assemblyLabel: string;
   onAssemblyLabelChange: (value: string) => void;
   error?: string;
+  // Chave "Possui imagens nas etapas?" do item
+  withImages: boolean;
+  onPhotoBusy: (delta: 1 | -1) => void;
 }
 
-export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel, onAssemblyLabelChange, error }: StepsEditorProps) {
+export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel, onAssemblyLabelChange, error, withImages, onPhotoBusy }: StepsEditorProps) {
   const sensors = useListSensors();
 
-  const patchStep = (stepUid: string, patch: Partial<Step>) =>
-    onChange(steps.map((s) => (s.uid === stepUid ? { ...s, ...patch } : s)));
+  // Mesmo motivo do optionsRef: a foto chega depois
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  const patchStep = (stepUid: string, patch: Partial<Step>) => {
+    stepsRef.current = stepsRef.current.map((s) => (s.uid === stepUid ? { ...s, ...patch } : s));
+    onChange(stepsRef.current);
+  };
 
   const reorder = <T extends { uid: string }>(list: T[], e: DragEndEvent): T[] | null => {
     if (!e.over || e.active.id === e.over.id) return null;
@@ -282,7 +373,9 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
       printLabel: original.printLabel,
       includeInPrint: original.includeInPrint,
       required: original.required,
-      options: original.options.map((o) => newOption(o.name, o.price, undefined, o.description, o.active)),
+      options: original.options.map((o) =>
+        newOption(o.name, o.price, undefined, o.description, o.active, { imageUrl: o.imageUrl, image: o.image === "" ? undefined : o.image ?? o.imageSignedId ?? undefined })
+      ),
     };
     const next = [...steps];
     next.splice(index + 1, 0, copy);
@@ -378,7 +471,7 @@ export function StepsEditor({ steps, onChange, mode, onModeChange, assemblyLabel
                       <Switch checked={step.required} onCheckedChange={(v) => patchStep(step.uid, { required: v })} />
                     </div>
 
-                    <OptionsEditor options={step.options} onChange={(options) => patchStep(step.uid, { options })} minOptions={1} withDescription />
+                    <OptionsEditor options={step.options} onChange={(options) => patchStep(step.uid, { options })} minOptions={1} withDescription withImage={withImages} onPhotoBusy={onPhotoBusy} />
                   </>
                 )}
               </SortableRow>

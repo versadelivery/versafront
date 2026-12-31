@@ -23,6 +23,9 @@ interface Props {
   }>;
 }
 
+// Slug de loja nunca tem ponto (a API gera com `parameterize`): é arquivo que não existe, não consultar a API
+const isFileRequest = (slug: string) => slug.includes('.');
+
 function buildShopMetadata(slug: string, shopData: any): Metadata {
   const defaultDescription = `Confira o catálogo completo da ${shopData.name}. Faça seus pedidos online de forma rápida e prática.`;
   return {
@@ -52,6 +55,8 @@ function buildShopMetadata(slug: string, shopData: any): Metadata {
 // Generate metadata for SEO
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
+  if (isFileRequest(slug)) notFound();
+
   const groupResult = await fetchGroupBySlugServer(slug);
 
   if (groupResult.status === 'unavailable') {
@@ -99,6 +104,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StoreCatalog({ params, searchParams }: Props) {
   const { slug } = await params;
+  if (isFileRequest(slug)) notFound();
+
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const escolherParam = resolvedSearchParams?.escolher;
   const forceChooser =

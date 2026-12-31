@@ -2,6 +2,7 @@ import type { CustomerOrder, CustomerOrderItem } from "@/types/order"
 import type { CatalogItem } from "@/app/(public)/[slug]/types"
 import { calculateAssemblyPrice } from "../utils/assembly-pricing.ts"
 import { lineTotal } from "../utils/pdv-price.ts"
+import { todayDayKey } from "./day-key.ts"
 
 export interface ReorderCartItem extends CatalogItem {
   cartId: string
@@ -36,11 +37,7 @@ export function buildCatalogIndex(shopData: any): Map<string, CatalogItem> {
   const groups = shopData.data.attributes.catalog_groups
   const groupList: any[] = Array.isArray(groups) ? groups : (groups?.data ?? [])
 
-  const dayKeys = [
-    "sunday", "monday", "tuesday", "wednesday",
-    "thursday", "friday", "saturday",
-  ] as const
-  const todayKey = `${dayKeys[new Date().getDay()]}_active`
+  const todayKey = todayDayKey()
 
   groupList.forEach((g: any) => {
     if (g.attributes?.active === false) return

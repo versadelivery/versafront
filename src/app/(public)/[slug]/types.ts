@@ -110,6 +110,7 @@ export interface CatalogItem {
     image_url: string | null;
     prepare_methods_limit?: number | null;
     assembly_pricing_mode?: 'sum' | 'highest';
+    step_images_enabled?: boolean;
     cost?: number | null;
     ncm_code?: string | null;
     highlight?: boolean;
@@ -199,6 +200,9 @@ export interface CatalogItemStepOption {
     name: string;
     description?: string | null;
     price?: string;
+    active?: boolean;
+    image_url?: string | null;
+    image_signed_id?: string | null;
   };
 }
 

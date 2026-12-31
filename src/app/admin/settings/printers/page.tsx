@@ -73,7 +73,8 @@ function renderWhatsAppFormattedLine(line: string) {
 }
 
 export default function PrinterSettingsPage() {
-  const { config, setConfig, loading } = usePrinterConfig();
+  const { config, setConfig, loading, error, reload } = usePrinterConfig();
+  const ready = !loading && !error;
   const [draft, setDraft] = useState<PrinterConfig>(DEFAULT_PRINTER_CONFIG);
   const [saving, setSaving] = useState(false);
   const [activeVia, setActiveVia] = useState<LayoutTab>('complete');
@@ -168,7 +169,7 @@ export default function PrinterSettingsPage() {
   const normalizedDraft = useMemo(() => resolvePrinterConfig(draft), [draft]);
 
   useSaveBar({
-    dirty: !loading && JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedCurrent),
+    dirty: ready && JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedCurrent),
     saving,
     onSave: save,
     onCancel: () => setDraft(normalizedCurrent),
@@ -180,6 +181,14 @@ export default function PrinterSettingsPage() {
   const viaTriggerKey = (activeVia === 'summary' ? 'summary_trigger' : 'complete_trigger') as 'complete_trigger' | 'summary_trigger';
   const viaEnabled = isWhatsAppTab ? true : Boolean(draft[viaEnabledKey]);
   const viaBlocks = draft.layout_config[activeVia];
+  const connectionBadge = (connected: boolean, label: string) => (
+    <span className={cn(
+      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold',
+      connected ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600',
+    )}>
+      {label}
+    </span>
+  );
 
   return (
     <div className="min-h-screen bg-[#FAF9F7]">
@@ -198,6 +207,17 @@ export default function PrinterSettingsPage() {
       </div>
 
       <div className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
+        {loading && <p role="status" className="text-sm font-medium text-muted-foreground">Carregando configurações…</p>}
+        {error && !loading && (
+          <div role="alert" className="flex flex-col gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between">
+            <p>Não foi possível carregar as configurações de impressão. Nada foi alterado.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void reload()}>Tentar de novo</Button>
+          </div>
+        )}
+        {ready && config.print_target === 'mobile_bluetooth' && connectionBadge(
+          config.mobile_bluetooth_connected,
+          `Bluetooth do app: ${config.mobile_bluetooth_connected ? 'Conectado' : 'Não conectado'}`,
+        )}
         <p className="text-sm text-muted-foreground">
           {draft.print_target === 'mobile_bluetooth'
             ? 'O app Versa está selecionado como destino da impressão. A impressora Bluetooth e a fila automática são configuradas no app Android.'
@@ -210,7 +230,7 @@ export default function PrinterSettingsPage() {
               <Laptop className="h-4 w-4 text-primary" />
               <h2 className="font-tomato text-base font-semibold text-gray-900">Conector Versa</h2>
             </div>
-            {draft.desktop_update_required ? (
+            {!ready || config.print_target !== 'desktop' ? null : draft.desktop_update_required ? (
               <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
                 Atualização necessária{draft.desktop_version ? ` · v${draft.desktop_version}` : ''}
               </span>
@@ -218,11 +238,7 @@ export default function PrinterSettingsPage() {
               <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
                 Conectado{draft.desktop_version ? ` · v${draft.desktop_version}` : ''}
               </span>
-            ) : draft.desktop_version ? (
-              <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600">
-                Última versão: v{draft.desktop_version}
-              </span>
-            ) : null}
+            ) : connectionBadge(false, `Não conectado${draft.desktop_version ? ` · última versão: v${draft.desktop_version}` : ''}`)}
           </div>
           <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <p className="text-sm text-muted-foreground">
@@ -245,7 +261,8 @@ export default function PrinterSettingsPage() {
           </div>
         </section>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+        {/* Travado até carregar: a configuração que chega depois apagaria a escolha */}
+        <fieldset disabled={!ready} className={cn('grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]', !ready && 'opacity-60')}>
           <div className="space-y-4 min-w-0">
             <div className="grid grid-cols-3 gap-1 rounded-md border border-[#E5E2DD] bg-white p-1" role="tablist" aria-label="Via da comanda">
               {([
@@ -611,7 +628,7 @@ export default function PrinterSettingsPage() {
               )}
             </section>
           </aside>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

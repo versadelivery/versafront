@@ -17,6 +17,7 @@ import { useOptionWizard } from "@/hooks/use-option-wizard";
 import { wizardAction, chosenSummary } from "@/lib/option-wizard";
 import { ChosenSummary, StepProgress } from "@/components/option-wizard-summary";
 import { lineTotal } from "@/utils/pdv-price";
+import { StepOptionPhoto } from "@/components/step-option-photo";
 import { useCart } from "./cart/cart-context";
 import { useClient } from "./client-context";
 import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
@@ -566,23 +567,41 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
                                 });
                                 if (!deselect) wiz.advanceFrom("step:" + step.id);
                               }}
-                              className={`flex items-center justify-between gap-3 py-3 cursor-pointer ${
+                              className={`flex items-center justify-between gap-3 py-3 cursor-pointer ${attributes.step_images_enabled ? 'min-h-14 ' : ''}${
                                 idx < step.attributes.options.data.length - 1 ? 'border-b border-[#E5E2DD]' : ''
                               }`}
                             >
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                <DDRadio checked={selectedOptions[step.id] === option.id} />
-                                <div className="min-w-0 [overflow-wrap:anywhere]">
-                                  <span className="block text-sm text-gray-900">{option.attributes.name}</span>
-                                  {option.attributes.description?.trim() && (
-                                    <span className="block text-xs text-gray-500">{option.attributes.description}</span>
+                              {attributes.step_images_enabled ? (
+                                <>
+                                  <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+                                    <span className="block text-sm text-gray-900">{option.attributes.name}</span>
+                                    {option.attributes.description?.trim() && (
+                                      <span className="block text-xs text-gray-500">{option.attributes.description}</span>
+                                    )}
+                                    {optionPrice > 0 && (
+                                      <span className="mt-1 block text-sm text-gray-900">+{formatPrice(optionPrice)}</span>
+                                    )}
+                                  </div>
+                                  <StepOptionPhoto url={option.attributes.image_url} className="w-20 sm:w-24" />
+                                  <DDRadio checked={selectedOptions[step.id] === option.id} />
+                                </>
+                              ) : (
+                                <>
+                                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    <DDRadio checked={selectedOptions[step.id] === option.id} />
+                                    <div className="min-w-0 [overflow-wrap:anywhere]">
+                                      <span className="block text-sm text-gray-900">{option.attributes.name}</span>
+                                      {option.attributes.description?.trim() && (
+                                        <span className="block text-xs text-gray-500">{option.attributes.description}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {optionPrice > 0 && (
+                                    <span className="text-sm text-gray-500 ml-3 flex-shrink-0">
+                                      +{formatPrice(optionPrice)}
+                                    </span>
                                   )}
-                                </div>
-                              </div>
-                              {optionPrice > 0 && (
-                                <span className="text-sm text-gray-500 ml-3 flex-shrink-0">
-                                  +{formatPrice(optionPrice)}
-                                </span>
+                                </>
                               )}
                             </label>
                           );

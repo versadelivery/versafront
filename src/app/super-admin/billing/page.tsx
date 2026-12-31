@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { API_BASE_URL } from "@/api/routes";
 import { getSuperAdminToken } from "@/lib/auth";
+import { formatDateOnly } from "@/lib/date-only";
 import { toast } from "sonner";
 import { BillingTiersEditor } from "@/components/super-admin/billing-tiers-editor";
 import {
@@ -136,10 +137,6 @@ const formatCurrency = (value: number | string) => {
     style: "currency",
     currency: "BRL",
   }).format(numValue);
-};
-
-const formatDate = (date: string) => {
-  return new Date(date).toLocaleDateString("pt-BR");
 };
 
 const formatCharge = (amount: string) => (parseFloat(amount) > 0 ? formatCurrency(amount) : "Grátis");
@@ -406,7 +403,7 @@ export default function SuperAdminBillingPage() {
                         </TableCell>
                         <TableCell className="py-3 text-sm">
                           <span className={a.is_overdue ? "text-red-500" : ""}>
-                            {formatDate(a.due_date)}
+                            {formatDateOnly(a.due_date)}
                           </span>
                         </TableCell>
                         <TableCell className="py-3 text-sm">
@@ -450,7 +447,7 @@ export default function SuperAdminBillingPage() {
                     <InfoRow label="Tier">{a.tier_description}</InfoRow>
                     <InfoRow label="Vencimento">
                       <span className={a.is_overdue ? "text-red-500" : ""}>
-                        {formatDate(a.due_date)}
+                        {formatDateOnly(a.due_date)}
                       </span>
                     </InfoRow>
                   </MobileCard>

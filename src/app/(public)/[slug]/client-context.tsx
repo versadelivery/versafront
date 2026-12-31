@@ -5,6 +5,7 @@ import { ClientData } from "./types";
 import { ShopResponse } from "@/types/client-catalog";
 import { useParams } from "next/navigation";
 import { getClientToken } from "@/lib/auth";
+import { useHydrated } from "@/hooks/use-hydrated";
 
 interface PaymentMethod {
   id: string;
@@ -231,8 +232,10 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
 
 export function useClient() {
   const context = useContext(ClientContext);
+  const hydrated = useHydrated();
   if (!context) {
     throw new Error("useClient deve ser usado dentro de um ClientProvider");
   }
-  return context;
+  // A loja salva no navegador (talvez outra) só vale depois da primeira pintura, igual à do servidor
+  return hydrated ? context : { ...context, shop: null };
 }

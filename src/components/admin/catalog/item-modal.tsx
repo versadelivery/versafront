@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCatalogGroup } from "@/hooks/useCatalogGroup";
 import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { useIngredient } from "@/hooks/useIngredient";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckMark } from "./check-mark";
 import { BarcodeFields } from "@/components/admin/catalog/barcode-fields";
 import { ItemWeekdays } from "@/components/admin/catalog/item-weekdays";
 import type { WeekdayState } from "@/components/admin/catalog/weekday-picker";
@@ -116,11 +116,14 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
 
   // Estados - Etapas
   const [hasSteps, setHasSteps] = useState(false);
+  const [stepImages, setStepImages] = useState(false);
   const [assemblyPricingMode, setAssemblyPricingMode] = useState<'sum' | 'highest'>('sum');
   const [assemblyPrintLabel, setAssemblyPrintLabel] = useState('');
   const [preparePrintLabel, setPreparePrintLabel] = useState('');
   const [extrasPrintLabel, setExtrasPrintLabel] = useState('');
   const [steps, setSteps] = useState<Step[]>(() => [newStep()]);
+  // Fotos de opção ainda sendo reduzidas: salvar agora gravaria sem elas
+  const [preparingPhotos, setPreparingPhotos] = useState(0);
 
   // Estados - Tags Visuais
   const [newTag, setNewTag] = useState(false);
@@ -205,6 +208,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
     setPrepareMethods([{ name: '' }]);
     setPrepareMethodsLimit('');
     setHasSteps(false);
+    setStepImages(false);
     setAssemblyPricingMode('sum');
     setAssemblyPrintLabel('');
     setPreparePrintLabel('');
@@ -527,6 +531,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
     }
 
     // Etapas
+    formData.append('step_images_enabled', String(hasSteps && stepImages));
     if (hasSteps) {
       formData.append('assembly_pricing_mode', assemblyPricingMode);
       if (assemblyPrintLabel.trim()) formData.append('assembly_print_label', assemblyPrintLabel.trim());
@@ -548,14 +553,14 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][description]`, option.description.trim());
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][active]`, String(option.active));
           formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][price]`, (parseFloat(option.price.replace(',', '.')) || 0).toString());
+          if (option.image !== undefined) formData.append(`catalog_item_steps_attributes[${stepIndex}][catalog_item_step_options_attributes][${optionIndex}][image]`, option.image);
         });
         stepIndex++;
       });
     }
 
-    createCatalogItem(formData);
-    resetForm();
-    onOpenChange(false);
+    // Só fecha quando a API confirmar: num erro, o preenchido (e as fotos escolhidas) continua na tela
+    createCatalogItem(formData, { onSuccess: () => { resetForm(); onOpenChange(false); } });
   };
 
   const handleClose = () => {
@@ -841,6 +846,8 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                     <button
                       key={group.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         if (isSelected) {
                           setSelectedComplements(selectedComplements.filter(id => id !== group.id));
@@ -857,11 +864,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                       <span className={`text-sm font-medium ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                         {group.attributes.name}
                       </span>
-                      <Checkbox
-                        id={`comp-${group.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}
@@ -886,6 +889,8 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                     <button
                       key={ingredient.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         if (isSelected) {
                           setSelectedIngredients(selectedIngredients.filter((id: string) => id !== ingredient.id));
@@ -909,11 +914,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                           </span>
                         )}
                       </div>
-                      <Checkbox
-                        id={`ing-${ingredient.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}
@@ -926,11 +927,18 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
           {/* SEÇÃO: ETAPAS */}
           <div className="flex items-center justify-between rounded-lg p-3 bg-muted/40">
             <span className="text-sm font-medium">Possui etapas de montagem?</span>
-            <Switch checked={hasSteps} onCheckedChange={setHasSteps} />
+            <Switch checked={hasSteps} onCheckedChange={setHasSteps} aria-label="Possui etapas de montagem?" />
           </div>
 
           {hasSteps && (
-            <StepsEditor steps={steps} onChange={(next) => { setSteps(next); markDirty(); }} mode={assemblyPricingMode} onModeChange={(m) => { setAssemblyPricingMode(m); markDirty(); }} assemblyLabel={assemblyPrintLabel} onAssemblyLabelChange={(v) => { setAssemblyPrintLabel(v); markDirty(); }} error={errors.steps} />
+            <div className="flex items-center justify-between rounded-lg p-3 bg-muted/40">
+              <span className="text-sm font-medium">Possui imagens nas etapas?</span>
+              <Switch checked={stepImages} onCheckedChange={(v) => { setStepImages(v); markDirty(); }} aria-label="Possui imagens nas etapas?" />
+            </div>
+          )}
+
+          {hasSteps && (
+            <StepsEditor withImages={stepImages} onPhotoBusy={(delta) => setPreparingPhotos((n) => n + delta)} steps={steps} onChange={(next) => { setSteps(next); markDirty(); }} mode={assemblyPricingMode} onModeChange={(m) => { setAssemblyPricingMode(m); markDirty(); }} assemblyLabel={assemblyPrintLabel} onAssemblyLabelChange={(v) => { setAssemblyPrintLabel(v); markDirty(); }} error={errors.steps} />
           )}
 
           <hr className="border-gray-100" />
@@ -1027,8 +1035,8 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
           <Button type="button" variant="outline" className="flex-1" onClick={handleClose} disabled={isCreatingItem}>
             Cancelar
           </Button>
-          <Button type="button" className="flex-1" onClick={handleSubmit} disabled={isCreatingItem}>
-            {isCreatingItem ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Criar Item'}
+          <Button type="button" className="flex-1" onClick={handleSubmit} disabled={isCreatingItem || preparingPhotos > 0}>
+            {isCreatingItem ? <Loader2 className="h-4 w-4 animate-spin" /> : preparingPhotos > 0 ? 'Aguarde' : 'Criar Item'}
           </Button>
         </div>
       </DialogContent>

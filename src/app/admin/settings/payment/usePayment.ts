@@ -5,7 +5,7 @@ import { toast } from "sonner";
 export const usePayment = () => {
   const queryClient = useQueryClient();
 
-  const { data: paymentMethodsData, isLoading } = useQuery({
+  const { data: paymentMethodsData, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["payment-methods"],
     queryFn: () => getPaymentMethods(),
   });
@@ -26,5 +26,14 @@ export const usePayment = () => {
     },
   });
 
-  return { paymentMethodsData, isLoading, updatePaymentMethodsMutation, isUpdating: updatePaymentMethodsMutation.isPending };
+  return {
+    paymentMethodsData,
+    isLoading,
+    isError,
+    /** Desistiu de carregar (já fora das novas tentativas automáticas) */
+    hasPaymentError: isError && !isFetching,
+    reloadPayment: refetch,
+    updatePaymentMethodsMutation,
+    isUpdating: updatePaymentMethodsMutation.isPending,
+  };
 };

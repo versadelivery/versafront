@@ -1,42 +1,45 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { userService, User, CreateUserRequest, UpdateUserRequest } from "../services/userService";
 
-// Hook para gerenciar usuários
+const USERS_KEY = ['users'];
+const NO_USERS: User[] = [];
+
+// Hook para gerenciar usuários. A lista é uma só para a tela toda: cada cartão do quadro de pedidos
+// usa este hook, e sem cache compartilhado cada um buscava a sua.
 export function useUsers() {
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
-  // Função para buscar usuários da API
-  const fetchUsers = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await userService.getUsers();
-      setUsers(response.data);
-    } catch (err: any) {
-      setError(err.message || 'Erro ao carregar usuários');
-      console.error('Erro ao buscar usuários:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const query = useQuery({
+    queryKey: USERS_KEY,
+    queryFn: async () => {
+      try {
+        return (await userService.getUsers()).data;
+      } catch (err: any) {
+        // Sem permissão é lista vazia: como erro, cada cartão que aparecesse pediria de novo
+        if (err.response?.status === 403) return NO_USERS;
+        throw err;
+      }
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+  const users = query.data ?? NO_USERS;
+  const error = mutationError ?? (query.error ? query.error.message || 'Erro ao carregar usuários' : null);
 
-  // Carregar usuários na inicialização
-  useEffect(() => {
-    fetchUsers();
-  }, []);
+  const reload = () => queryClient.invalidateQueries({ queryKey: USERS_KEY });
 
   // Criar novo usuário
   const createUser = async (userData: CreateUserRequest['user']) => {
     try {
-      setError(null);
+      setMutationError(null);
       const response = await userService.createUser({ user: userData });
-      await fetchUsers(); // Recarregar lista
+      await reload(); // Recarregar lista
       return response.data;
     } catch (err: any) {
       const errorMessage = err.response?.data?.error || err.message || 'Erro ao criar usuário';
-      setError(errorMessage);
+      setMutationError(errorMessage);
       throw new Error(errorMessage);
     }
   };
@@ -44,13 +47,13 @@ export function useUsers() {
   // Atualizar usuário
   const updateUser = async (userId: string, userData: UpdateUserRequest['user']) => {
     try {
-      setError(null);
+      setMutationError(null);
       const response = await userService.updateUser(userId, { user: userData });
-      await fetchUsers(); // Recarregar lista
+      await reload(); // Recarregar lista
       return response.data;
     } catch (err: any) {
       const errorMessage = err.response?.data?.error || err.message || 'Erro ao atualizar usuário';
-      setError(errorMessage);
+      setMutationError(errorMessage);
       throw new Error(errorMessage);
     }
   };
@@ -58,12 +61,12 @@ export function useUsers() {
   // Deletar usuário
   const deleteUser = async (userId: string) => {
     try {
-      setError(null);
+      setMutationError(null);
       await userService.deleteUser(userId);
-      await fetchUsers(); // Recarregar lista
+      await reload(); // Recarregar lista
     } catch (err: any) {
       const errorMessage = err.response?.data?.error || err.message || 'Erro ao deletar usuário';
-      setError(errorMessage);
+      setMutationError(errorMessage);
       throw new Error(errorMessage);
     }
   };
@@ -87,13 +90,13 @@ export function useUsers() {
 
   return {
     users,
-    loading,
+    loading: query.isLoading,
     error,
     createUser,
     updateUser,
     deleteUser,
     getUserById,
     getRoleName,
-    refetch: fetchUsers
+    refetch: async () => { setMutationError(null); await query.refetch(); }
   };
 }

@@ -293,6 +293,7 @@ function DashboardContent({ data, tiers }: { data: DashboardData; tiers: Billing
                       tick={{ fontSize: 12, fill: "#666666" }}
                     />
                     <YAxis
+                      width="auto"
                       tick={{ fontSize: 11, fill: "#666666" }}
                       tickFormatter={(v) =>
                         new Intl.NumberFormat("pt-BR", {

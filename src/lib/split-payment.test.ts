@@ -49,3 +49,11 @@ test("acréscimo por forma: meio centavo sobe, igual à API (sem erro de ponto f
   assert.equal(ruleAdjustment({ type: "none", value: 5, valueType: "percentage" }, 100), 0);
   assert.equal(ruleAdjustment(credit, 100), 5);
 });
+
+test("cupom: meio centavo sobe, igual à API", async () => {
+  const { couponDiscount } = await import("./split-payment.ts");
+  assert.equal(couponDiscount("percentage", 10, 10.55), 1.06); // 1,055 -> 1,06
+  assert.equal(couponDiscount("percentage", "10", 0), 0);
+  assert.equal(couponDiscount("fixed_value", 20, 15), 15);
+  assert.equal(couponDiscount("fixed_value", "5.00", 15), 5);
+});

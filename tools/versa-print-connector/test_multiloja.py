@@ -252,7 +252,8 @@ def test_config_persistence_saves_switches_and_clears_shop(tmp_path):
     assert saved["printer"] == "EPSON-TM"
 
 
-def test_connector_sends_x_shop_id_header_on_next_complete_and_fail(monkeypatch):
+def test_connector_sends_x_shop_id_header_on_next_complete_and_fail(tmp_path, monkeypatch):
+    monkeypatch.setattr(connector_app, "CONFIG_FILE", tmp_path / "config.json")
     events = queue.Queue()
     connector = connector_app.Connector(events, version="1.2.0", api_url="https://api.example.test")
     connector.token = "tok-123"
@@ -595,4 +596,123 @@ def test_app_single_shop_auto_selects_without_extra_friction(tmp_path, monkeypat
         assert app.settings_shop_selector is None
     finally:
         app.quit()
+
+
+def test_relogin_after_401_preserves_x_shop_id_and_accessible_shops(monkeypatch):
+    events = queue.Queue()
+    connector = connector_app.Connector(events, version="1.2.0", api_url="https://api.example.test")
+    connector.credentials = {"email": "joao@loja.com", "password": "secret"}
+    connector.token = "expired-tok"
+    connector.shop_id = 7
+    connector.shop_name = "Aldeota"
+    connector.accessible_shops = connector_app.extract_login_shops(_login_payload_multishop())["shops"]
+
+    seen = []
+
+    def fake_http(method, url, token=None, body=None, timeout=30, extra_headers=None, return_headers=False):
+        seen.append((method, url, token, dict(extra_headers or {})))
+        if url.endswith("/login"):
+            return 200, _login_payload_multishop()
+        if token == "expired-tok":
+            raise connector_app.ApiError("Seu acesso venceu.", 401)
+        return (200, {"status": "printed"}, {}) if return_headers else (200, {"status": "printed"})
+
+    monkeypatch.setattr(connector_app, "http", fake_http)
+    status, body = connector.request("PATCH", "/print_jobs/99/complete")
+    assert status == 200
+    assert body == {"status": "printed"}
+    assert connector.token == "jwt-master-token"
+    assert [s["id"] for s in connector.accessible_shops] == [4, 7]
+    # First attempt and post-relogin retry both sent X-Shop-Id: 7
+    assert seen[0][3]["X-Shop-Id"] == "7"
+    assert seen[1][1].endswith("/login")
+    assert seen[2][2] == "jwt-master-token"
+    assert seen[2][3]["X-Shop-Id"] == "7"
+
+
+def test_unconfirmed_print_retry_preserves_x_shop_id_and_skips_reprint_and_fail(tmp_path, monkeypatch):
+    monkeypatch.setattr(connector_app, "CONFIG_FILE", tmp_path / "config.json")
+    events = queue.Queue()
+    connector = connector_app.Connector(events, version="1.2.0", api_url="https://api.example.test")
+    connector.token = "tok-123"
+    connector.printer = "EPSON-TM"
+    connector.shop_id = 4
+    connector.shop_name = "Granja Lisboa"
+
+    calls = []
+    complete_attempts = 0
+
+    def fake_http(method, url, token=None, body=None, timeout=30, extra_headers=None, return_headers=False):
+        nonlocal complete_attempts
+        calls.append((method, url, dict(extra_headers or {})))
+        if method == "GET":
+            return 200, _sample_job(808), {}
+        if url.endswith("/complete"):
+            complete_attempts += 1
+            if complete_attempts == 1:
+                raise connector_app.ApiError("Sem internet ou servidor fora do ar.")
+            return 200, {"status": "printed"}
+        raise AssertionError(f"Unexpected call (must not /fail after paper printed): {method} {url}")
+
+    paper = mock.Mock()
+    monkeypatch.setattr(connector_app, "http", fake_http)
+    monkeypatch.setattr(connector_app, "print_raw", paper)
+
+    state = {"offline": False}
+    assert connector.poll_once(state=state) == "error"
+    assert state["offline"] is True
+    assert paper.call_count == 1
+    assert connector_app.load_printed_ids() == {808}
+    assert not any(url.endswith("/fail") for _, url, _ in calls)
+
+    # Next poll recovers online, skips re-printing, and confirms with X-Shop-Id: 4
+    assert connector.poll_once(state=state) == "printed"
+    assert state["offline"] is False
+    assert paper.call_count == 1
+    assert connector_app.load_printed_ids() == set()
+    complete_headers = [hdrs for _, url, hdrs in calls if url.endswith("/complete")]
+    assert len(complete_headers) == 2
+    assert all(hdrs["X-Shop-Id"] == "4" for hdrs in complete_headers)
+
+
+def test_offline_status_updates_tray_and_dashboard_and_recovers_with_shop_name(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "config.json"
+    monkeypatch.setattr(connector_app, "CONFIG_FILE", cfg_path)
+    monkeypatch.setattr(connector_app, "list_printers", lambda: ["EPSON-TM-T20"])
+    monkeypatch.setattr(connector_app, "pystray", _FakePystray)
+    monkeypatch.setattr(connector_app.App, "check_for_updates", lambda self, silent=False: None)
+    monkeypatch.setattr(connector_app.App, "scheduled_update_check", lambda self: None)
+    monkeypatch.setattr(connector_app.Connector, "_sync_worker", lambda self, restart=False: None)
+
+    app = connector_app.App(start_in_background=False)
+    try:
+        app.root.withdraw()
+        app.tray_icon = _FakeTrayIcon("VersaPrintConnector", None, "VersaDelivery · Impressão", app.build_tray_menu())
+        session = connector_app.extract_login_shops(_login_payload_single_shop())
+        resolution = connector_app.resolve_shop_selection(session["shops"])
+        app.printer.set("EPSON-TM-T20")
+        app.connector.printer = "EPSON-TM-T20"
+
+        app.events.put(("login_success", {"automatic": False, "session": session, "resolution": resolution}))
+        app.process_events()
+        assert app.tray_icon.title == "VersaDelivery · Conectado — Unidade Centro"
+
+        # Goes offline
+        app.events.put(("status", {"text": connector_app.OFFLINE_STATUS, "offline": True, "shop_id": 9, "shop_name": "Unidade Centro"}))
+        app.process_events()
+        assert app.offline is True
+        assert app.dashboard_status.cget("text") == connector_app.OFFLINE_STATUS
+        assert app.dashboard_dot.cget("text") == "○"
+        assert app.tray_icon.title == "VersaDelivery · Sem conexão — Unidade Centro"
+
+        # Recovers online
+        app.events.put(("status", {"text": "Conectado — Unidade Centro", "offline": False, "shop_id": 9, "shop_name": "Unidade Centro"}))
+        app.process_events()
+        assert app.offline is False
+        assert app.dashboard_status.cget("text") == "Conectado — Unidade Centro"
+        assert app.dashboard_dot.cget("text") == "●"
+        assert app.tray_icon.title == "VersaDelivery · Conectado — Unidade Centro"
+    finally:
+        app.quit()
+
 

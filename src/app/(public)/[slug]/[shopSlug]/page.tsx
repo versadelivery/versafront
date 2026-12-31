@@ -10,6 +10,9 @@ import PublicLoading from '@/components/public-loading';
 
 export const dynamic = 'force-dynamic';
 
+// Slug de grupo ou loja nunca tem ponto: é arquivo que não existe, não consultar a API
+const isFileRequest = (segment: string) => segment.includes('.');
+
 interface Props {
   params: Promise<{
     slug: string;
@@ -19,6 +22,7 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, shopSlug } = await params;
+  if (isFileRequest(slug) || isFileRequest(shopSlug)) notFound();
   const result = await fetchGroupShopServer(slug, shopSlug);
 
   if (result.status === 'unavailable') {
@@ -62,6 +66,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function GroupShopCatalogPage({ params }: Props) {
   const { slug, shopSlug } = await params;
+  if (isFileRequest(slug) || isFileRequest(shopSlug)) notFound();
   const result = await fetchGroupShopServer(slug, shopSlug);
 
   if (result.status === 'unavailable') {

@@ -52,13 +52,8 @@ import { SaveActions, useSaveBar } from "@/components/admin/save-bar";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatCurrencyInput, formatCurrencyValue as formatApiValue, parseCurrencyInput, parseOptionalCurrencyInput } from "@/utils/format-price";
 import { StoreLocation, StoreLocationPicker } from "./components/store-location-picker";
-import {
-  DistanceTiersEditor,
-  TierDraft,
-  draftsToTiers,
-  tiersToDrafts,
-  validateDrafts,
-} from "./components/distance-tiers-editor";
+import { DistanceTiersEditor } from "./components/distance-tiers-editor";
+import { TierDraft, draftsToTiers, tiersToDrafts, validateDrafts } from "@/lib/delivery-distance-tiers";
 
 type Neighborhood = {
   id: string;
@@ -67,6 +62,9 @@ type Neighborhood = {
   hasFreeDelivery: boolean;
   freeDeliveryThreshold: number;
 };
+
+// Distância com vírgula, como se escreve aqui; ao salvar, vírgula e ponto valem o mesmo
+const formatDistance = (km: number | null) => (km !== null ? String(km).replace(".", ",") : "");
 
 export default function DeliverySettingsPage() {
   const {
@@ -150,9 +148,7 @@ export default function DeliverySettingsPage() {
         address: deliveryConfig.location_address || "",
       });
       setTierDrafts(tiersToDrafts(deliveryConfig.distanceTiers));
-      setMaxDeliveryDistance(
-        deliveryConfig.max_delivery_distance_km !== null ? String(deliveryConfig.max_delivery_distance_km) : ""
-      );
+      setMaxDeliveryDistance(formatDistance(deliveryConfig.max_delivery_distance_km));
       setLoadTick((t) => t + 1);
     }
   }, [deliveryConfig]);
@@ -367,9 +363,7 @@ export default function DeliverySettingsPage() {
         address: deliveryConfig.location_address || "",
       });
       setTierDrafts(tiersToDrafts(deliveryConfig.distanceTiers));
-      setMaxDeliveryDistance(
-        deliveryConfig.max_delivery_distance_km !== null ? String(deliveryConfig.max_delivery_distance_km) : ""
-      );
+      setMaxDeliveryDistance(formatDistance(deliveryConfig.max_delivery_distance_km));
     }
     setErrors({});
   };

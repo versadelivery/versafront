@@ -50,7 +50,7 @@ export interface TableSessionAttributes {
   duration_minutes: number;
   table_number: number;
   table_label: string | null;
-  opened_by_name: string;
+  opened_by_name: string | null;
   closed_by_name: string | null;
   orders_total: string;
   orders_count: number;

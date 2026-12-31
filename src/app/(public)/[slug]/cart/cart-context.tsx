@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useState, useMemo, useCallback, ReactNode, useEffect, useRef } from 'react'
+import { createContext, useContext, useState, useMemo, useCallback, ReactNode, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import { CatalogItem } from '../types'
 import { isSameCartLine } from '@/lib/cart-line'
@@ -10,6 +10,7 @@ import {
   readScopedCart,
   writeScopedCart,
 } from '@/lib/store-path'
+import { useHydrated } from '@/hooks/use-hydrated'
 
 interface CartItem extends CatalogItem {
   cartId: string
@@ -55,31 +56,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [groupSlug, effectiveShopSlug]
   )
 
-  // Impede sobrescrever o carrinho da nova loja com os itens antigos durante a troca de rota
-  const loadedKeyRef = useRef<string | null>(null)
+  // Começa vazio: a página é montada no servidor, que não tem o carrinho salvo, e a primeira pintura
+  // do navegador precisa ser igual à dele. `loadedKey` também evita sobrescrever o carrinho de uma
+  // nova loja com os itens da loja anterior durante a troca de rota.
+  const [items, setItems] = useState<CartItem[]>([])
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
-  const [items, setItems] = useState<CartItem[]>(() => {
-    if (typeof window !== 'undefined' && groupSlug) {
-      loadedKeyRef.current = cartStorageKey(groupSlug, effectiveShopSlug)
-      return migrateCartIds(readScopedCart<CartItem>(groupSlug, effectiveShopSlug))
-    }
-    return []
-  })
-
-  // Carregar carrinho sempre que (groupSlug, effectiveShopSlug) mudar ou quando outro componente limpar o carrinho
+  // Carregar carrinho depois de montar, quando (groupSlug, effectiveShopSlug) mudar ou quando outro componente limpar
   useEffect(() => {
     if (typeof window === 'undefined') return
 
     const loadCurrent = () => {
       if (!groupSlug) {
-        loadedKeyRef.current = null
         setItems([])
+        setLoadedKey(null)
         return
       }
       const nextKey = cartStorageKey(groupSlug, effectiveShopSlug)
       const cartData = migrateCartIds(readScopedCart<CartItem>(groupSlug, effectiveShopSlug))
-      loadedKeyRef.current = nextKey
       setItems(cartData)
+      setLoadedKey(nextKey)
     }
 
     loadCurrent()
@@ -87,11 +83,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('cart-updated', loadCurrent)
   }, [groupSlug, effectiveShopSlug])
 
-  // Persistir apenas quando o estado atual pertence à chave atualmente carregada
+  // Só grava depois de ler o carrinho desta chave, senão o vazio inicial ou itens antigos sobrescreveriam o salvo
   useEffect(() => {
-    if (!currentCartKey || loadedKeyRef.current !== currentCartKey) return
+    if (!currentCartKey || loadedKey !== currentCartKey) return
     writeScopedCart(groupSlug, effectiveShopSlug, items)
-  }, [items, currentCartKey, groupSlug, effectiveShopSlug])
+  }, [items, currentCartKey, loadedKey, groupSlug, effectiveShopSlug])
 
   const totalItems = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
@@ -225,8 +221,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
 export function useCart() {
   const context = useContext(CartContext)
+  const hydrated = useHydrated()
   if (context === undefined) {
     throw new Error('useCart must be used within a CartProvider')
   }
-  return context
+  // O servidor não tem o carrinho salvo: a primeira pintura mostra o mesmo que ele
+  return hydrated ? context : { ...context, items: [], totalItems: 0, totalPrice: 0 }
 }
