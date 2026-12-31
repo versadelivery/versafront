@@ -10,7 +10,6 @@ import {
   ArrowLeft,
   ArrowUp,
   Building2,
-  CheckCircle2,
   Copy,
   ExternalLink,
   FileEdit,
@@ -586,12 +585,6 @@ export default function BranchesPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-gray-900">{s.name}</span>
                             <BranchStatusBadge shop={s} />
-                            {isActive && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                                <CheckCircle2 className="h-3 w-3" />
-                                Em uso agora
-                              </span>
-                            )}
                             {s.needs_review && s.status !== "archived" && (
                               <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                                 <AlertTriangle className="h-3 w-3" />
