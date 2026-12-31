@@ -14,6 +14,12 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { formatCurrency } from "@/lib/utils"
 import { useCart } from "@/app/(public)/[slug]/cart/cart-context"
+import {
+  clearGroupCarts,
+  setLastShopForGroup,
+  storePath,
+  writeScopedCart,
+} from "@/lib/store-path"
 import type { OrderValidation } from "@/lib/reorder-utils"
 import type { CustomerOrder } from "@/types/order"
 
@@ -23,6 +29,9 @@ interface ReorderModalProps {
   order: CustomerOrder
   validation: OrderValidation
   shopSlug: string
+  groupSlug?: string
+  isMultiShop?: boolean
+  checkoutPath?: string
   accentColor?: string | null
 }
 
@@ -32,25 +41,58 @@ export function ReorderModal({
   order,
   validation,
   shopSlug,
+  groupSlug,
+  isMultiShop = false,
+  checkoutPath,
   accentColor,
 }: ReorderModalProps) {
   const router = useRouter()
-  const { clearCart, addItem } = useCart()
+  const { clearCart, addItem, getCurrentShopSlug, getCurrentGroupSlug } = useCart()
   const [isConfirming, setIsConfirming] = useState(false)
   const { validatedItems, allAvailable, cartItems } = validation
 
   const handleConfirm = () => {
     setIsConfirming(true)
 
-    // Atualiza o estado do CartContext (não só o localStorage)
-    clearCart()
-    cartItems.forEach((item) => addItem(item))
+    const orderShopAttrs = (order.attributes.shop?.data?.attributes ?? {}) as any
+    const effectiveGroupSlug = groupSlug || orderShopAttrs.group_slug || getCurrentGroupSlug() || shopSlug
+    const effectiveMultiShop =
+      isMultiShop ||
+      Boolean(orderShopAttrs.is_multishop) ||
+      Number(orderShopAttrs.published_shops_count ?? 0) > 1
+    const targetShopSlug = shopSlug || orderShopAttrs.slug || effectiveGroupSlug
+    const targetCheckoutPath =
+      checkoutPath ?? storePath(effectiveGroupSlug, targetShopSlug, effectiveMultiShop, "conferir")
+
+    const currentGroup = getCurrentGroupSlug()
+    const currentShop = getCurrentShopSlug()
+    const isSameActiveCart =
+      effectiveGroupSlug === currentGroup &&
+      (targetShopSlug === currentShop || (!effectiveMultiShop && effectiveGroupSlug === currentShop))
+
+    if (isSameActiveCart) {
+      // Atualiza o estado do CartContext (não só o localStorage)
+      clearCart()
+      cartItems.forEach((item) => addItem(item))
+    } else if (effectiveGroupSlug) {
+      clearGroupCarts(effectiveGroupSlug)
+      writeScopedCart(effectiveGroupSlug, effectiveMultiShop ? targetShopSlug : effectiveGroupSlug, cartItems)
+      if (effectiveMultiShop) {
+        setLastShopForGroup(effectiveGroupSlug, targetShopSlug)
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("cart-updated"))
+      }
+    } else {
+      clearCart()
+      cartItems.forEach((item) => addItem(item))
+    }
 
     toast.success(
       `${cartItems.length} ${cartItems.length === 1 ? "item adicionado" : "itens adicionados"} ao carrinho!`,
     )
     onClose()
-    router.push(`/${shopSlug}/conferir`)
+    router.push(targetCheckoutPath)
   }
 
   const total = parseFloat(order.attributes.total_items_price ?? "0")

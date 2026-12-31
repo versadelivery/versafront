@@ -32,6 +32,7 @@ function AuthForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect') || '';
+  const groupSlugParam = searchParams.get('group_slug') || searchParams.get('group') || '';
   const { formatPhone, getUnmaskedValue } = usePhoneMask();
 
   // Redirecionar se já estiver logado
@@ -58,14 +59,19 @@ function AuthForm() {
 
   const onSubmit = async (data: LoginFormData | RegisterFormData) => {
     if (mode === "login") {
-      login({ email: data.email, password: data.password });
+      login({
+        email: data.email,
+        password: data.password,
+        ...(groupSlugParam ? { group_slug: groupSlugParam } : {}),
+      });
     } else {
       const registerData = data as RegisterFormData;
-      register({ 
-        name: registerData.name, 
-        email: registerData.email, 
+      register({
+        name: registerData.name,
+        email: registerData.email,
         password: registerData.password,
-        cellphone: getUnmaskedValue(registerData.cellphone)
+        cellphone: getUnmaskedValue(registerData.cellphone),
+        ...(groupSlugParam ? { group_slug: groupSlugParam } : {}),
       });
     }
   };

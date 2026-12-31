@@ -4,8 +4,21 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { AdminDashboardCard } from "@/components/admin/card";
 import { settingsCards } from "./utils";
+import { useAuth } from "@/hooks/use-auth";
+import { useActiveShop } from "@/contexts/active-shop-context";
+import { hasPermission, isMaster as checkIsMaster } from "@/lib/permissions";
 
 export default function SettingsPage() {
+  const { user } = useAuth();
+  const { activeShopId } = useActiveShop();
+  const master = checkIsMaster(user);
+
+  const visibleCards = settingsCards.filter((card) => {
+    if (card.masterOnly && !master) return false;
+    if (card.permission && !hasPermission(user, card.permission, activeShopId)) return false;
+    return true;
+  });
+
   return (
     <div className="min-h-screen bg-[#FAF9F7]">
       {/* Header admin padrao */}
@@ -30,7 +43,7 @@ export default function SettingsPage() {
       {/* Conteudo */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div className="grid sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {settingsCards.map((card, index) => (
+          {visibleCards.map((card, index) => (
             <AdminDashboardCard key={index} actionIcon="settings" {...card} />
           ))}
         </div>

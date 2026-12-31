@@ -4,6 +4,12 @@ import { createContext, useContext, useState, useMemo, useCallback, ReactNode, u
 import { useParams } from 'next/navigation'
 import { CatalogItem } from '../types'
 import { isSameCartLine } from '@/lib/cart-line'
+import {
+  cartStorageKey,
+  clearGroupCarts,
+  readScopedCart,
+  writeScopedCart,
+} from '@/lib/store-path'
 import { useHydrated } from '@/hooks/use-hydrated'
 
 interface CartItem extends CatalogItem {
@@ -26,39 +32,62 @@ interface CartContextType {
   removeItem: (id: string) => void
   updateItemQuantity: (id: string, quantity: number) => void
   clearCart: () => void
+  clearGroupCart: (groupSlugOverride?: string) => void
   clearAllCarts: () => void
   getCurrentShopSlug: () => string
+  getCurrentGroupSlug: () => string
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined)
 
+function migrateCartIds(cartItems: CartItem[]): CartItem[] {
+  return cartItems.map(item =>
+    item.cartId ? item : { ...item, cartId: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}` }
+  )
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const params = useParams()
-  const slug = params.slug as string
-
-  const migrateCartIds = (cartItems: CartItem[]) =>
-    cartItems.map(item => item.cartId ? item : { ...item, cartId: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}` })
+  const groupSlug = typeof params?.slug === 'string' ? params.slug : ''
+  const routeShopSlug = typeof params?.shopSlug === 'string' ? params.shopSlug : ''
+  const effectiveShopSlug = routeShopSlug || groupSlug
+  const currentCartKey = useMemo(
+    () => (groupSlug ? cartStorageKey(groupSlug, effectiveShopSlug) : ''),
+    [groupSlug, effectiveShopSlug]
+  )
 
   // Começa vazio: a página é montada no servidor, que não tem o carrinho salvo, e a primeira pintura
-  // do navegador precisa ser igual à dele
+  // do navegador precisa ser igual à dele. `loadedKey` também evita sobrescrever o carrinho de uma
+  // nova loja com os itens da loja anterior durante a troca de rota.
   const [items, setItems] = useState<CartItem[]>([])
-  const [loadedSlug, setLoadedSlug] = useState<string | null>(null)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
-  // Ler o carrinho salvo depois de montar e quando o slug mudar
+  // Carregar carrinho depois de montar, quando (groupSlug, effectiveShopSlug) mudar ou quando outro componente limpar
   useEffect(() => {
-    if (slug) {
-      const savedCart = localStorage.getItem(`cart_${slug}`)
-      setItems(savedCart ? migrateCartIds(JSON.parse(savedCart)) : [])
-      setLoadedSlug(slug)
-    }
-  }, [slug])
+    if (typeof window === 'undefined') return
 
-  // Só grava depois de ler o carrinho deste slug, senão o vazio inicial apagaria o salvo
-  useEffect(() => {
-    if (slug && loadedSlug === slug) {
-      localStorage.setItem(`cart_${slug}`, JSON.stringify(items))
+    const loadCurrent = () => {
+      if (!groupSlug) {
+        setItems([])
+        setLoadedKey(null)
+        return
+      }
+      const nextKey = cartStorageKey(groupSlug, effectiveShopSlug)
+      const cartData = migrateCartIds(readScopedCart<CartItem>(groupSlug, effectiveShopSlug))
+      setItems(cartData)
+      setLoadedKey(nextKey)
     }
-  }, [items, slug, loadedSlug])
+
+    loadCurrent()
+    window.addEventListener('cart-updated', loadCurrent)
+    return () => window.removeEventListener('cart-updated', loadCurrent)
+  }, [groupSlug, effectiveShopSlug])
+
+  // Só grava depois de ler o carrinho desta chave, senão o vazio inicial ou itens antigos sobrescreveriam o salvo
+  useEffect(() => {
+    if (!currentCartKey || loadedKey !== currentCartKey) return
+    writeScopedCart(groupSlug, effectiveShopSlug, items)
+  }, [items, currentCartKey, loadedKey, groupSlug, effectiveShopSlug])
 
   const totalItems = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
@@ -69,7 +98,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [items]
   )
 
-  const generateCartId = () => typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+  const generateCartId = () =>
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 
   const addItem = useCallback((newItem: CartItem) => {
     setItems(prevItems => {
@@ -79,7 +111,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         updatedItems[existingItemIndex] = {
           ...updatedItems[existingItemIndex],
           quantity: updatedItems[existingItemIndex].quantity + newItem.quantity,
-          totalPrice: updatedItems[existingItemIndex].totalPrice + newItem.totalPrice
+          totalPrice: updatedItems[existingItemIndex].totalPrice + newItem.totalPrice,
         }
         return updatedItems
       }
@@ -90,7 +122,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const removeItem = useCallback((cartId: string) => {
     setItems(prevItems => {
-      // Tenta remover por cartId primeiro; fallback para id (compatibilidade com itens antigos)
       const byCartId = prevItems.filter(item => item.cartId !== cartId)
       if (byCartId.length < prevItems.length) return byCartId
       return prevItems.filter(item => item.id !== cartId)
@@ -102,11 +133,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
     setItems(prevItems =>
       prevItems.map(item =>
-        (item.cartId === cartId || item.id === cartId)
+        item.cartId === cartId || item.id === cartId
           ? {
               ...item,
               quantity,
-              totalPrice: (item.totalPrice / item.quantity) * quantity
+              totalPrice: (item.totalPrice / item.quantity) * quantity,
             }
           : item
       )
@@ -115,7 +146,25 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = useCallback(() => {
     setItems([])
-  }, [])
+    if (groupSlug) {
+      writeScopedCart(groupSlug, effectiveShopSlug, [])
+    }
+  }, [groupSlug, effectiveShopSlug])
+
+  const clearGroupCart = useCallback(
+    (groupSlugOverride?: string) => {
+      const targetGroup = groupSlugOverride || groupSlug
+      if (!targetGroup) return
+      clearGroupCarts(targetGroup)
+      if (targetGroup === groupSlug) {
+        setItems([])
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('cart-updated'))
+      }
+    },
+    [groupSlug]
+  )
 
   const clearAllCarts = useCallback(() => {
     if (typeof window !== 'undefined') {
@@ -126,30 +175,48 @@ export function CartProvider({ children }: { children: ReactNode }) {
         }
       })
       setItems([])
+      window.dispatchEvent(new Event('cart-updated'))
     }
   }, [])
 
   const getCurrentShopSlug = useCallback(() => {
-    return slug || ''
-  }, [slug])
+    return effectiveShopSlug || ''
+  }, [effectiveShopSlug])
 
-  const value = useMemo(() => ({
-    items,
-    totalItems,
-    totalPrice,
-    addItem,
-    removeItem,
-    updateItemQuantity,
-    clearCart,
-    clearAllCarts,
-    getCurrentShopSlug
-  }), [items, totalItems, totalPrice, addItem, removeItem, updateItemQuantity, clearCart, clearAllCarts, getCurrentShopSlug])
+  const getCurrentGroupSlug = useCallback(() => {
+    return groupSlug || ''
+  }, [groupSlug])
 
-  return (
-    <CartContext.Provider value={value}>
-      {children}
-    </CartContext.Provider>
+  const value = useMemo(
+    () => ({
+      items,
+      totalItems,
+      totalPrice,
+      addItem,
+      removeItem,
+      updateItemQuantity,
+      clearCart,
+      clearGroupCart,
+      clearAllCarts,
+      getCurrentShopSlug,
+      getCurrentGroupSlug,
+    }),
+    [
+      items,
+      totalItems,
+      totalPrice,
+      addItem,
+      removeItem,
+      updateItemQuantity,
+      clearCart,
+      clearGroupCart,
+      clearAllCarts,
+      getCurrentShopSlug,
+      getCurrentGroupSlug,
+    ]
   )
+
+  return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
 
 export function useCart() {

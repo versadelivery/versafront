@@ -29,6 +29,7 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect') || '';
+  const groupSlugParam = searchParams.get('group_slug') || searchParams.get('group') || '';
   const { formatPhone, getUnmaskedValue } = usePhoneMask();
 
   useEffect(() => {
@@ -54,7 +55,8 @@ function RegisterForm() {
       name: data.name,
       email: data.email,
       password: data.password,
-      cellphone: getUnmaskedValue(data.cellphone)
+      cellphone: getUnmaskedValue(data.cellphone),
+      ...(groupSlugParam ? { group_slug: groupSlugParam } : {}),
     });
   };
 
@@ -208,7 +210,13 @@ function RegisterForm() {
           <p className="text-center text-base text-muted-foreground">
             Já tem uma conta?{' '}
             <Link
-              href={`/auth/login${redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`}
+              href={`/auth/login${(() => {
+                const q = new URLSearchParams();
+                if (redirectTo) q.set('redirect', redirectTo);
+                if (groupSlugParam) q.set('group_slug', groupSlugParam);
+                const str = q.toString();
+                return str ? `?${str}` : '';
+              })()}`}
               className="font-semibold text-primary hover:text-primary/90 transition-colors"
             >
               Entre

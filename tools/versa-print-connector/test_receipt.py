@@ -392,3 +392,86 @@ def test_large_wins_over_small_on_the_item_line():
     job["receipt_options"]["blocks"]["item_quantity_unit"] = {"font_size": "large"}
     line = next(l for l in build_receipt_lines(job, 384) if any("X-Burger" in s["text"] for s in l.get("segments", [])))
     assert line["font_size"] == "large"
+
+
+def test_production_via_omits_shop_name_for_single_shop_indicators():
+    for overrides in (
+        {},
+        {"is_multishop": False, "published_shops_count": 1},
+        {"shop": {"name": "Bistrô da Praça", "published_shops_count": 1}},
+    ):
+        job = {"receipt_mode": "summary", "order": sample_order(**overrides)}
+        text = plain_text_receipt(job, paper_width=576)
+        assert "Bistrô da Praça" not in text
+
+
+@pytest.mark.parametrize(
+    "order_overrides",
+    [
+        {"is_multishop": True},
+        {"published_shops_count": 2},
+        {"published_shops_count": "3"},
+        {
+            "shop": {
+                "data": {
+                    "id": "4",
+                    "type": "reduced_shop",
+                    "attributes": {
+                        "name": "Bistrô da Praça — Granja Lisboa",
+                        "published_shops_count": 2,
+                    },
+                }
+            }
+        },
+    ],
+)
+def test_production_via_shows_shop_name_for_multishop_orders(order_overrides):
+    expected_name = (
+        "Bistrô da Praça — Granja Lisboa"
+        if "shop" in order_overrides
+        else "Bistrô da Praça"
+    )
+    job = {
+        "receipt_mode": "summary",
+        # Server sends default summary blocks where shop_name.enabled is False
+        "receipt_options": {"blocks": {"shop_name": {"enabled": False, "bold": True, "centered": True}}},
+        "order": sample_order(**order_overrides),
+    }
+    lines = build_receipt_lines(job, paper_width=576)
+    text = plain_text_receipt(job, paper_width=576)
+
+    assert expected_name in text.splitlines()[0]
+    assert lines[0]["bold"] is True
+    assert lines[0]["centered"] is True
+    # Production via still hides client-only fields
+    assert "(11) 99999-1234" not in text
+    assert "Pagamento:" not in text
+
+
+def test_client_via_shows_shop_name_for_multishop_jsonapi_order():
+    job = {
+        "receipt_mode": "complete",
+        "order": {
+            "data": {
+                "id": "2048",
+                "type": "order",
+                "attributes": {
+                    **sample_order(is_multishop=True, published_shops_count=2),
+                    "shop": {
+                        "data": {
+                            "id": "7",
+                            "type": "reduced_shop",
+                            "attributes": {
+                                "name": "Casa do Sertanejo — Aldeota",
+                                "address": "Av. Santos Dumont, 500",
+                                "document": "12.345.678/0001-90",
+                                "published_shops_count": 2,
+                            },
+                        }
+                    },
+                },
+            }
+        },
+    }
+    text = plain_text_receipt(job, paper_width=576)
+    assert "Casa do Sertanejo — Aldeota" in text.splitlines()[0]

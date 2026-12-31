@@ -27,6 +27,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect') || '';
+  const groupSlugParam = searchParams.get('group_slug') || searchParams.get('group') || '';
 
   useEffect(() => {
     if (client) {
@@ -45,7 +46,11 @@ function LoginForm() {
   });
 
   const onSubmit = async (data: LoginFormData) => {
-    login({ email: data.email, password: data.password });
+    login({
+      email: data.email,
+      password: data.password,
+      ...(groupSlugParam ? { group_slug: groupSlugParam } : {}),
+    });
   };
 
   const handleGoBack = () => {
@@ -140,7 +145,13 @@ function LoginForm() {
           <p className="text-center text-base text-muted-foreground">
             Não tem uma conta?{' '}
             <Link
-              href={`/auth/register${redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`}
+              href={`/auth/register${(() => {
+                const q = new URLSearchParams();
+                if (redirectTo) q.set('redirect', redirectTo);
+                if (groupSlugParam) q.set('group_slug', groupSlugParam);
+                const str = q.toString();
+                return str ? `?${str}` : '';
+              })()}`}
               className="font-semibold text-primary hover:text-primary/90 transition-colors"
             >
               Cadastre-se

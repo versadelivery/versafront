@@ -3,6 +3,14 @@ import { API_ENDPOINTS } from '@/api/routes'
 
 export type DeliveryOrderStatus = 'ready' | 'left_for_delivery' | 'delivered'
 
+export interface DeliveryOrderShop {
+  id: number
+  name: string
+  slug?: string | null
+  address?: string | null
+  cellphone?: string | null
+}
+
 export interface DeliveryOrder {
   id: string
   type: string
@@ -14,6 +22,7 @@ export interface DeliveryOrder {
     withdrawal: boolean
     created_at: string
     left_for_delivery_at: string | null
+    shop?: DeliveryOrderShop | null
     customer: { name: string; cellphone: string }
     address: {
       data: {

@@ -150,19 +150,65 @@ export interface RegisterFormProps {
   errors: Partial<RegisterFormData>;
 }
 
-export interface UserData {
-  email: string;
+export type ShopStatusType = 'draft' | 'published' | 'paused' | 'archived';
+
+export interface ShopGroupSummary {
+  id: number;
+  slug: string;
   name: string;
+  status: string;
+  billing_delinquent: boolean;
+  delinquent_since?: string | null;
+  max_auto_shops?: number;
+  active_shops_count?: number;
+  published_shops_count?: number;
+}
+
+export interface AccessibleShop {
+  id: number;
+  slug: string;
+  name: string;
+  status: ShopStatusType | string;
+  approved: boolean;
+  blocked?: boolean;
+  address?: string | null;
+  cellphone?: string | null;
+  display_order?: number;
   role: string;
   permissions?: string[];
-  shop: {
+}
+
+export interface UserData {
+  id?: string | number;
+  email: string;
+  name: string;
+  phone?: string | null;
+  role: string;
+  is_master?: boolean;
+  active_shop_id?: number | null;
+  shop_ids?: number[];
+  permissions?: string[];
+  permission_profile?: string | null;
+  group?: ShopGroupSummary | null;
+  accessible_shops?: AccessibleShop[];
+  shop?: {
     id: string;
     type: string;
     attributes: {
+      id?: number;
+      group_id?: number;
+      group_slug?: string | null;
+      group_name?: string | null;
+      status?: ShopStatusType | string;
+      display_order?: number;
+      published_shops_count?: number;
+      is_multishop?: boolean;
+      billing_delinquent?: boolean;
       cellphone: string;
       name: string;
       slug: string;
+      address?: string | null;
       approved: boolean;
     };
-  };
+  } | null;
 }

@@ -9,7 +9,7 @@ import CategoryNavigation from './components/category-navigation';
 import ProductGrid from './components/product-grid';
 import ProductModal from './product-detail';
 import { normalizeItems } from './normalize-items';
-import { fetchShopBySlug } from './slug-service';
+import { fetchShopByGroupAndSlug } from './slug-service';
 import type { CatalogItem } from './types';
 import { useClient } from './client-context';
 import { loadAhoy } from '@/lib/ahoy';
@@ -20,9 +20,16 @@ import { hiddenCategoryIds } from './category-availability';
 import ReviewsSection from './components/reviews-section';
 import ReorderCardCatalog from './components/reorder-card-catalog';
 import Link from 'next/link';
-import { ShoppingCart } from 'lucide-react';
+import { ArrowLeftRight, PauseCircle, ShoppingCart } from 'lucide-react';
 import { useCart } from './cart/cart-context';
 import { formatPrice } from './format-price';
+import {
+  groupChooserPath,
+  isShopPausedAttributes,
+  resolveStoreRoute,
+  setLastShopForGroup,
+  storePath,
+} from '@/lib/store-path';
 
 interface ClientStoreContentProps {
   shop: ShopResponse;
@@ -33,14 +40,19 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams();
-  const slug = params.slug as string;
+  const groupSlugParam = typeof params?.slug === 'string' ? params.slug : '';
+  const shopSlugParam = typeof params?.shopSlug === 'string' ? params.shopSlug : undefined;
   const { totalItems, totalPrice } = useCart();
   const { setShop } = useClient();
 
+  const queryKey = shopSlugParam
+    ? ['shop', groupSlugParam, shopSlugParam]
+    : ['shop', groupSlugParam];
+
   // React Query com dado SSR como initialData, refetch automático em background
   const { data: queryShop } = useQuery({
-    queryKey: ['shop', slug],
-    queryFn: () => fetchShopBySlug(slug),
+    queryKey,
+    queryFn: () => fetchShopByGroupAndSlug(groupSlugParam, shopSlugParam),
     initialData: initialShop,
     initialDataUpdatedAt: 0,       // marca dado SSR como "velho" → refetch imediato
     staleTime: 0,                  // sempre stale → refetch em qualquer trigger
@@ -48,11 +60,21 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
     refetchOnWindowFocus: true,    // refetch ao voltar pra aba
   });
 
-  // O ShopStatusProvider (layout) pode criar a query ['shop', slug] antes desta página (slug vem do
-  // localStorage), e aí o initialData é ignorado e data chega undefined até o fetch terminar.
-  // Na primeira pintura vale o dado do servidor, mesmo que essa busca do navegador já tenha voltado
+  // O ShopStatusProvider (layout) pode criar a query antes desta página, e aí o initialData é ignorado.
+  // Na primeira pintura vale o dado do servidor, mesmo que essa busca do navegador já tenha voltado.
   const hydrated = useHydrated();
   const shop = (hydrated && queryShop) || initialShop;
+  const shopAttrs = (shop?.data?.attributes || {}) as any;
+
+  const route = useMemo(
+    () => resolveStoreRoute(params as any, shopAttrs),
+    [params, shopAttrs]
+  );
+
+  const isPaused = isShopPausedAttributes(shopAttrs);
+  const publishedShopsCount = Number(
+    shopAttrs.published_shops_count ?? shopAttrs.group?.published_shops_count ?? 1
+  );
 
   const [activeCategory, setActiveCategory] = useState('all');
 
@@ -70,16 +92,28 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
 
   // Sincronizar localStorage e contextos quando shop mudar
   useEffect(() => {
-    localStorage.removeItem("shop");
-    localStorage.setItem("shop", JSON.stringify(shop));
     setShop(shop);
-    window.dispatchEvent(new Event('shop-updated'));
-  }, [shop]);
+  }, [shop, setShop]);
+
+  // Lembrar última loja ativa no dispositivo para grupos multiloja (nunca grava loja pausada)
+  useEffect(() => {
+    if (route.isMultiShop && route.groupSlug && route.shopSlug && !isPaused) {
+      setLastShopForGroup(route.groupSlug, route.shopSlug);
+    }
+  }, [route.isMultiShop, route.groupSlug, route.shopSlug, isPaused]);
 
   useEffect(() => {
+    const groupId = shopAttrs.group_id ?? shopAttrs.group?.id;
     // Bloqueador de anúncio pode impedir o carregamento: a loja segue sem registrar a visita
-    loadAhoy().then((ahoy) => ahoy.track("catalog_view", { shop_id: shop.data.id })).catch(() => {});
-  }, [shop.data.id]);
+    loadAhoy()
+      .then((ahoy) =>
+        ahoy.track("catalog_view", {
+          shop_id: shop.data.id,
+          ...(groupId ? { group_id: groupId } : {}),
+        })
+      )
+      .catch(() => {});
+  }, [shop.data.id, shopAttrs.group_id, shopAttrs.group?.id]);
 
   const rawGroups: any = shop?.data.attributes.catalog_groups;
 
@@ -91,8 +125,6 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
 
   const today = todayDayKey();
 
-  // Categorias liberadas só em alguns dias: as de hoje aparecem, e os grupos das outras somem
-  // (não viram "Outros"), mesmo que todas as categorias estejam fora do ar hoje
   const rawCategories: any = shop?.data.attributes.catalog_categories;
   const allCategories: any[] = Array.isArray(rawCategories)
     ? rawCategories
@@ -161,24 +193,53 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
 
   const handleClearSearch = () => {
     setSearchInput('');
-    // searchQuery será limpo pelo useEffect após 350ms,
-    // mas zeramos imediatamente pra UX instantânea
     setSearchQuery('');
   };
 
-  const shopAttrs = shop?.data?.attributes || {};
   const bgColor = shopAttrs.background_color || '#FAF9F7';
   const groupColor = shopAttrs.group_color || null;
   const accentColor = shopAttrs.accent_color || null;
   const catalogLayout = shopAttrs.catalog_layout || 'list';
   const welcomeMessage = shopAttrs.welcome_message || '';
-  const hasBanner = shopAttrs.banner_active && shopAttrs.banner_text;
 
-  const bgTheme = useMemo(() => getTextColors(bgColor), [bgColor]);
   const groupTheme = useMemo(() => getTextColors(groupColor), [groupColor]);
+  const cartHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop, 'carrinho');
 
   return (
     <main className="min-h-screen pb-[calc(5rem+env(safe-area-inset-bottom))]" style={{ backgroundColor: bgColor }}>
+      {/* Aviso de loja pausada */}
+      {isPaused && (
+        <div
+          className="w-full bg-amber-50 border-b border-amber-200"
+          role="alert"
+          data-testid="shop-paused-banner"
+        >
+          <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-amber-900">
+              <PauseCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold">
+                  Esta loja está pausada no momento e não está recebendo novos pedidos.
+                </p>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  Você ainda pode consultar o cardápio{publishedShopsCount >= 1 ? ' ou escolher outra unidade disponível.' : '.'}
+                </p>
+              </div>
+            </div>
+
+            {publishedShopsCount >= 1 && route.groupSlug && (
+              <Link
+                href={groupChooserPath(route.groupSlug, true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold px-4 py-2 transition-colors flex-shrink-0"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+                Escolher outra loja
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Sticky search + nav bar */}
       <div
         className="sticky z-40 w-full bg-white border-b border-[#E5E2DD]"
@@ -203,9 +264,11 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       </div>
 
       {/* Card de repetir pedido, logo abaixo da nav, sem padding grande */}
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3">
-        <ReorderCardCatalog accentColor={accentColor} />
-      </div>
+      {!isPaused && (
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+          <ReorderCardCatalog accentColor={accentColor} />
+        </div>
+      )}
 
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* Welcome message */}
@@ -222,7 +285,7 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
           </div>
         )}
 
-        <ReviewsSection slug={slug} accentColor={accentColor} />
+        <ReviewsSection slug={route.shopSlug} shopId={shop.data.id} accentColor={accentColor} />
 
         <ProductGrid
           categories={displayGroups}
@@ -236,10 +299,10 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       </div>
 
       {/* Barra do carrinho (mobile): fixa acima dos comandos nativos do celular */}
-      {totalItems > 0 && (
+      {totalItems > 0 && !isPaused && (
         <div className="md:hidden fixed inset-x-0 bottom-0 z-30 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-white via-white/95 to-transparent">
           <Link
-            href={`/${slug}/carrinho`}
+            href={cartHref}
             className="flex items-center justify-between gap-3 rounded-xl bg-primary px-4 py-3 text-white shadow-lg"
           >
             <span className="flex items-center gap-2 text-sm font-medium">

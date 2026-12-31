@@ -19,6 +19,7 @@ import { hiddenCategoryIds } from '../category-availability'
 import { todayDayKey } from '@/lib/day-key';
 import { useShopBySlug } from '../use-slug'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { isShopPausedAttributes, resolveStoreRoute, storePath } from '@/lib/store-path'
 
 interface CartItem extends CatalogItem {
   quantity: number
@@ -39,14 +40,17 @@ export function CartDrawer() {
     updateItemQuantity,
     clearCart
   } = useCart()
-  const { isOpen: isShopOpen, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
-  const isShopClosed = !isShopOpen && !canSchedule && !shopStatusLoading
+  const { isOpen: isShopOpen, isPaused: contextPaused, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
   const params = useParams()
-  const slug = params.slug as string
+  const groupSlugParam = typeof params?.slug === 'string' ? params.slug : ''
+  const shopSlugParam = typeof params?.shopSlug === 'string' ? params.shopSlug : undefined
   // Disponibilidade vem da loja atual (API), não do retrato único no localStorage
-  const { data: freshShop } = useShopBySlug(slug)
+  const { data: freshShop } = useShopBySlug(groupSlugParam, shopSlugParam)
+  const route = resolveStoreRoute(params as any, freshShop?.data?.attributes as any)
+  const isShopPaused = contextPaused || isShopPausedAttributes(freshShop?.data?.attributes as any)
+  const isShopClosed = !isShopPaused && !isShopOpen && !canSchedule && !shopStatusLoading
 
   // Construir set de IDs disponíveis (ativo + grupo ativo + dia da semana)
   const availableItemIds = useMemo(() => {
@@ -81,12 +85,13 @@ export function CartDrawer() {
   const hasUnavailableItems = items.some(item => isItemUnavailable(item))
 
   const handleCheckout = () => {
+    if (isShopPaused) return
     if (!isShopOpen && !canSchedule) return
     if (hasUnavailableItems) {
       toast.error('Remova os itens indisponíveis antes de continuar.')
       return
     }
-    router.push(`/${slug}/conferir`)
+    router.push(storePath(route.groupSlug, route.shopSlug, route.isMultiShop, 'conferir'))
   }
 
   const getPrepareMethodName = (item: CartItem) => {
@@ -345,6 +350,15 @@ export function CartDrawer() {
                   <span className="font-bold">{formatPrice(totalPrice)}</span>
                 </div>
                 
+                {isShopPaused && (
+                  <Alert className="mb-4 border-amber-200 bg-amber-50">
+                    <Clock className="h-4 w-4 text-amber-600" />
+                    <AlertDescription className="text-amber-800">
+                      Esta loja está pausada no momento e não está recebendo novos pedidos.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 {isShopClosed && (
                   <Alert className="mb-4 border-amber-200 bg-amber-50">
                     <Clock className="h-4 w-4 text-amber-600" />
@@ -365,9 +379,9 @@ export function CartDrawer() {
                   <Button
                     className="flex-1"
                     onClick={handleCheckout}
-                    disabled={isShopClosed || shopStatusLoading || hasUnavailableItems}
+                    disabled={isShopPaused || isShopClosed || shopStatusLoading || hasUnavailableItems}
                   >
-                    {isShopClosed ? 'Loja Fechada' : hasUnavailableItems ? 'Remova itens indisponíveis' : 'Finalizar Compra'}
+                    {isShopPaused ? 'Loja Pausada' : isShopClosed ? 'Loja Fechada' : hasUnavailableItems ? 'Remova itens indisponíveis' : 'Finalizar Compra'}
                   </Button>
                 </div>
               </div>

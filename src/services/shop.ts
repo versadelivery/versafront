@@ -2,6 +2,16 @@ import api from "@/api/config";
 import type { BillingTier } from "@/services/billing-tiers";
 
 export interface ShopAttributes {
+  id?: number;
+  group_id?: number;
+  group_slug?: string | null;
+  group_name?: string | null;
+  status?: 'draft' | 'published' | 'paused' | 'archived' | string;
+  display_order?: number;
+  published_shops_count?: number;
+  is_multishop?: boolean;
+  billing_delinquent?: boolean;
+  approved?: boolean;
   cellphone: string;
   name: string;
   slug: string;

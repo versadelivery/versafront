@@ -2,6 +2,7 @@
 
 import { acceptsScheduling } from '@/lib/scheduling'
 import { useState, useMemo, useEffect } from "react"
+import { useParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { RotateCcw, AlertTriangle, ArrowRight, Clock } from "lucide-react"
 import { getOrdersByPhone } from "@/services/order-service"
@@ -10,6 +11,7 @@ import { formatPrice } from "../format-price"
 import { getTextColors } from "../theme-utils"
 import { validateOrder } from "@/lib/reorder-utils"
 import { ReorderModal } from "@/components/reorder/reorder-modal"
+import { isShopPausedAttributes, resolveStoreRoute, storePath } from "@/lib/store-path"
 import type { CustomerOrder } from "@/types/order"
 
 interface ReorderCardCatalogProps {
@@ -29,21 +31,25 @@ function getPhone(): string | null {
 
 export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogProps) {
   const { shop } = useClient()
+  const params = useParams()
   const [modalOpen, setModalOpen] = useState(false)
 
   const shopId = shop?.data?.id
-  const shopSlug = shop?.data?.attributes?.slug
+  const shopAttrs = (shop?.data?.attributes ?? null) as any
+  const route = resolveStoreRoute(params as any, shopAttrs)
+  const shopSlug = route.shopSlug
+  const isShopPaused = isShopPausedAttributes(shopAttrs)
   const cardColor = accentColor || "#1B1B1B"
   const theme = useMemo(() => getTextColors(cardColor), [cardColor])
 
-  // Busca pedidos do cliente, atualiza a cada 60s e ao focar a janela
+  // Busca pedidos do cliente no grupo, atualiza a cada 60s e ao focar a janela
   // Lido só depois de montar: o servidor não tem o telefone, e a primeira pintura precisa ser igual à dele
   const [phone, setPhone] = useState<string | null>(null)
   useEffect(() => setPhone(getPhone()), [])
 
   const { data: ordersData } = useQuery({
-    queryKey: ["customer-orders", phone],
-    queryFn: () => getOrdersByPhone(phone!),
+    queryKey: ["customer-orders", phone, route.groupSlug],
+    queryFn: () => getOrdersByPhone(phone!, route.groupSlug ? { groupSlug: route.groupSlug } : undefined),
     enabled: !!phone && !!shopId,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
@@ -63,7 +69,9 @@ export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogPr
   }, [ordersData, shopId])
 
   // Status de abertura da loja, reativo via React Query → contexto
-  const shopIsOpen = (shop?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shop?.data?.attributes)
+  const shopIsOpen =
+    !isShopPaused &&
+    ((shop?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shop?.data?.attributes))
 
   // Validação reativa: recomputa sempre que o shop (React Query) ou o pedido mudar
   const validation = useMemo(() => {
@@ -176,6 +184,9 @@ export default function ReorderCardCatalog({ accentColor }: ReorderCardCatalogPr
         order={lastOrder}
         validation={validation}
         shopSlug={shopSlug}
+        groupSlug={route.groupSlug}
+        isMultiShop={route.isMultiShop}
+        checkoutPath={storePath(route.groupSlug, route.shopSlug, route.isMultiShop, "conferir")}
         accentColor={accentColor}
       />
     </>

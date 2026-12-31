@@ -1,14 +1,17 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { shopService, ShopAttributes } from "../services/shop";
+import { useOptionalActiveShop } from "@/contexts/active-shop-context";
 import { toast } from "sonner";
 import type { AxiosError } from "axios";
 
 export function useShop() {
   const queryClient = useQueryClient();
+  const activeShopContext = useOptionalActiveShop();
+  const activeShopId = activeShopContext?.activeShopId ?? null;
 
   const { data: shop, isLoading } = useQuery({
-    queryKey: ["shop"],
+    queryKey: ["shop", activeShopId],
     queryFn: shopService.getShop,
   });
 
@@ -27,6 +30,7 @@ export function useShop() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["shop"] });
+      void activeShopContext?.refreshShops();
       toast.success("Informações atualizadas com sucesso!");
     },
     onError: (error: AxiosError<{ error?: string }>) => {

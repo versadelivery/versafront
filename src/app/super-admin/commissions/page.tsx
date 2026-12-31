@@ -52,8 +52,10 @@ interface CommissionAttributes {
   status_description: string;
   available_at: string;
   created_at: string;
-  referred_shop: { id: number; name: string; charge_amount: string };
-  referrer_shop: { id: number; name: string };
+  referred_group?: { id: number; name: string; slug: string; billing_tier?: string; charge_amount: string } | null;
+  referrer_group?: { id: number; name: string; slug: string } | null;
+  referred_shop: { id: number; name: string; charge_amount: string } | null;
+  referrer_shop: { id: number; name: string } | null;
 }
 
 interface Commission {
@@ -201,6 +203,7 @@ export default function SuperAdminCommissionsPage() {
       );
     }
     const shopId = a.referrer_shop?.id;
+    const referrerName = a.referrer_group?.name || a.referrer_shop?.name || "";
     if (a.status === "available" && shopId) {
       const busy = creatingPayout === String(shopId);
       return (
@@ -210,7 +213,7 @@ export default function SuperAdminCommissionsPage() {
           className={actionClass}
           disabled={busy}
           aria-label={busy ? "Registrar repasse" : undefined}
-          onClick={() => handleCreatePayout(shopId, a.referrer_shop?.name ?? "")}
+          onClick={() => handleCreatePayout(shopId, referrerName)}
         >
           {busy ? spinner : "Registrar repasse"}
         </Button>
@@ -283,9 +286,9 @@ export default function SuperAdminCommissionsPage() {
                 <TableHeader>
                   <TableRow className="bg-[#FAF9F7]">
                     <TableHead className={headClass}>Período</TableHead>
-                    <TableHead className={headClass}>Quem recebe</TableHead>
-                    <TableHead className={headClass}>Loja indicada</TableHead>
-                    <TableHead className={headClass}>Mensalidade</TableHead>
+                    <TableHead className={headClass}>Quem recebe (grupo)</TableHead>
+                    <TableHead className={headClass}>Grupo indicado</TableHead>
+                    <TableHead className={headClass}>Mensalidade (grupo)</TableHead>
                     <TableHead className={headClass}>Comissão</TableHead>
                     <TableHead className={headClass}>Disponível em</TableHead>
                     <TableHead className={headClass}>Status</TableHead>
@@ -295,14 +298,16 @@ export default function SuperAdminCommissionsPage() {
                 <TableBody>
                   {commissions.map((c) => {
                     const a = c.attributes;
+                    const referrerLabel = a.referrer_group?.name || a.referrer_shop?.name || "—";
+                    const referredLabel = a.referred_group?.name || a.referred_shop?.name || "—";
                     return (
                       <TableRow key={c.id} className={rowClass}>
                         <TableCell className="py-3 text-sm">{a.reference_period}</TableCell>
                         <TableCell className="py-3 text-sm font-semibold">
-                          <div className="max-w-[180px] whitespace-normal break-words">{a.referrer_shop?.name}</div>
+                          <div className="max-w-[180px] whitespace-normal break-words">{referrerLabel}</div>
                         </TableCell>
                         <TableCell className="py-3 text-sm text-muted-foreground">
-                          <div className="max-w-[180px] whitespace-normal break-words">{a.referred_shop?.name}</div>
+                          <div className="max-w-[180px] whitespace-normal break-words">{referredLabel}</div>
                         </TableCell>
                         <TableCell className="py-3 text-sm">{formatCurrency(a.base_amount)}</TableCell>
                         <TableCell className="py-3 text-sm font-semibold text-green-700">{formatCurrency(a.amount)}</TableCell>
@@ -321,15 +326,17 @@ export default function SuperAdminCommissionsPage() {
             <MobileList>
               {commissions.map((c) => {
                 const a = c.attributes;
+                const referrerLabel = a.referrer_group?.name || a.referrer_shop?.name || "—";
+                const referredLabel = a.referred_group?.name || a.referred_shop?.name || "—";
                 return (
                   <MobileCard
                     key={c.id}
-                    title={a.referrer_shop?.name}
+                    title={referrerLabel}
                     tags={<CommissionStatus commission={c} />}
                     actions={renderActions(c)}
                   >
                     <InfoRow label="Período">{a.reference_period}</InfoRow>
-                    <InfoRow label="Loja indicada">{a.referred_shop?.name}</InfoRow>
+                    <InfoRow label="Grupo indicado">{referredLabel}</InfoRow>
                     <InfoRow label="Mensalidade">{formatCurrency(a.base_amount)}</InfoRow>
                     <InfoRow label="Comissão">
                       <span className="text-green-700">{formatCurrency(a.amount)}</span>

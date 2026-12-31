@@ -1,22 +1,74 @@
 import api from "@/api/config"
 import { API_ENDPOINTS, API_BASE_URL } from "@/api/routes"
-import { LoginData, RegisterData } from "@/types/utils"
+import type { AccessibleShop, LoginData, RegisterData, UserData } from "@/types/utils"
+
+function normalizeUserPayload(payload: any): UserData {
+  const userData = payload?.data ?? payload
+  const attrs = userData?.attributes ?? userData ?? {}
+  const shopNode = attrs.shop?.data ?? attrs.shop ?? null
+  const shopAttrs = shopNode?.attributes ?? null
+
+  const fallbackShopId = shopNode?.id ? Number(shopNode.id) : null
+  const rawAccessible: AccessibleShop[] | undefined = Array.isArray(attrs.accessible_shops)
+    ? attrs.accessible_shops.map((s: any) => ({
+        ...s,
+        id: Number(s.id),
+      }))
+    : undefined
+
+  // Fallback para payload legado (sem accessible_shops)
+  const accessibleShops: AccessibleShop[] = rawAccessible ?? (
+    shopNode && shopAttrs && fallbackShopId
+      ? [{
+          id: fallbackShopId,
+          slug: shopAttrs.slug,
+          name: shopAttrs.name,
+          status: shopAttrs.status ?? (shopAttrs.approved ? "published" : "draft"),
+          approved: Boolean(shopAttrs.approved),
+          blocked: Boolean(shopAttrs.blocked),
+          address: shopAttrs.address ?? null,
+          cellphone: shopAttrs.cellphone ?? null,
+          display_order: shopAttrs.display_order ?? 0,
+          role: attrs.is_master || attrs.role === "owner" ? "master" : attrs.role,
+          permissions: attrs.permissions,
+        }]
+      : []
+  )
+
+  const activeShopId =
+    payload?.active_shop_id != null
+      ? Number(payload.active_shop_id)
+      : attrs.active_shop_id != null
+        ? Number(attrs.active_shop_id)
+        : fallbackShopId
+
+  const isMaster = typeof attrs.is_master === "boolean"
+    ? attrs.is_master
+    : attrs.role === "owner"
+
+  return {
+    ...attrs,
+    id: userData?.id ?? attrs.id,
+    is_master: isMaster,
+    active_shop_id: activeShopId,
+    group: attrs.group ?? null,
+    accessible_shops: accessibleShops,
+    shop: shopNode,
+  }
+}
 
 export const loginUser = async (data: LoginData) => {
   const response = await api.post(API_ENDPOINTS.LOGIN, data)
 
-  // O backend retorna um formato JSONAPI: { data: { id, attributes: { ... } }, token: "..." }
-  const userData = response.data.data
-
   return {
     token: response.data.token,
-    user: {
-      ...userData.attributes,
-      id: userData.id,
-      // O serializer aninha o shop em attributes.shop.data
-      shop: userData.attributes.shop?.data
-    }
+    user: normalizeUserPayload(response.data),
   }
+}
+
+export const fetchAuthMe = async (): Promise<UserData> => {
+  const response = await api.get("/auth/me")
+  return normalizeUserPayload(response.data)
 }
 
 export const impersonateShop = async (shopId: string, token: string) => {
@@ -34,14 +86,17 @@ export const impersonateShop = async (shopId: string, token: string) => {
   }
 
   const payload = await response.json()
-  const userData = payload.data
+  const user = normalizeUserPayload(payload)
+  const activeShopId = payload.active_shop_id != null
+    ? Number(payload.active_shop_id)
+    : user.active_shop_id ?? Number(shopId)
 
   return {
-    token: payload.token,
+    token: payload.token as string,
+    activeShopId,
     user: {
-      ...userData.attributes,
-      id: userData.id,
-      shop: userData.attributes.shop?.data,
+      ...user,
+      active_shop_id: activeShopId,
     },
   }
 }

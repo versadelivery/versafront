@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import PedidosHeader from "./pedidos-header";
 import Link from "next/link";
 import ReorderCardOrders from "./components/reorder-card-orders";
+import { resolveStoreRoute, storePath } from "@/lib/store-path";
 
 const getPaymentMethodLabel = (method: string) => {
   const map: Record<string, string> = {
@@ -115,13 +116,22 @@ export default function OrdersPage() {
     };
   }, [subscribeToOrders, wsLoading]);
 
-  const shopSlug = typeof window !== 'undefined'
-    ? (() => { try { return JSON.parse(localStorage.getItem('shop') || '{}')?.data?.attributes?.slug; } catch { return null; } })()
+  const catalogHref = typeof window !== 'undefined'
+    ? (() => {
+        try {
+          const attrs = JSON.parse(localStorage.getItem('shop') || '{}')?.data?.attributes;
+          if (!attrs) return null;
+          const r = resolveStoreRoute(null, attrs);
+          return r.groupSlug ? storePath(r.groupSlug, r.shopSlug, r.isMultiShop) : null;
+        } catch {
+          return null;
+        }
+      })()
     : null;
 
   const nav = (
     <PedidosHeader
-      backHref={shopSlug ? `/${shopSlug}` : '/'}
+      backHref={catalogHref ?? '/'}
       backLabel="Voltar ao catálogo"
     />
   );
@@ -190,9 +200,9 @@ export default function OrdersPage() {
             </div>
             <h2 className="font-tomato text-lg font-bold text-foreground mb-2">Nenhum pedido ainda</h2>
             <p className="text-sm text-muted-foreground mb-6">Seus pedidos aparecerão aqui após a primeira compra.</p>
-            {shopSlug && (
+            {catalogHref && (
               <Button asChild className="rounded-md">
-                <Link href={`/${shopSlug}`}>Ver catálogo</Link>
+                <Link href={catalogHref}>Ver catálogo</Link>
               </Button>
             )}
           </div>
@@ -237,9 +247,12 @@ export default function OrdersPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-base font-bold text-foreground">#{order.attributes.id}</span>
                         <StatusBadge status={order.attributes.status} />
+                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FAF9F7] border border-[#E5E2DD] px-2.5 py-1 text-xs font-semibold text-gray-800">
+                          <Store className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                          <span className="truncate max-w-[220px]">{shopName}</span>
+                        </span>
                       </div>
-                      <p className="text-base font-medium text-foreground mt-0.5 truncate">{shopName}</p>
-                      <p className="text-sm text-muted-foreground">{date.date} às {date.time}</p>
+                      <p className="text-sm text-muted-foreground mt-1.5">{date.date} às {date.time}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-lg font-bold text-foreground">{formatCurrency(total)}</p>

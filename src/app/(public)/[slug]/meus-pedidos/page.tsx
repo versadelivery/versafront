@@ -1,9 +1,9 @@
 'use client';
 
-import { formatPayments, paymentsOf } from '@/lib/split-payment'
+import { formatPayments, paymentsOf } from '@/lib/split-payment';
 import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from "next/navigation";
-import { getOrdersByPhone } from "@/services/order-service";
+import { getCustomerOrders, getOrdersByPhone } from "@/services/order-service";
 import { orderPath } from "@/lib/order-token";
 import { CustomerOrder } from "@/types/order";
 import { useQuery } from "@tanstack/react-query";
@@ -21,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import PedidosHeader from "../../pedidos/pedidos-header";
 import Link from "next/link";
 import ReorderCardOrders from "../../pedidos/components/reorder-card-orders";
+import { useClient } from "../client-context";
+import { resolveStoreRoute, storePath } from "@/lib/store-path";
 
 const getPaymentMethodLabel = (method: string) => {
   const map: Record<string, string> = {
@@ -67,7 +69,10 @@ function StatusBadge({ status }: { status: string }) {
 export default function MeusPedidosPage() {
   const router = useRouter();
   const params = useParams();
-  const slug = params.slug as string;
+  const { shop, isAuthenticated, client } = useClient();
+
+  const route = resolveStoreRoute(params as any, shop?.data?.attributes as any);
+  const catalogHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop);
 
   const [phone, setPhone] = useState<string | null>(null);
   const [phoneChecked, setPhoneChecked] = useState(false);
@@ -82,32 +87,43 @@ export default function MeusPedidosPage() {
       }
     } catch {}
     if (!p) p = localStorage.getItem('guest_phone');
+    if (!p && client?.cellphone) p = client.cellphone.replace(/\D/g, '');
     setPhone(p);
     setPhoneChecked(true);
-  }, []);
+  }, [client?.cellphone]);
+
+  const canQueryOrders = phoneChecked && (isAuthenticated || !!phone);
 
   const { data: ordersData, isLoading } = useQuery({
-    queryKey: ['customer-orders-page', phone],
-    queryFn: () => getOrdersByPhone(phone!),
-    enabled: !!phone && phoneChecked,
+    queryKey: ['customer-orders-page', route.groupSlug, isAuthenticated ? 'auth' : 'phone', phone],
+    queryFn: async () => {
+      const options = route.groupSlug ? { groupSlug: route.groupSlug } : undefined;
+      if (isAuthenticated) {
+        const authOrders = await getCustomerOrders(options);
+        if (authOrders && authOrders.data.length > 0) return authOrders;
+        if (phone) return getOrdersByPhone(phone, options);
+        return authOrders;
+      }
+      if (phone) {
+        return getOrdersByPhone(phone, options);
+      }
+      return null;
+    },
+    enabled: canQueryOrders,
     refetchInterval: 30 * 1000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
 
-  const unauthorized = phoneChecked && !phone;
-  const loading = !phoneChecked || (!!phone && isLoading && !ordersData);
+  const unauthorized = phoneChecked && !isAuthenticated && !phone;
+  const loading = !phoneChecked || (canQueryOrders && isLoading && !ordersData);
 
-  const allOrders: CustomerOrder[] = ordersData?.data ?? [];
-
-  // Filtra pedidos apenas da loja atual
-  const orders = allOrders.filter(
-    (o) => o.attributes.shop.data.attributes.slug === slug
-  );
+  // Histórico consolidado de todas as lojas do grupo (filtrado por group_slug na API)
+  const orders: CustomerOrder[] = ordersData?.data ?? [];
 
   const nav = (
     <PedidosHeader
-      backHref={`/${slug}`}
+      backHref={catalogHref}
       backLabel="Voltar ao catálogo"
     />
   );
@@ -130,11 +146,11 @@ export default function MeusPedidosPage() {
                 className="flex flex-col gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const phone = (e.currentTarget.elements.namedItem('phone') as HTMLInputElement).value.replace(/\D/g, '');
-                  if (phone.length >= 10) {
-                    localStorage.setItem('guest_phone', phone);
-                    localStorage.setItem('customer_info', JSON.stringify({ phone }));
-                    window.location.reload();
+                  const submittedPhone = (e.currentTarget.elements.namedItem('phone') as HTMLInputElement).value.replace(/\D/g, '');
+                  if (submittedPhone.length >= 10) {
+                    localStorage.setItem('guest_phone', submittedPhone);
+                    localStorage.setItem('customer_info', JSON.stringify({ phone: submittedPhone }));
+                    setPhone(submittedPhone);
                   }
                 }}
               >
@@ -175,9 +191,9 @@ export default function MeusPedidosPage() {
               <ShoppingBag className="w-7 h-7 text-muted-foreground" />
             </div>
             <h2 className="font-tomato text-lg font-bold text-foreground mb-2">Nenhum pedido ainda</h2>
-            <p className="text-sm text-muted-foreground mb-6">Seus pedidos nesta loja aparecerão aqui após a primeira compra.</p>
+            <p className="text-sm text-muted-foreground mb-6">Seus pedidos aparecerão aqui após a primeira compra.</p>
             <Button asChild className="rounded-md">
-              <Link href={`/${slug}`}>Ver catálogo</Link>
+              <Link href={catalogHref}>Ver catálogo</Link>
             </Button>
           </div>
         </div>
@@ -195,7 +211,9 @@ export default function MeusPedidosPage() {
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-[1400px] py-8">
           <div className="mb-6">
             <h1 className="font-tomato text-2xl font-bold text-foreground">Meus Pedidos</h1>
-            <p className="text-base text-muted-foreground mt-0.5">{orders.length} {orders.length === 1 ? 'pedido' : 'pedidos'} encontrado{orders.length !== 1 ? 's' : ''}</p>
+            <p className="text-base text-muted-foreground mt-0.5">
+              {orders.length} {orders.length === 1 ? 'pedido' : 'pedidos'} encontrado{orders.length !== 1 ? 's' : ''}
+            </p>
           </div>
 
           <div className="space-y-3">
@@ -204,16 +222,21 @@ export default function MeusPedidosPage() {
               <ReorderCardOrders order={lastNonCancelledOrder} />
             )}
 
-            {/* Lista de pedidos */}
+            {/* Lista de pedidos (todas as lojas do grupo, com badge identificando a loja) */}
             {orders.map((order) => {
               const date = formatDate(order.attributes.created_at);
               const total = order.attributes.total_price ? parseFloat(order.attributes.total_price) : 0;
               const itemCount = order.attributes.items.data.length;
-              const shopName = order.attributes.shop.data.attributes.name;
+              const shopName = order.attributes.shop?.data?.attributes?.name ?? 'Loja';
+              const detailHref = orderPath(
+                storePath(route.groupSlug, route.shopSlug, route.isMultiShop, `meus-pedidos/${order.id}`),
+                order.attributes.public_token
+              );
 
               return (
                 <div
                   key={order.id}
+                  data-testid={`customer-order-card-${order.attributes.id}`}
                   className="bg-white border border-[#E5E2DD] rounded-md overflow-hidden hover:border-gray-400 transition-all duration-200"
                 >
                   <div className="flex items-start justify-between px-5 pt-4 pb-3 gap-3">
@@ -221,9 +244,15 @@ export default function MeusPedidosPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-base font-bold text-foreground">#{order.attributes.id}</span>
                         <StatusBadge status={(order.attributes as any).scheduled_pending ? 'scheduled' : order.attributes.status} />
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#FAF9F7] border border-[#E5E2DD] px-2.5 py-1 text-xs font-semibold text-gray-800"
+                          data-testid="order-shop-badge"
+                        >
+                          <Store className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                          <span className="truncate max-w-[220px]">{shopName}</span>
+                        </span>
                       </div>
-                      <p className="text-base font-medium text-foreground mt-0.5 truncate">{shopName}</p>
-                      <p className="text-sm text-muted-foreground">{date.date} às {date.time}</p>
+                      <p className="text-sm text-muted-foreground mt-1.5">{date.date} às {date.time}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-lg font-bold text-foreground">{formatCurrency(total)}</p>
@@ -255,7 +284,7 @@ export default function MeusPedidosPage() {
                       size="sm"
                       variant="ghost"
                       className="text-sm font-semibold text-primary hover:text-primary hover:bg-primary/5 flex-shrink-0 px-3 h-9"
-                      onClick={() => router.push(orderPath(`/${slug}/meus-pedidos/${order.id}`, order.attributes.public_token))}
+                      onClick={() => router.push(detailHref)}
                     >
                       Detalhes
                       <ArrowRight className="w-4 h-4 ml-1" />

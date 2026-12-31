@@ -29,7 +29,9 @@ import { ErrorState, LoadingState, Panel, RefreshButton, StatCard, SuperAdminPag
 interface DashboardData {
   shops: {
     total: number;
+    groups_total?: number;
     pending_approval: number;
+    pending_branch_approval?: number;
     approved: number;
     delinquent: number;
     active_billing: number;
@@ -203,20 +205,40 @@ function DashboardContent({ data, tiers }: { data: DashboardData; tiers: Billing
                   : "lojas aguardam"}
               </span>{" "}
               aprovação
+              {shops.pending_branch_approval && shops.pending_branch_approval > 0 ? (
+                <span className="ml-1 font-medium text-orange-700">
+                  ({shops.pending_branch_approval} {shops.pending_branch_approval === 1 ? "é 4ª+ filial" : "são 4ª+ filiais"})
+                </span>
+              ) : null}
             </p>
           </div>
-          <Link
-            href="/super-admin/merchants"
-            className="text-sm font-semibold text-amber-700 hover:underline"
-          >
-            Revisar agora
-          </Link>
+          <div className="flex items-center gap-3">
+            {shops.pending_branch_approval && shops.pending_branch_approval > 0 ? (
+              <Link
+                href="/super-admin/merchants?filter=pending_branch"
+                className="text-sm font-semibold text-orange-700 hover:underline"
+              >
+                Ver 4ª+ filiais
+              </Link>
+            ) : null}
+            <Link
+              href="/super-admin/merchants"
+              className="text-sm font-semibold text-amber-700 hover:underline"
+            >
+              Revisar agora
+            </Link>
+          </div>
         </div>
       )}
 
       {/* KPIs, Lojas */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total de lojas" value={shops.total} icon={Store} />
+        <StatCard
+          label="Total de lojas"
+          value={shops.total}
+          hint={shops.groups_total ? `${shops.groups_total} grupo(s)` : undefined}
+          icon={Store}
+        />
         <StatCard
           label="Aguardando aprovação"
           value={shops.pending_approval}
@@ -225,13 +247,13 @@ function DashboardContent({ data, tiers }: { data: DashboardData; tiers: Billing
           valueClass={shops.pending_approval > 0 ? "text-amber-600" : "text-gray-900"}
         />
         <StatCard
-          label="Inadimplentes"
+          label="Grupos inadimplentes"
           value={shops.delinquent}
           icon={AlertTriangle}
           iconClass="text-red-600"
           valueClass={shops.delinquent > 0 ? "text-red-600" : "text-gray-900"}
         />
-        <StatCard label="Ativas (billing)" value={shops.active_billing} icon={CheckCircle2} valueClass="text-primary" />
+        <StatCard label="Grupos ativos (billing)" value={shops.active_billing} icon={CheckCircle2} valueClass="text-primary" />
       </div>
 
       {/* KPIs, Financeiro e Pedidos */}

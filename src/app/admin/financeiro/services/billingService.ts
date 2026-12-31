@@ -1,10 +1,19 @@
 import api from "@/api/config";
 
+export interface ShopRevenueBreakdown {
+  shop_id: number;
+  shop_name: string;
+  revenue: number;
+}
+
 export interface MonthlyCharge {
   id: string;
   type: string;
   attributes: {
     id: number;
+    group_id?: number;
+    group_name?: string;
+    shops_breakdown?: ShopRevenueBreakdown[];
     reference_month: number;
     reference_year: number;
     reference_period: string;
@@ -26,12 +35,14 @@ export interface MonthlyCharge {
 }
 
 export interface BillingSummary {
+  group_name?: string;
   total_charges: number;
   pending_charges: number;
   overdue_charges: number;
   total_pending_amount: number;
   is_delinquent: boolean;
   delinquent_since: string | null;
+  shops_breakdown?: ShopRevenueBreakdown[];
 }
 
 export interface ChargesResponse {

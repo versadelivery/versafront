@@ -2,7 +2,7 @@
 
 import {
   CreditCard, Wallet, QrCode, Truck, ChevronDown, ChevronUp,
-  Plus, Minus, X, CheckCircle2, Store, Clock, AlertTriangle,
+  Plus, Minus, X, CheckCircle2, Store, Clock, AlertTriangle, PauseCircle,
   ChevronLeft, ShoppingCart, Package, User, Phone, Tag, Loader2, Copy, ExternalLink, MessageSquare, CalendarClock, Scale
 } from 'lucide-react'
 import { SchedulePicker } from '@/components/scheduling/schedule-picker'
@@ -45,6 +45,16 @@ import { normalizeStorefrontDeliveryConfig, resolveDeliveryFee } from '@/lib/fre
 import { kmLocationError } from '@/lib/pdv-customer-rules'
 import { quoteFromFeeChange } from '@/services/geocoding-service'
 import { saveKnownNeighborhood } from '@/hooks/use-known-neighborhood'
+import { useClient } from '../client-context'
+import {
+  clearPrefillAddress,
+  getPrefillAddress,
+  groupChooserPath,
+  isShopPausedAttributes,
+  matchNeighborhoodByName,
+  resolveStoreRoute,
+  storePath,
+} from '@/lib/store-path'
 
 type DeliveryOption = 'delivery' | 'pickup'
 
@@ -184,12 +194,13 @@ function PixSuccessScreen({ onComplete }: { onComplete: () => void }) {
     />
   )
 }
-function PixPaymentScreen({ pixCode, expiresAt, orderId, orderToken, shopSlug, onPaymentConfirmed }: {
+function PixPaymentScreen({ pixCode, expiresAt, orderId, orderToken, catalogHref, orderDetailHref, onPaymentConfirmed }: {
   orderToken?: string | null
   pixCode: string
   expiresAt: string | null
   orderId: string
-  shopSlug: string
+  catalogHref: string
+  orderDetailHref: string
   onPaymentConfirmed: () => void
 }) {
   const router = useRouter()
@@ -208,7 +219,7 @@ function PixPaymentScreen({ pixCode, expiresAt, orderId, orderToken, shopSlug, o
 
   const navigateToTracking = () => {
     try { sessionStorage.removeItem('pix_pending') } catch {}
-    router.push(orderPath(`/${shopSlug}/meus-pedidos/${orderId}`, orderToken))
+    router.push(orderPath(orderDetailHref, orderToken))
   }
 
   // Polling: redireciona automaticamente quando pagamento for confirmado
@@ -309,7 +320,7 @@ function PixPaymentScreen({ pixCode, expiresAt, orderId, orderToken, shopSlug, o
               Acompanhar pedido
             </Button>
             <Button
-              onClick={() => { try { sessionStorage.removeItem('pix_pending') } catch {}; router.push(`/${shopSlug}`) }}
+              onClick={() => { try { sessionStorage.removeItem('pix_pending') } catch {}; router.push(catalogHref) }}
               variant="ghost"
               className="w-full rounded-md text-muted-foreground hover:text-gray-900 cursor-pointer"
             >
@@ -359,10 +370,22 @@ const PAYMENT_LABELS: Record<PaymentMethod, { label: string; icon: React.ReactNo
 export default function CheckoutPage() {
   const router = useRouter()
   const params = useParams()
-  const storeSlug = params.slug as string
-  const { isOpen: isShopOpen, loading: shopStatusLoading, checkStatus } = useShopStatusContext()
+  const groupSlugParam = typeof params?.slug === 'string' ? params.slug : ''
+  const shopSlugParam = typeof params?.shopSlug === 'string' ? params.shopSlug : undefined
+  const { client } = useClient()
+  const { isOpen: isShopOpen, isPaused: contextPaused, loading: shopStatusLoading, checkStatus } = useShopStatusContext()
 
-  const { data: shopData, isLoading: isLoadingShop } = useShopBySlug(storeSlug)
+  const { data: shopData, isLoading: isLoadingShop } = useShopBySlug(groupSlugParam, shopSlugParam)
+  const shopQueryKey = shopSlugParam ? ['shop', groupSlugParam, shopSlugParam] : ['shop', groupSlugParam]
+  const shopAttrs = (shopData?.data?.attributes ?? null) as any
+  const route = resolveStoreRoute(params as any, shopAttrs)
+  const catalogHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop)
+  const orderDetailPath = (orderId: string | number) =>
+    storePath(route.groupSlug, route.shopSlug, route.isMultiShop, `meus-pedidos/${orderId}`)
+  const isShopPaused = contextPaused || isShopPausedAttributes(shopAttrs)
+  const publishedShopsCount = Number(
+    shopAttrs?.published_shops_count ?? shopAttrs?.group?.published_shops_count ?? 1
+  )
   const queryClient = useQueryClient()
 
   const { items, totalPrice, removeItem, updateItemQuantity, clearCart } = useCart()
@@ -380,7 +403,7 @@ export default function CheckoutPage() {
   const canSchedule = !!schedulingSlots?.allowed && schedulingSlots.days.length > 0
   const scheduleActive = canSchedule && scheduleMode === 'scheduled'
   // Fechada, mas a loja agenda e os horários ainda não chegaram: cedo demais para dizer que não dá para comprar
-  const waitingSlots = !isShopOpen && !shopStatusLoading && acceptsScheduling(shopData?.data?.attributes) && slotsLoading
+  const waitingSlots = !isShopPaused && !isShopOpen && !shopStatusLoading && acceptsScheduling(shopData?.data?.attributes) && slotsLoading
 
   // Loja fechada e com agendamento: o pedido só pode ser agendado. Sem agendamento disponível, volta ao normal.
   useEffect(() => {
@@ -404,7 +427,9 @@ export default function CheckoutPage() {
   const [cartItems, setCartItems] = useState<CartItemWithExtras[]>([])
   const [isExpanded, setIsExpanded] = useState<Record<string, boolean>>({})
   const [selectedNeighborhood, setSelectedNeighborhood] = useState<string>('')
+  const [unmatchedNeighborhoodHint, setUnmatchedNeighborhoodHint] = useState<string | null>(null)
   const [kmDelivery, setKmDelivery] = useState<KmDeliveryState>(emptyKmDeliveryState)
+  const chooserPrefillAppliedRef = useRef<string | null>(null)
   const [order, setOrder] = useState<Order | null>(null)
   const [observation, setObservation] = useState('')
   const [deliveryObservation, setDeliveryObservation] = useState('')
@@ -518,8 +543,72 @@ export default function CheckoutPage() {
     }
   }, [shopPaymentConfig, scheduleActive])
 
-  // Pré-preencher o endereço do cliente (caderno de endereços da loja, o mesmo que o PDV usa)
+  // Pré-preencher dados básicos do cliente logado (se ainda não preenchido)
+  useEffect(() => {
+    if (!client) return
+    if (client.name) setGuestName((prev: string) => prev || client.name)
+    if (client.cellphone) {
+      setGuestPhone((prev: string) => {
+        if (prev) return prev
+        const d = client.cellphone.replace(/\D/g, '')
+        if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+        if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+        return client.cellphone
+      })
+    }
+  }, [client])
+
+  // Pré-preencher endereço escolhido na tela de escolha de loja (sem exigir cadastro!)
   const shopIdForPrefill = shopData?.data?.id
+  useEffect(() => {
+    if (!shopIdForPrefill || !route.groupSlug) return
+    const prefillScopeKey = `${route.groupSlug}:${shopIdForPrefill}`
+    if (chooserPrefillAppliedRef.current === prefillScopeKey) return
+
+    const prefill = getPrefillAddress(route.groupSlug)
+    chooserPrefillAppliedRef.current = prefillScopeKey
+    if (!prefill) return
+
+    const rawStreet = prefill.road || prefill.street || prefill.label
+    const parsed = splitStreetNumber(rawStreet, prefill.house_number || '')
+
+    if (isKmDelivery) {
+      setKmDelivery(prev =>
+        prev.address || prev.latitude !== null
+          ? prev
+          : {
+              ...emptyKmDeliveryState,
+              step: 'done',
+              address: parsed.street || prefill.label,
+              number: parsed.number || '',
+              neighborhood: prefill.neighborhood || '',
+              latitude: prefill.latitude,
+              longitude: prefill.longitude,
+            }
+      )
+      return
+    }
+
+    if (parsed.street) setAddress(prev => prev || parsed.street)
+    if (parsed.number) setAddressNumber(prev => prev || parsed.number)
+
+    if (shopDeliveryConfig?.delivery_fee_kind === 'per_neighborhood') {
+      const branchNeighborhoods = (shopDeliveryConfig.shop_delivery_neighborhoods?.data ?? []).map(
+        (nb: any) => ({ id: String(nb.id), name: String(nb.attributes?.name ?? '') })
+      )
+      const matched = matchNeighborhoodByName(prefill.neighborhood, branchNeighborhoods)
+      if (matched) {
+        setSelectedNeighborhood(prev => prev || matched.id)
+        setUnmatchedNeighborhoodHint(null)
+      } else if (prefill.neighborhood) {
+        setUnmatchedNeighborhoodHint(prefill.neighborhood)
+      }
+    } else if (prefill.neighborhood) {
+      setSelectedNeighborhood(prev => prev || prefill.neighborhood || '')
+    }
+  }, [shopIdForPrefill, route.groupSlug, isKmDelivery, shopDeliveryConfig])
+
+  // Pré-preencher o endereço do cliente (caderno de endereços do grupo inteiro, reaproveitado entre filiais)
   // Telefone digitado (ou lembrado do último pedido): ao completar, traz nome e endereço já salvos
   const phoneForPrefill = guestPhone.replace(/\D/g, '')
   useEffect(() => {
@@ -536,20 +625,44 @@ export default function CheckoutPage() {
         if (!data) return
         if (data.customer_name) setGuestName((prev: string) => prev || data.customer_name)
         if (data.address) {
-          if (data.address.address && !address) {
+          if (data.address.address) {
             // endereços antigos guardavam "Rua, 123" inteiro na rua
             const split = splitStreetNumber(data.address.address, data.address.number)
-            setAddress(split.street)
-            if (!addressNumber) setAddressNumber(split.number)
+            setAddress(prev => prev || split.street)
+            if (split.number) setAddressNumber(prev => prev || split.number)
           }
-          if (data.address.complement && !complement) setComplement(data.address.complement)
-          if (data.address.reference && !reference) setReference(data.address.reference)
-          if (data.address.shop_delivery_neighborhood_id && !selectedNeighborhood) {
-            setSelectedNeighborhood(String(data.address.shop_delivery_neighborhood_id))
+          if (data.address.complement) setComplement(prev => prev || data.address.complement)
+          if (data.address.reference) setReference(prev => prev || data.address.reference)
+
+          if (shopDeliveryConfig?.delivery_fee_kind === 'per_neighborhood') {
+            const branchNeighborhoods = (shopDeliveryConfig.shop_delivery_neighborhoods?.data ?? []).map(
+              (nb: any) => ({ id: String(nb.id), name: String(nb.attributes?.name ?? '') })
+            )
+            const directMatchId = data.address.shop_delivery_neighborhood_id
+              ? String(data.address.shop_delivery_neighborhood_id)
+              : null
+            const existsInBranch = directMatchId
+              ? branchNeighborhoods.some((nb: { id: string }) => nb.id === directMatchId)
+              : false
+
+            if (existsInBranch && directMatchId) {
+              setSelectedNeighborhood(prev => prev || directMatchId)
+              saveKnownNeighborhood(shopIdForPrefill, directMatchId)
+              setUnmatchedNeighborhoodHint(null)
+            } else {
+              const matchedByName = matchNeighborhoodByName(data.address.neighborhood, branchNeighborhoods)
+              if (matchedByName) {
+                setSelectedNeighborhood(prev => prev || matchedByName.id)
+                saveKnownNeighborhood(shopIdForPrefill, matchedByName.id)
+                setUnmatchedNeighborhoodHint(null)
+              } else if (data.address.neighborhood) {
+                setUnmatchedNeighborhoodHint(data.address.neighborhood)
+              }
+            }
+          } else if (data.address.neighborhood) {
+            setSelectedNeighborhood(prev => prev || data.address.neighborhood)
           }
-          if (data.address.shop_delivery_neighborhood_id) {
-            saveKnownNeighborhood(shopIdForPrefill, data.address.shop_delivery_neighborhood_id)
-          }
+
           // Cliente recorrente já tem uma localização confirmada: reaproveita o pin
           // em vez de obrigar a refazer a busca no mapa. Se ele já começou a preencher, não mexe:
           // texto de um lugar com o ponto de outro cobraria a taxa errada.
@@ -571,7 +684,7 @@ export default function CheckoutPage() {
       })
       .catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shopIdForPrefill, phoneForPrefill])
+  }, [shopIdForPrefill, phoneForPrefill, shopDeliveryConfig])
 
   // Set de IDs realmente disponíveis (ativo + grupo ativo + dia da semana)
   const availableItemIds = useMemo(() => {
@@ -829,6 +942,11 @@ export default function CheckoutPage() {
   })()
 
   const handleSubmitOrder = async () => {
+    if (isShopPaused) {
+      toast.error('Esta loja está pausada no momento e não está recebendo novos pedidos.')
+      return
+    }
+
     if (scheduleActive) {
       // Agendado pode ser feito com a loja fechada: vale o horário escolhido (a API confere de novo)
       if (!scheduledFor) {
@@ -851,7 +969,7 @@ export default function CheckoutPage() {
 
     if (!orderTypeAvailability[deliveryOption]) {
       toast.error(`A loja não está aceitando ${deliveryOption === 'delivery' ? 'entrega' : 'retirada'} no momento.`)
-      queryClient.invalidateQueries({ queryKey: ['shop', storeSlug] })
+      queryClient.invalidateQueries({ queryKey: shopQueryKey })
       return
     }
 
@@ -982,6 +1100,7 @@ export default function CheckoutPage() {
       const orderId = response.order_id
       setOrder(response)
       clearCart()
+      if (route.groupSlug) clearPrefillAddress(route.groupSlug)
       const customerPhone = guestPhone.replace(/\D/g, '')
       localStorage.setItem('customer_info', JSON.stringify({ name: guestName.trim(), phone: customerPhone }))
       localStorage.setItem('guest_phone', customerPhone)
@@ -998,13 +1117,13 @@ export default function CheckoutPage() {
         // PIX gerado sem código, pedido criado mas geração de PIX falhou
         toast.warning('Pedido criado! Houve um problema ao gerar o código PIX. Entre em contato com a loja para combinar o pagamento.')
         setOrderCompleted(true)
-        if (orderId) router.push(orderPath(`/${storeSlug}/meus-pedidos/${orderId}`, response.order_token))
+        if (orderId) router.push(orderPath(orderDetailPath(orderId), response.order_token))
         return
       }
 
       if (scheduleActive && scheduledFor) setScheduledLabel(describeSchedule(scheduledFor))
       setOrderCompleted(true)
-      if (orderId) setTimeout(() => router.push(orderPath(`/${storeSlug}/meus-pedidos/${orderId}`, response.order_token)), 3500)
+      if (orderId) setTimeout(() => router.push(orderPath(orderDetailPath(orderId), response.order_token)), 3500)
     } catch (error: any) {
       const changedQuote = quoteFromFeeChange(kmDelivery.quote, error)
       if (changedQuote) {
@@ -1076,7 +1195,7 @@ export default function CheckoutPage() {
       } else if (raw) {
         message = raw
         // Loja desligou entrega/retirada depois que a tela abriu: recarrega para mostrar o que está disponível
-        if (raw.includes('não está aceitando')) queryClient.invalidateQueries({ queryKey: ['shop', storeSlug] })
+        if (raw.includes('não está aceitando')) queryClient.invalidateQueries({ queryKey: shopQueryKey })
       }
       toast.error(message)
       setIsSubmitting(false)
@@ -1138,10 +1257,11 @@ export default function CheckoutPage() {
         expiresAt={pixData.expiresAt}
         orderId={pixData.orderId}
         orderToken={pixData.orderToken}
-        shopSlug={storeSlug}
+        catalogHref={catalogHref}
+        orderDetailHref={orderDetailPath(pixData.orderId)}
         onPaymentConfirmed={() => {
           setPixData(null)
-          setPixPaidOrderPath(orderPath(`/${storeSlug}/meus-pedidos/${pixData.orderId}`, pixData.orderToken))
+          setPixPaidOrderPath(orderPath(orderDetailPath(pixData.orderId), pixData.orderToken))
         }}
       />
     )
@@ -1158,7 +1278,7 @@ export default function CheckoutPage() {
             <h3 className="font-tomato font-semibold text-gray-900">Carrinho vazio</h3>
             <p className="text-sm text-muted-foreground mt-1">Adicione itens para continuar</p>
           </div>
-          <Button onClick={() => router.push(`/${storeSlug}`)} variant="outline" size="sm" className="gap-2">
+          <Button onClick={() => router.push(catalogHref)} variant="outline" size="sm" className="gap-2">
             <ChevronLeft className="h-4 w-4" />
             Voltar ao catálogo
           </Button>
@@ -1173,7 +1293,7 @@ export default function CheckoutPage() {
         && kmDelivery.step === 'done' && !!kmDelivery.quote && !kmDelivery.isCalculating && !kmDelivery.error
       : !!address.trim() && hasAddressNumber(addressNumber))
 
-  const canSubmit = !isSubmitting && (scheduleActive ? !!scheduledFor : isShopOpen && !shopStatusLoading) && !isBelowMinOrder && !noPaymentMethods &&
+  const canSubmit = !isShopPaused && !isSubmitting && (scheduleActive ? !!scheduledFor : isShopOpen && !shopStatusLoading) && !isBelowMinOrder && !noPaymentMethods &&
     hasValidDeliveryAddress &&
     (guestName.trim().length >= 3 && guestPhone.replace(/\D/g, '').length >= 10)
 
@@ -1190,10 +1310,10 @@ export default function CheckoutPage() {
               <ChevronLeft className="h-5 w-5" />
               <span className="text-sm font-medium hidden sm:block">Voltar</span>
             </button>
-            <Link href={`/${storeSlug}`} className="md:hidden cursor-pointer">
+            <Link href={catalogHref} className="md:hidden cursor-pointer">
               <Image src={favicon} alt="Versa" width={90} height={90} priority />
             </Link>
-            <Link href={`/${storeSlug}`} className="hidden md:block cursor-pointer">
+            <Link href={catalogHref} className="hidden md:block cursor-pointer">
               <Image src={logoInlineBlack} alt="Versa" width={180} height={56} priority />
             </Link>
           </div>
@@ -1207,8 +1327,26 @@ export default function CheckoutPage() {
           {/* ── Left column ── */}
           <div className="flex-1 min-w-0 space-y-4">
 
+            {/* Loja pausada */}
+            {isShopPaused && (
+              <Alert className="border-amber-400 bg-amber-50 rounded-md" data-testid="checkout-shop-paused">
+                <PauseCircle className="h-4 w-4 text-amber-600" />
+                <AlertDescription className="text-amber-900 text-sm flex flex-wrap items-center justify-between gap-2">
+                  <span>Esta loja está pausada no momento e não está recebendo novos pedidos.</span>
+                  {publishedShopsCount >= 1 && route.groupSlug && (
+                    <Link
+                      href={groupChooserPath(route.groupSlug, true)}
+                      className="font-semibold underline text-amber-900 hover:text-amber-950"
+                    >
+                      Escolher outra loja
+                    </Link>
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
+
             {/* Loja fechada */}
-            {!isShopOpen && !shopStatusLoading && !waitingSlots && (
+            {!isShopPaused && !isShopOpen && !shopStatusLoading && !waitingSlots && (
               canSchedule ? (
                 <Alert className="border-amber-400 bg-white rounded-md" data-testid="closed-can-schedule">
                   <CalendarClock className="h-4 w-4 text-amber-500" />
@@ -1573,7 +1711,11 @@ export default function CheckoutPage() {
                           <select
                             id="neighborhood"
                             value={selectedNeighborhood}
-                            onChange={(e) => { setSelectedNeighborhood(e.target.value); setFieldErrors(prev => ({ ...prev, neighborhood: '' })) }}
+                            onChange={(e) => {
+                              setSelectedNeighborhood(e.target.value)
+                              setUnmatchedNeighborhoodHint(null)
+                              setFieldErrors(prev => ({ ...prev, neighborhood: '' }))
+                            }}
                             className={`w-full rounded-md border bg-secondary px-3 py-2 text-sm focus:outline-none focus:ring-1 ${fieldErrors.neighborhood ? 'border-red-400 focus:border-red-400 focus:ring-red-200' : 'border-[#E5E2DD] focus:border-primary/40 focus:ring-primary/20'}`}
                           >
                             <option value="">Selecione o bairro</option>
@@ -1583,6 +1725,11 @@ export default function CheckoutPage() {
                               </option>
                             ))}
                           </select>
+                          {unmatchedNeighborhoodHint && !selectedNeighborhood && (
+                            <p className="text-xs text-amber-700 mt-1.5">
+                              Seu endereço informado era no bairro <strong>{unmatchedNeighborhoodHint}</strong>. Selecione o bairro correspondente para esta unidade.
+                            </p>
+                          )}
                           {fieldErrors.neighborhood && <p className="text-sm text-red-500 mt-1">{fieldErrors.neighborhood}</p>}
                           {selectedNeighborhood && deliveryResolution.freeByItem ? (
                             <p className="text-xs mt-1.5 text-green-600 font-medium flex items-center gap-1">
@@ -1877,6 +2024,7 @@ export default function CheckoutPage() {
                 minOrderValue={minOrderValue}
                 isSubmitting={isSubmitting}
                 isShopOpen={isShopOpen || scheduleActive}
+                isShopPaused={isShopPaused}
                 shopStatusLoading={shopStatusLoading}
                 canSubmit={canSubmit}
                 waitingSlots={waitingSlots}
@@ -1915,6 +2063,7 @@ export default function CheckoutPage() {
                 minOrderValue={minOrderValue}
                 isSubmitting={isSubmitting}
                 isShopOpen={isShopOpen || scheduleActive}
+                isShopPaused={isShopPaused}
                 shopStatusLoading={shopStatusLoading}
                 canSubmit={canSubmit}
                 waitingSlots={waitingSlots}
@@ -1946,6 +2095,7 @@ interface OrderSummaryProps {
   minOrderValue: number
   isSubmitting: boolean
   isShopOpen: boolean
+  isShopPaused?: boolean
   shopStatusLoading: boolean
   canSubmit: boolean
   waitingSlots: boolean
@@ -1960,7 +2110,7 @@ interface OrderSummaryProps {
 
 function OrderSummary({
   totalPrice, deliveryOption, deliveryFeeDisplay, calculateTotal,
-  cartItems, isBelowMinOrder, minOrderValue, isSubmitting, isShopOpen,
+  cartItems, isBelowMinOrder, minOrderValue, isSubmitting, isShopOpen, isShopPaused = false,
   shopStatusLoading, canSubmit, waitingSlots, scheduled = false, onSubmit, couponDiscount = 0, appliedCouponCode,
   paymentAdjustment = 0, pickupAdjustment = 0, paymentMethodLabel
 }: OrderSummaryProps) {
@@ -2056,6 +2206,11 @@ function OrderSummary({
             <>
               <span className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               Finalizando...
+            </>
+          ) : isShopPaused ? (
+            <>
+              <PauseCircle className="h-4 w-4" />
+              Loja pausada
             </>
           ) : waitingSlots ? (
             <>

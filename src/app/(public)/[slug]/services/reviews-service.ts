@@ -11,10 +11,10 @@ export interface PublicReview {
   };
 }
 
-export async function fetchShopReviews(slug: string): Promise<PublicReview[]> {
+export async function fetchShopReviews(shopIdOrSlug: string): Promise<PublicReview[]> {
   try {
     const response = await fetch(
-      `${API_BASE_URL}/customers/shops/${slug}/order_reviews`
+      `${API_BASE_URL}/customers/shops/${encodeURIComponent(shopIdOrSlug)}/order_reviews`
     );
     if (!response.ok) return [];
     const data = await response.json();

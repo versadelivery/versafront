@@ -16,6 +16,8 @@ import { useClient } from "../[slug]/client-context";
 import favicon from "@/public/logo/favicon.svg";
 import logoInlineBlack from "@/public/logo/logo-inline-black.svg";
 import { useState, useEffect } from "react";
+import { useParams } from "next/navigation";
+import { resolveStoreRoute, storePath } from "@/lib/store-path";
 
 interface PedidosHeaderProps {
   backHref?: string;
@@ -26,16 +28,27 @@ export default function PedidosHeader({
   backHref = "/pedidos",
   backLabel = "Meus Pedidos",
 }: PedidosHeaderProps) {
-  const { client, logout } = useClient();
+  const { client, shop, logout } = useClient();
+  const params = useParams();
 
   const [logoHref, setLogoHref] = useState("/");
 
   useEffect(() => {
+    const fromRoute = resolveStoreRoute(params as any, shop?.data?.attributes as any);
+    if (fromRoute.groupSlug) {
+      setLogoHref(storePath(fromRoute.groupSlug, fromRoute.shopSlug, fromRoute.isMultiShop));
+      return;
+    }
     try {
-      const slug = JSON.parse(localStorage.getItem("shop") || "{}")?.data?.attributes?.slug;
-      if (slug) setLogoHref(`/${slug}`);
+      const storedAttrs = JSON.parse(localStorage.getItem("shop") || "{}")?.data?.attributes;
+      if (storedAttrs) {
+        const storedRoute = resolveStoreRoute(null, storedAttrs);
+        if (storedRoute.groupSlug) {
+          setLogoHref(storePath(storedRoute.groupSlug, storedRoute.shopSlug, storedRoute.isMultiShop));
+        }
+      }
     } catch {}
-  }, []);
+  }, [params, shop]);
 
   const getInitials = (name: string) =>
     name

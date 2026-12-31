@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   TrendingUp,
   Store,
+  Building2,
   ExternalLink,
   Play,
 } from "lucide-react";
@@ -58,6 +59,7 @@ interface MonthlyChargeAdmin {
   type: string;
   attributes: {
     id: number;
+    group_id?: number;
     reference_month: number;
     reference_year: number;
     reference_period: string;
@@ -72,6 +74,29 @@ interface MonthlyChargeAdmin {
     is_overdue: boolean;
     days_until_due: number | null;
     asaas_invoice_url: string | null;
+    group?: {
+      id: number;
+      name: string;
+      slug: string;
+      billing_delinquent: boolean;
+      delinquent_since?: string | null;
+      owner: {
+        name: string;
+        email: string;
+      } | null;
+    } | null;
+    shops?: Array<{
+      id: number;
+      name: string;
+      slug: string;
+      status: string;
+      approved: boolean;
+    }>;
+    shops_breakdown?: Array<{
+      shop_id: number;
+      shop_name: string;
+      revenue: number;
+    }>;
     shop: {
       id: number;
       name: string;
@@ -95,6 +120,8 @@ interface BillingSummary {
   current_month_revenue: number;
   delinquent_shops_count: number;
   active_billing_shops_count: number;
+  delinquent_groups_count?: number;
+  active_billing_groups_count?: number;
 }
 
 const STATUS_TONES: Record<string, Tone> = {
@@ -229,7 +256,7 @@ export default function SuperAdminBillingPage() {
     { label: "Pagas", value: summary?.paid_charges, variant: "default" },
     { label: "Pendentes", value: summary?.pending_charges, variant: "secondary" },
     { label: "Vencidas", value: summary?.overdue_charges, variant: "destructive" },
-    { label: "Lojas Ativas", value: summary?.active_billing_shops_count, variant: "outline" },
+    { label: "Grupos Ativos", value: summary?.active_billing_groups_count ?? summary?.active_billing_shops_count, variant: "outline" },
   ] as const;
 
   return (
@@ -275,8 +302,8 @@ export default function SuperAdminBillingPage() {
           valueClass="text-amber-600"
         />
         <StatCard
-          label="Lojas Inadimplentes"
-          value={summary ? summary.delinquent_shops_count || 0 : EMPTY_VALUE}
+          label="Grupos Inadimplentes"
+          value={summary ? (summary.delinquent_groups_count ?? summary.delinquent_shops_count) || 0 : EMPTY_VALUE}
           icon={AlertTriangle}
           iconClass="text-red-600"
           valueClass="text-red-600"
@@ -322,7 +349,7 @@ export default function SuperAdminBillingPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-[#FAF9F7]">
-                    <TableHead className={headClass}>Loja</TableHead>
+                    <TableHead className={headClass}>Grupo / Lojas</TableHead>
                     <TableHead className={headClass}>Período</TableHead>
                     <TableHead className={headClass}>Faturamento</TableHead>
                     <TableHead className={headClass}>Mensalidade</TableHead>
@@ -333,67 +360,99 @@ export default function SuperAdminBillingPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {charges.map((charge) => (
-                    <TableRow key={charge.id} className={rowClass}>
-                      <TableCell className="py-3 text-sm">
-                        <div className="max-w-[220px] whitespace-normal break-words">
-                          <p className="font-medium">{charge.attributes.shop?.name || "N/A"}</p>
-                          <p className="text-xs text-muted-foreground">{charge.attributes.shop?.owner?.email || ""}</p>
-                          {charge.attributes.shop?.billing_delinquent && (
-                            <div className="mt-1">
-                              <StatusTag tone="red">Inadimplente</StatusTag>
+                  {charges.map((charge) => {
+                    const a = charge.attributes;
+                    const groupName = a.group?.name || a.shop?.name || "N/A";
+                    const ownerEmail = a.group?.owner?.email || a.shop?.owner?.email || "";
+                    const isDelinquent = Boolean(a.group?.billing_delinquent ?? a.shop?.billing_delinquent);
+                    const shopsList = a.shops ?? [];
+                    const breakdown = a.shops_breakdown ?? [];
+                    return (
+                      <TableRow key={charge.id} className={rowClass}>
+                        <TableCell className="py-3 text-sm">
+                          <div className="max-w-[260px] whitespace-normal break-words space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-medium">{groupName}</p>
+                              {shopsList.length > 1 && (
+                                <span className="inline-flex items-center gap-1 rounded border border-[#E5E2DD] bg-[#FAF9F7] px-1.5 py-0.5 text-[11px] font-medium text-gray-700">
+                                  <Building2 className="h-3 w-3 text-primary" />
+                                  {shopsList.length} filiais
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="py-3 text-sm font-medium">{charge.attributes.reference_period}</TableCell>
-                      <TableCell className="py-3 text-sm">{formatCurrency(charge.attributes.monthly_revenue)}</TableCell>
-                      <TableCell className="py-3 text-sm font-bold">{formatCharge(charge.attributes.charge_amount)}</TableCell>
-                      <TableCell className="py-3 text-sm">
-                        <span className="text-xs">{charge.attributes.tier_description}</span>
-                      </TableCell>
-                      <TableCell className="py-3 text-sm">
-                        <span className={charge.attributes.is_overdue ? "text-red-500" : ""}>
-                          {formatDateOnly(charge.attributes.due_date)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="py-3 text-sm">
-                        <ChargeStatus charge={charge} />
-                      </TableCell>
-                      <TableCell className="py-3 text-sm text-right">{renderActions(charge)}</TableCell>
-                    </TableRow>
-                  ))}
+                            {ownerEmail && <p className="text-xs text-muted-foreground">{ownerEmail}</p>}
+                            {shopsList.length > 1 && (
+                              <p className="text-[11px] text-muted-foreground">
+                                {breakdown.length > 1
+                                  ? breakdown.map((b) => `${b.shop_name}: ${formatCurrency(b.revenue)}`).join(" · ")
+                                  : shopsList.map((s) => s.name).join(" · ")}
+                              </p>
+                            )}
+                            {isDelinquent && (
+                              <div className="mt-1">
+                                <StatusTag tone="red">Inadimplente</StatusTag>
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-3 text-sm font-medium">{a.reference_period}</TableCell>
+                        <TableCell className="py-3 text-sm">{formatCurrency(a.monthly_revenue)}</TableCell>
+                        <TableCell className="py-3 text-sm font-bold">{formatCharge(a.charge_amount)}</TableCell>
+                        <TableCell className="py-3 text-sm">
+                          <span className="text-xs">{a.tier_description}</span>
+                        </TableCell>
+                        <TableCell className="py-3 text-sm">
+                          <span className={a.is_overdue ? "text-red-500" : ""}>
+                            {formatDateOnly(a.due_date)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="py-3 text-sm">
+                          <ChargeStatus charge={charge} />
+                        </TableCell>
+                        <TableCell className="py-3 text-sm text-right">{renderActions(charge)}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
 
             <MobileList>
-              {charges.map((charge) => (
-                <MobileCard
-                  key={charge.id}
-                  title={charge.attributes.shop?.name || "N/A"}
-                  tags={
-                    <>
-                      <ChargeStatus charge={charge} />
-                      {charge.attributes.shop?.billing_delinquent && <StatusTag tone="red">Inadimplente</StatusTag>}
-                    </>
-                  }
-                  actions={renderActions(charge)}
-                >
-                  {charge.attributes.shop?.owner?.email && (
-                    <InfoRow label="E-mail">{charge.attributes.shop.owner.email}</InfoRow>
-                  )}
-                  <InfoRow label="Período">{charge.attributes.reference_period}</InfoRow>
-                  <InfoRow label="Faturamento">{formatCurrency(charge.attributes.monthly_revenue)}</InfoRow>
-                  <InfoRow label="Mensalidade">{formatCharge(charge.attributes.charge_amount)}</InfoRow>
-                  <InfoRow label="Tier">{charge.attributes.tier_description}</InfoRow>
-                  <InfoRow label="Vencimento">
-                    <span className={charge.attributes.is_overdue ? "text-red-500" : ""}>
-                      {formatDateOnly(charge.attributes.due_date)}
-                    </span>
-                  </InfoRow>
-                </MobileCard>
-              ))}
+              {charges.map((charge) => {
+                const a = charge.attributes;
+                const groupName = a.group?.name || a.shop?.name || "N/A";
+                const ownerEmail = a.group?.owner?.email || a.shop?.owner?.email || "";
+                const isDelinquent = Boolean(a.group?.billing_delinquent ?? a.shop?.billing_delinquent);
+                const shopsList = a.shops ?? [];
+                return (
+                  <MobileCard
+                    key={charge.id}
+                    title={groupName}
+                    tags={
+                      <>
+                        <ChargeStatus charge={charge} />
+                        {shopsList.length > 1 && <StatusTag tone="blue">{shopsList.length} filiais</StatusTag>}
+                        {isDelinquent && <StatusTag tone="red">Inadimplente</StatusTag>}
+                      </>
+                    }
+                    actions={renderActions(charge)}
+                  >
+                    {ownerEmail && <InfoRow label="E-mail">{ownerEmail}</InfoRow>}
+                    {shopsList.length > 1 && (
+                      <InfoRow label="Filiais">{shopsList.map((s) => s.name).join(", ")}</InfoRow>
+                    )}
+                    <InfoRow label="Período">{a.reference_period}</InfoRow>
+                    <InfoRow label="Faturamento">{formatCurrency(a.monthly_revenue)}</InfoRow>
+                    <InfoRow label="Mensalidade">{formatCharge(a.charge_amount)}</InfoRow>
+                    <InfoRow label="Tier">{a.tier_description}</InfoRow>
+                    <InfoRow label="Vencimento">
+                      <span className={a.is_overdue ? "text-red-500" : ""}>
+                        {formatDateOnly(a.due_date)}
+                      </span>
+                    </InfoRow>
+                  </MobileCard>
+                );
+              })}
             </MobileList>
           </>
         )}

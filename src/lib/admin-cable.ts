@@ -1,5 +1,5 @@
 import { createConsumer } from "@rails/actioncable"
-import { getToken } from "./auth"
+import { ACTIVE_SHOP_CHANGED_EVENT, getActiveShopId, getToken } from "./auth"
 import api from "@/api/config"
 import { useEffect, useRef, useState, useCallback } from "react"
 
@@ -56,6 +56,9 @@ export interface AdminOrderData {
     address: {
       data: { id: string; type: string; attributes: AdminOrderAddressAttributes } | null
     }
+    group_id?: number
+    published_shops_count?: number
+    is_multishop?: boolean
     shop: {
       data: {
         id: string
@@ -67,6 +70,11 @@ export interface AdminOrderData {
           address: string
           description: string
           image_url: string
+          group_id?: number
+          group_slug?: string | null
+          group_name?: string | null
+          published_shops_count?: number
+          is_multishop?: boolean
         }
       }
     }
@@ -109,20 +117,31 @@ export type AdminCableStatus = 'connecting' | 'connected' | 'disconnected'
 // `snapshot`: lista completa do dia (substitui o que está na tela). `upsert`: um pedido que mudou (entra no lugar do antigo).
 export type AdminOrdersEventKind = 'snapshot' | 'upsert'
 
-// Uma conexão só por aba: o cabeçalho, o painel e o PDV usavam um WebSocket cada, e cada conexão extra era mais
-// trabalho para o servidor. Conta quantos componentes estão usando e fecha quando o último sai.
-let sharedAdminCable: { token: string; consumer: any; users: number } | null = null
+// Uma conexão só por aba + loja ativa: incluir `shopId` na chave do singleton garante que ao trocar
+// de loja o consumidor antigo desconecta e uma nova subscrição é aberta para a nova unidade.
+let sharedAdminCable: { token: string; shopId: number | null; consumer: any; users: number } | null = null
 
-function acquireAdminCable() {
+export function disconnectSharedAdminCable() {
+  if (sharedAdminCable) {
+    try {
+      sharedAdminCable.consumer.disconnect()
+    } catch {
+      /* noop */
+    }
+    sharedAdminCable = null
+  }
+}
+
+function acquireAdminCable(shopId: number | null) {
   const token = getToken()
   if (!token) return null
-  if (sharedAdminCable && sharedAdminCable.token === token) {
+  if (sharedAdminCable && sharedAdminCable.token === token && sharedAdminCable.shopId === shopId) {
     sharedAdminCable.users += 1
     return sharedAdminCable.consumer
   }
   sharedAdminCable?.consumer.disconnect()
   const consumer = createAdminCableWithToken()
-  sharedAdminCable = consumer ? { token, consumer, users: 1 } : null
+  sharedAdminCable = consumer ? { token, shopId, consumer, users: 1 } : null
   return consumer
 }
 
@@ -135,18 +154,37 @@ function releaseAdminCable(consumer: any) {
   }
 }
 
-export function useAdminActionCable() {
+export function useAdminActionCable(explicitShopId?: number | null) {
   const [connectionStatus, setConnectionStatus] = useState<AdminCableStatus>('connecting')
   const [isConnected, setIsConnected] = useState(false)
-  const [cableReady, setCableReady] = useState(false)
+  const [cableGeneration, setCableGeneration] = useState(0)
+  const [activeShopId, setActiveShopIdState] = useState<number | null>(() =>
+    explicitShopId !== undefined ? explicitShopId : getActiveShopId()
+  )
   const cableRef = useRef<any>(null)
   const subscriptionRef = useRef<any>(null)
   // pending confirmations: orderId -> array of pending promises waiting server confirmation
   const pendingConfirmationsRef = useRef<Record<string, Array<any>>>({});
 
   useEffect(() => {
+    if (explicitShopId !== undefined) {
+      setActiveShopIdState(explicitShopId)
+      return
+    }
+    setActiveShopIdState(getActiveShopId())
+    const handleShopChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ shopId?: number | null }>).detail
+      setActiveShopIdState(detail?.shopId ?? getActiveShopId())
+    }
+    window.addEventListener(ACTIVE_SHOP_CHANGED_EVENT, handleShopChanged)
+    return () => window.removeEventListener(ACTIVE_SHOP_CHANGED_EVENT, handleShopChanged)
+  }, [explicitShopId])
+
+  useEffect(() => {
     let disposed = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
+    setConnectionStatus('connecting')
+
     const connect = () => {
       if (disposed || cableRef.current) return
       const token = getToken()
@@ -154,10 +192,10 @@ export function useAdminActionCable() {
         retryTimer = setTimeout(connect, 250)
         return
       }
-      const cable = acquireAdminCable()
+      const cable = acquireAdminCable(activeShopId)
       if (cable) {
         cableRef.current = cable
-        setCableReady(true)
+        setCableGeneration((g) => g + 1)
         setIsConnected(true)
       }
     }
@@ -166,14 +204,20 @@ export function useAdminActionCable() {
     return () => {
       disposed = true
       if (retryTimer) clearTimeout(retryTimer)
+      // Limpa confirmações pendentes da loja anterior
+      Object.values(pendingConfirmationsRef.current).forEach((entries) => {
+        entries.forEach((entry) => {
+          if (entry.timeoutId) clearTimeout(entry.timeoutId)
+        })
+      })
+      pendingConfirmationsRef.current = {}
       if (cableRef.current) {
         releaseAdminCable(cableRef.current)
         cableRef.current = null
-        setCableReady(false)
         setIsConnected(false)
       }
     }
-  }, [])
+  }, [activeShopId])
 
   const subscribeToAdminOrders = useCallback((
     onData: (data: AdminOrderData[], kind: AdminOrdersEventKind) => void,
@@ -182,13 +226,13 @@ export function useAdminActionCable() {
     options?: { initialData?: boolean },
   ) => {
     if (!cableRef.current) {
-      console.error('Admin Cable não está conectado')
       return () => {}
     }
 
     const subscription = cableRef.current.subscriptions.create(
       {
         channel: "OrderAdminChannel",
+        ...(activeShopId ? { shop_id: activeShopId } : {}),
         ...(options?.initialData === false && { initial: "none" }),
       },
       {
@@ -306,7 +350,7 @@ export function useAdminActionCable() {
       }
       subscriptionRef.current = null
     }
-  }, [cableReady])
+  }, [cableGeneration, activeShopId])
 
   const updateOrder = useCallback((orderId: string, status?: string, paid_at?: boolean, deliveryPerson?: string, cancellationReason?: string, cancellationReasonType?: string): Promise<boolean> => {
     console.log('🔄 updateOrder chamado:', { orderId, status, paid_at, deliveryPerson, cancellationReason, cancellationReasonType });

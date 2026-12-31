@@ -7,16 +7,27 @@ import { useAuth } from '@/hooks/useClientAuth'
 import { FormField } from './form-field'
 import { Button } from '@/components/ui/button'
 import { useState, useEffect } from 'react'
+import { useParams } from 'next/navigation'
 import { Mail, Lock, User, Phone, Loader2 } from 'lucide-react'
 import { Separator } from '@/components/ui/separator'
+import { useClient } from '@/app/(public)/[slug]/client-context'
+import { extractGroupSlugFromPath, resolveStoreRoute } from '@/lib/store-path'
 
 interface AuthFormProps {
   onClose: () => void;
+  groupSlug?: string;
 }
 
-export function AuthForm({ onClose }: AuthFormProps) {
+export function AuthForm({ onClose, groupSlug: explicitGroupSlug }: AuthFormProps) {
   const [isLogin, setIsLogin] = useState(true)
   const { login, register, isAuthenticated, isPending } = useAuth()
+  const params = useParams()
+  const { shop } = useClient()
+
+  const resolvedGroupSlug =
+    explicitGroupSlug ||
+    resolveStoreRoute(params as any, shop?.data?.attributes as any).groupSlug ||
+    (typeof window !== 'undefined' ? extractGroupSlugFromPath(window.location.pathname) ?? undefined : undefined)
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -35,12 +46,19 @@ export function AuthForm({ onClose }: AuthFormProps) {
   })
 
   const onLoginSubmit = (data: LoginInput) => {
-    login(data)
+    login({
+      ...data,
+      ...(resolvedGroupSlug ? { group_slug: resolvedGroupSlug } : {}),
+    } as LoginInput)
   }
 
   const onRegisterSubmit = (data: RegisterInput) => {
     // O celular vai só com dígitos: é o mesmo formato do PDV, para o cadastro ser um só
-    register({ ...data, customer: { ...data.customer, cellphone: data.customer.cellphone.replace(/\D/g, '') } })
+    register({
+      ...data,
+      ...(resolvedGroupSlug ? { group_slug: resolvedGroupSlug } : {}),
+      customer: { ...data.customer, cellphone: data.customer.cellphone.replace(/\D/g, '') },
+    } as RegisterInput)
   }
 
   const phoneMask = (value: string) => {

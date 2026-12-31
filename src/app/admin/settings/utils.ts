@@ -1,6 +1,25 @@
-import { LayoutTemplate, Settings, Users, Truck, CreditCard, Palette, ListOrdered, Printer, Clock, CalendarClock, ScanBarcode } from "lucide-react";
+import { LayoutTemplate, Settings, Users, Truck, CreditCard, Palette, ListOrdered, Printer, Clock, CalendarClock, ScanBarcode, Building2, type LucideIcon } from "lucide-react";
 
-export const settingsCards = [
+export interface SettingsCardItem {
+  title: string;
+  description: string;
+  href: string;
+  icon: LucideIcon;
+  iconBgColor: string;
+  masterOnly?: boolean;
+  permission?: string;
+}
+
+export const settingsCards: SettingsCardItem[] = [
+  {
+    href: "/admin/settings/branches",
+    icon: Building2,
+    title: "Filiais",
+    description: "Crie novas unidades, clone catálogos, reordene e gerencie o status de cada loja",
+    iconBgColor: "bg-emerald-700",
+    masterOnly: true,
+    permission: "branches.manage",
+  },
   {
     title: "Impressoras",
     description: "Configure cupons resumidos, completos e impressão automática",

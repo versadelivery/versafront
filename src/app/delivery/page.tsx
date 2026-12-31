@@ -3,7 +3,7 @@
 import { useDeliveryOrders } from '@/hooks/use-delivery-orders'
 import { useAuth } from '@/hooks/use-auth'
 import { DeliveryOrder } from '@/services/delivery-orders-service'
-import { MapPin, Phone, Package, LogOut, RefreshCw, Truck, CheckCircle2, XSquare, Navigation } from 'lucide-react'
+import { MapPin, Phone, Package, LogOut, RefreshCw, Truck, CheckCircle2, Navigation, Store } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { orderItemQuantityLabel } from '@/utils/order-item-quantity';
 import { orderObservations } from '@/lib/order-observations';
@@ -39,6 +39,21 @@ function OrderCard({
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-3">
+      {a.shop?.name && (
+        <div
+          data-testid="delivery-order-shop-badge"
+          className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs text-emerald-950"
+        >
+          <Store size={14} className="mt-0.5 shrink-0 text-emerald-700" />
+          <div className="min-w-0">
+            <p className="font-semibold truncate">Retirar em: {a.shop.name}</p>
+            {a.shop.address && (
+              <p className="text-[11px] text-emerald-800/90 break-words">{a.shop.address}</p>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex items-start justify-between gap-2">
         <div>
           <span className="text-xs font-mono text-gray-400">#{shortId}</span>

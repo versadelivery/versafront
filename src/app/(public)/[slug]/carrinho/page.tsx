@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, Clock, Package, ShoppingCart, ChevronDown, Truck } from "lucide-react"
+import { ArrowLeft, Clock, Package, ShoppingCart, ChevronDown, Truck, PauseCircle } from "lucide-react"
 import { useCart } from "../cart/cart-context"
 import { useClient } from "../client-context"
 import {
@@ -20,6 +20,12 @@ import { todayDayKey } from "@/lib/day-key"
 import { useShopBySlug } from "../use-slug"
 import { getAvailability } from "@/lib/order-type-availability"
 import { unitPriceFromTotal } from "@/lib/unit-price"
+import {
+  groupChooserPath,
+  isShopPausedAttributes,
+  resolveStoreRoute,
+  storePath,
+} from "@/lib/store-path"
 import favicon from "@/public/logo/favicon.svg"
 import logoInlineBlack from "@/public/logo/logo-inline-black.svg"
 
@@ -46,21 +52,31 @@ export default function CartPage() {
     updateItemQuantity,
     clearCart,
   } = useCart()
-  const { isOpen: isShopOpen, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
-  const isShopClosed = !isShopOpen && !canSchedule && !shopStatusLoading
+  const { isOpen: isShopOpen, isPaused: contextPaused, loading: shopStatusLoading, canSchedule } = useShopStatusContext()
   const { shop: contextShop } = useClient()
   const router = useRouter()
   const params = useParams()
-  const slug = params.slug as string
+  const groupSlugParam = typeof params?.slug === "string" ? params.slug : ""
+  const shopSlugParam = typeof params?.shopSlug === "string" ? params.shopSlug : undefined
   // Disponibilidade vem da loja atual (API). O "shop" do localStorage é um retrato único, de qualquer loja/horário.
-  const { data: freshShop } = useShopBySlug(slug)
+  const { data: freshShop } = useShopBySlug(groupSlugParam, shopSlugParam)
+  const activeShop = freshShop ?? contextShop
+  const activeShopAttrs = activeShop?.data?.attributes as any
+  const route = resolveStoreRoute(params as any, activeShopAttrs)
+  const catalogHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop)
+  const checkoutHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop, "conferir")
+  const isShopPaused = contextPaused || isShopPausedAttributes(activeShopAttrs)
+  const isShopClosed = !isShopPaused && !isShopOpen && !canSchedule && !shopStatusLoading
+  const publishedShopsCount = Number(
+    activeShopAttrs?.published_shops_count ?? activeShopAttrs?.group?.published_shops_count ?? 1
+  )
 
-  const minimumOrderValue = Number(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes?.minimum_order_value) || 0
-  const acceptsDelivery = getAvailability(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes).delivery
+  const minimumOrderValue = Number(activeShop?.data?.attributes?.shop_delivery_config?.data?.attributes?.minimum_order_value) || 0
+  const acceptsDelivery = getAvailability(activeShop?.data?.attributes?.shop_delivery_config?.data?.attributes).delivery
   const isBelowMinOrder = minimumOrderValue > 0 && totalPrice < minimumOrderValue
   const normalizedDeliveryConfig = useMemo(
-    () => normalizeStorefrontDeliveryConfig(contextShop?.data?.attributes?.shop_delivery_config?.data?.attributes),
-    [contextShop]
+    () => normalizeStorefrontDeliveryConfig(activeShop?.data?.attributes?.shop_delivery_config?.data?.attributes),
+    [activeShop]
   )
 
   const freshCatalogItemsById = useMemo(() => {
@@ -134,9 +150,10 @@ export default function CartPage() {
   const hasUnavailableItems = items.some(item => isItemUnavailable(item))
 
   const handleCheckout = () => {
+    if (isShopPaused) return
     if (!isShopOpen && !canSchedule) return
     if (hasUnavailableItems) return
-    router.push(`/${slug}/conferir`)
+    router.push(checkoutHref)
   }
 
   const getItemDetails = (item: CartItem): DetailSection[] => {
@@ -208,14 +225,14 @@ export default function CartPage() {
       <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E2DD]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center h-16">
-            <Link href={`/${slug}`} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors mr-auto cursor-pointer">
+            <Link href={catalogHref} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors mr-auto cursor-pointer">
               <ArrowLeft className="w-5 h-5" />
               <span className="text-sm font-medium hidden sm:block">Continuar comprando</span>
             </Link>
-            <Link href={`/${slug}`} className="md:hidden cursor-pointer">
+            <Link href={catalogHref} className="md:hidden cursor-pointer">
               <Image src={favicon} alt="Versa" width={90} height={90} priority />
             </Link>
-            <Link href={`/${slug}`} className="hidden md:block cursor-pointer">
+            <Link href={catalogHref} className="hidden md:block cursor-pointer">
               <Image src={logoInlineBlack} alt="Versa" width={180} height={56} priority />
             </Link>
           </div>
@@ -237,7 +254,7 @@ export default function CartPage() {
               Explore nosso catálogo e adicione itens ao seu carrinho
             </p>
             <Link
-              href={`/${slug}`}
+              href={catalogHref}
               className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-white font-medium text-sm px-8 py-3.5 rounded-md transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -453,6 +470,25 @@ export default function CartPage() {
 
             {/* Right: Summary */}
             <div className="lg:sticky lg:top-20">
+              {isShopPaused && (
+                <div className="bg-amber-50 border border-amber-200 rounded-md px-5 py-4 flex items-start gap-3 mb-4">
+                  <PauseCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <div className="text-sm text-amber-900 space-y-1.5">
+                    <p className="font-medium">
+                      Esta loja está pausada no momento e não está recebendo novos pedidos.
+                    </p>
+                    {publishedShopsCount >= 1 && route.groupSlug && (
+                      <Link
+                        href={groupChooserPath(route.groupSlug, true)}
+                        className="inline-block text-xs font-semibold text-amber-800 underline hover:text-amber-950"
+                      >
+                        Escolher outra loja do grupo
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {isShopClosed && (
                 <div className="bg-amber-50 border border-amber-200 rounded-md px-5 py-4 flex items-start gap-3 mb-4">
                   <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -497,10 +533,12 @@ export default function CartPage() {
               <div className="relative group mt-4">
                 <button
                   onClick={handleCheckout}
-                  disabled={isShopClosed || shopStatusLoading || hasUnavailableItems}
+                  disabled={isShopPaused || isShopClosed || shopStatusLoading || hasUnavailableItems}
                   className="w-full h-13 bg-primary hover:bg-primary/90 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-semibold text-base rounded-md transition-colors flex items-center justify-center cursor-pointer"
                 >
-                  {isShopClosed
+                  {isShopPaused
+                    ? 'Loja Pausada'
+                    : isShopClosed
                     ? 'Loja Fechada'
                     : hasUnavailableItems
                     ? 'Remova itens indisponíveis'
@@ -509,7 +547,7 @@ export default function CartPage() {
               </div>
 
               <Link
-                href={`/${slug}`}
+                href={catalogHref}
                 className="w-full mt-3 h-12 border border-[#E5E2DD] rounded-md hover:border-gray-400 text-gray-700 font-medium text-sm transition-colors flex items-center justify-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />

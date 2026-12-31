@@ -22,6 +22,7 @@ import { useCart } from "./cart/cart-context";
 import { useClient } from "./client-context";
 import { getStorefrontFreeDeliveryDetail, normalizeStorefrontDeliveryConfig } from "@/lib/free-delivery";
 import { calculateAssemblyPrice } from "@/utils/assembly-pricing";
+import { isShopPausedAttributes } from "@/lib/store-path";
 
 // Altura do item vem da CSS var --item-h (48px no celular, 44px no desktop) e o número de linhas visíveis
 // de --rows (3 no celular, 5 no desktop); o JS lê o valor calculado, então o scroll acompanha o breakpoint sem estado.
@@ -216,6 +217,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
   );
   const knownNeighborhood = useKnownNeighborhood(shop?.data?.id);
   const freeDeliveryDetail = getStorefrontFreeDeliveryDetail(attributes, deliveryConfig, knownNeighborhood);
+  const isShopPaused = isShopPausedAttributes(shop?.data?.attributes as any);
   const isUnavailable = !!attributes.has_out_of_stock_ingredient;
   const isWeightBased = attributes.item_type === "weight_per_kg" || attributes.item_type === "weight_per_g";
   const isGrams = attributes.item_type === "weight_per_g";
@@ -324,7 +326,7 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
   };
 
   const handleAddToCart = () => {
-    if (hasMissingRequiredStep) return;
+    if (isShopPaused || hasMissingRequiredStep) return;
     addItem({
       ...product,
       cartId: crypto.randomUUID(),
@@ -364,6 +366,15 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
         <div className="relative flex-1 min-h-0 flex flex-col">
         <div ref={setScroller} className="flex-1 overflow-y-auto overflow-x-hidden">
           <div>
+
+          {isShopPaused && (
+            <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex items-center gap-2">
+              <Info className="h-4 w-4 text-amber-600 shrink-0" />
+              <p className="text-sm text-amber-900 font-medium">
+                Esta loja está pausada no momento e não está recebendo novos pedidos.
+              </p>
+            </div>
+          )}
 
           {isUnavailable && (
             <div className="bg-destructive/10 border-b border-destructive/20 px-4 py-3 flex items-center gap-2">
@@ -791,18 +802,20 @@ export default function ProductModal({ product, trigger, externalOpen, onExterna
             {action === "add" ? (
               <button
                 onClick={handleAddToCart}
-                disabled={isUnavailable || hasMissingRequiredStep}
+                disabled={isShopPaused || isUnavailable || hasMissingRequiredStep}
                 className={`flex-1 h-12 font-bold text-base rounded-full transition-colors flex items-center justify-center gap-2 ${
-                  isUnavailable || hasMissingRequiredStep
+                  isShopPaused || isUnavailable || hasMissingRequiredStep
                     ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                     : 'bg-primary hover:bg-primary/90 text-white cursor-pointer'
                 }`}
               >
-                {isUnavailable
-                  ? 'Indisponível'
-                  : hasMissingRequiredStep
-                    ? 'Selecione as opções obrigatórias'
-                    : `Adicionar ${formatPrice(calculatedPrice)}`}
+                {isShopPaused
+                  ? 'Loja pausada'
+                  : isUnavailable
+                    ? 'Indisponível'
+                    : hasMissingRequiredStep
+                      ? 'Selecione as opções obrigatórias'
+                      : `Adicionar ${formatPrice(calculatedPrice)}`}
               </button>
             ) : action === "wait" ? (
               <button disabled className="flex-1 h-12 rounded-full bg-gray-300 text-base font-bold text-gray-500 cursor-not-allowed">

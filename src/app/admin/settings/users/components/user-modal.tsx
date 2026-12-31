@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -11,8 +12,9 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { X, User, Mail, Shield, Loader2, Phone } from "lucide-react";
+import { X, User, Mail, Shield, Loader2, Phone, Store } from "lucide-react";
 import { User as UserType } from "../services/userService";
+import { useActiveShop } from "@/contexts/active-shop-context";
 import { toast } from "sonner";
 
 interface UserModalProps {
@@ -27,26 +29,36 @@ interface UserModalProps {
   initialDeleteConfirm?: boolean;
 }
 
-const userRoles = [
+const ALL_USER_ROLES = [
   {
     value: "owner",
-    label: "Proprietário",
-    description: "Acesso total ao sistema"
+    label: "Proprietário (Master)",
+    description: "Acesso total a todas as lojas, filiais e cobrança",
+    masterOnly: true,
+  },
+  {
+    value: "manager",
+    label: "Gerente",
+    description: "Gestão completa de 1 loja (sem cobrança ou filiais)",
+    masterOnly: true,
   },
   {
     value: "employee",
     label: "Funcionário",
-    description: "Acesso limitado para operações básicas"
+    description: "Acesso operacional em 1 ou mais lojas",
+    masterOnly: false,
   },
   {
     value: "delivery_man",
     label: "Entregador",
-    description: "Gestão de entregas e pedidos"
+    description: "Gestão de entregas no portal/app em 1 ou mais lojas",
+    masterOnly: false,
   },
   {
     value: "external_delivery_man",
     label: "Entregador sem app",
-    description: "Entregador avulso sem acesso ao aplicativo"
+    description: "Entregador avulso sem acesso ao aplicativo",
+    masterOnly: false,
   }
 ];
 
@@ -58,16 +70,28 @@ export default function UserModal({
   user,
   users = [],
   isEdit = false,
-  loading = false,
   initialDeleteConfirm = false
 }: UserModalProps) {
+  const { isMaster, activeShopId, accessibleShops } = useActiveShop();
+
+  const selectableShops = useMemo(
+    () => accessibleShops.filter((s) => s.status !== "archived"),
+    [accessibleShops],
+  );
+
+  const availableRoles = useMemo(
+    () => ALL_USER_ROLES.filter((r) => isMaster || !r.masterOnly),
+    [isMaster],
+  );
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     phone: "",
     role: "",
     password: "",
-    confirmPassword: ""
+    confirmPassword: "",
+    shop_ids: [] as number[],
   });
 
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
@@ -75,21 +99,30 @@ export default function UserModal({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const isExternalDeliverer = formData.role === "external_delivery_man";
+  const isOwnerRole = formData.role === "owner";
+  const isManagerRole = formData.role === "manager";
   const needsPassword = !isExternalDeliverer && (!isEdit || user?.attributes.role === "external_delivery_man");
 
-  const isLastOwner = isEdit && user?.attributes.role === 'owner' &&
-    users.filter(u => u.attributes.role === 'owner').length <= 1;
+  const isLastOwner = isEdit && (user?.attributes.is_master || user?.attributes.role === "owner") &&
+    users.filter((u) => u.attributes.is_master || u.attributes.role === "owner").length <= 1;
 
   // Preencher formulário quando editando
   useEffect(() => {
+    const defaultShopIds = activeShopId ? [activeShopId] : selectableShops[0] ? [selectableShops[0].id] : [];
+
     if (isEdit && user) {
+      const existingShopIds = Array.isArray(user.attributes.shop_ids) && user.attributes.shop_ids.length > 0
+        ? user.attributes.shop_ids.map(Number)
+        : defaultShopIds;
+
       setFormData({
         name: user.attributes.name || "",
         email: user.attributes.email || "",
         phone: user.attributes.phone || "",
         role: user.attributes.role || "",
         password: "",
-        confirmPassword: ""
+        confirmPassword: "",
+        shop_ids: existingShopIds,
       });
     } else {
       setFormData({
@@ -98,12 +131,13 @@ export default function UserModal({
         phone: "",
         role: "",
         password: "",
-        confirmPassword: ""
+        confirmPassword: "",
+        shop_ids: defaultShopIds,
       });
     }
     setErrors({});
     setShowDeleteConfirm(initialDeleteConfirm);
-  }, [isEdit, user, isOpen, initialDeleteConfirm]);
+  }, [isEdit, user, isOpen, initialDeleteConfirm, activeShopId, selectableShops]);
 
   if (!isOpen) return null;
 
@@ -126,8 +160,16 @@ export default function UserModal({
       newErrors.role = "Função é obrigatória";
     }
 
-    if (isEdit && isLastOwner && formData.role !== 'owner') {
+    if (isEdit && isLastOwner && formData.role !== "owner") {
       newErrors.role = "Não é possível alterar a função do último proprietário";
+    }
+
+    if (isMaster && !isOwnerRole && selectableShops.length > 0) {
+      if (isManagerRole && formData.shop_ids.length !== 1) {
+        newErrors.shop_ids = "O gerente deve estar vinculado a exatamente 1 loja";
+      } else if (!isManagerRole && formData.shop_ids.length === 0) {
+        newErrors.shop_ids = "Selecione pelo menos 1 loja";
+      }
     }
 
     if (needsPassword) {
@@ -146,33 +188,40 @@ export default function UserModal({
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: any) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
     setIsSubmitting(true);
     try {
+      const shopIdsPayload =
+        isMaster && !isOwnerRole && formData.shop_ids.length > 0
+          ? { shop_ids: isManagerRole ? [formData.shop_ids[0]] : formData.shop_ids }
+          : {};
+
       const userData = isExternalDeliverer
         ? {
             name: formData.name.trim(),
             phone: formData.phone.trim() || null,
-            role: formData.role
+            role: formData.role,
+            ...shopIdsPayload,
           }
         : {
             name: formData.name.trim(),
             email: formData.email.trim(),
             role: formData.role,
-            ...(needsPassword && { password: formData.password })
+            ...(needsPassword && { password: formData.password }),
+            ...shopIdsPayload,
           };
 
       await onSave(userData);
       onClose();
     } catch (error: any) {
-      const message = error.message || '';
-      if (!isExternalDeliverer && (message.toLowerCase().includes('email') || message.toLowerCase().includes('e-mail') || message.toLowerCase().includes('already') || message.toLowerCase().includes('já'))) {
-        setErrors(prev => ({ ...prev, email: "Este e-mail já está cadastrado" }));
+      const message = error.message || "";
+      if (!isExternalDeliverer && (message.toLowerCase().includes("email") || message.toLowerCase().includes("e-mail") || message.toLowerCase().includes("already") || message.toLowerCase().includes("já"))) {
+        setErrors((prev) => ({ ...prev, email: "Este e-mail já está cadastrado" }));
       } else {
-        toast.error(message || 'Erro ao salvar usuário');
+        toast.error(message || "Erro ao salvar usuário");
       }
     } finally {
       setIsSubmitting(false);
@@ -193,28 +242,58 @@ export default function UserModal({
       await onDelete(user.id);
       onClose();
     } catch (error: any) {
-      toast.error(error.message || 'Erro ao deletar usuário');
+      toast.error(error.message || "Erro ao deletar usuário");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleChange = (field: string, value: string) => {
-    setFormData((prev: any) => ({ ...prev, [field]: value }));
+    setFormData((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === "role" && value === "manager") {
+        // Gerente só pode estar vinculado a 1 loja
+        const preferred =
+          (activeShopId && prev.shop_ids.includes(activeShopId) ? activeShopId : prev.shop_ids[0]) ??
+          activeShopId ??
+          selectableShops[0]?.id;
+        next.shop_ids = preferred ? [preferred] : [];
+      }
+      return next;
+    });
     if (errors[field]) {
-      setErrors((prev: any) => ({ ...prev, [field]: "" }));
+      setErrors((prev) => ({ ...prev, [field]: "" }));
+    }
+    if (field === "role" && errors.shop_ids) {
+      setErrors((prev) => ({ ...prev, shop_ids: "" }));
+    }
+  };
+
+  const toggleShopId = (shopId: number) => {
+    setFormData((prev) => {
+      const exists = prev.shop_ids.includes(shopId);
+      const shop_ids = exists
+        ? prev.shop_ids.filter((id) => id !== shopId)
+        : [...prev.shop_ids, shopId];
+      return { ...prev, shop_ids };
+    });
+    if (errors.shop_ids) {
+      setErrors((prev) => ({ ...prev, shop_ids: "" }));
     }
   };
 
   const getRoleColor = (role: string) => {
     const colors: Record<string, string> = {
       owner: "text-red-600",
+      manager: "text-emerald-700",
       employee: "text-blue-600",
       delivery_man: "text-purple-600",
       external_delivery_man: "text-amber-700"
     };
     return colors[role] || "text-gray-600";
   };
+
+  const showShopSelector = isMaster && selectableShops.length > 1 && formData.role !== "";
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -229,7 +308,7 @@ export default function UserModal({
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-gray-900 transition-colors"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-gray-900 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -238,7 +317,6 @@ export default function UserModal({
         {/* Body scrollavel */}
         <div className="flex-1 overflow-y-auto bg-[#FAF9F7] px-5 py-5">
           {showDeleteConfirm ? (
-            /* Confirmação de exclusão */
             <div className="space-y-4">
               <div className="text-center">
                 <div className="w-12 h-12 bg-white border border-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -280,7 +358,6 @@ export default function UserModal({
               </div>
             </div>
           ) : (
-            /* Formulario */
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Nome */}
               <div className="space-y-1.5">
@@ -296,13 +373,13 @@ export default function UserModal({
                     value={formData.name}
                     onChange={(e) => handleChange("name", e.target.value)}
                     maxLength={30}
-                    className={`pl-10 h-10 rounded-md border-[#E5E2DD] ${errors.name ? "border-red-400 focus:border-red-400" : ""}`}
+                    className={`pl-10 h-10 rounded-md border-[#E5E2DD] bg-white ${errors.name ? "border-red-400 focus:border-red-400" : ""}`}
                   />
                 </div>
                 {errors.name && <p className="text-xs text-red-500">{errors.name}</p>}
               </div>
 
-              {/* Funcao */}
+              {/* Função */}
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">
                   Função
@@ -313,14 +390,14 @@ export default function UserModal({
                   onValueChange={(value) => { if (value) handleChange("role", value) }}
                   disabled={isSubmitting}
                 >
-                  <SelectTrigger className={`h-10 rounded-md border-input cursor-pointer ${errors.role ? "border-red-400" : ""}`}>
+                  <SelectTrigger className={`h-10 rounded-md border-input bg-white cursor-pointer ${errors.role ? "border-red-400" : ""}`}>
                     <div className="flex items-center gap-2">
                       <Shield className="h-4 w-4 text-muted-foreground" />
                       <SelectValue placeholder="Selecione a função" />
                     </div>
                   </SelectTrigger>
                   <SelectContent className="bg-white rounded-md border border-[#E5E2DD]">
-                    {userRoles.map((role) => (
+                    {availableRoles.map((role) => (
                       <SelectItem key={role.value} value={role.value}>
                         <div className="flex flex-col items-start">
                           <span className={`font-medium ${getRoleColor(role.value)}`}>
@@ -337,6 +414,72 @@ export default function UserModal({
                 {errors.role && <p className="text-xs text-red-500">{errors.role}</p>}
               </div>
 
+              {/* Vínculo de lojas (Master em grupos multiloja) */}
+              {showShopSelector && (
+                <div className="space-y-2 rounded-md border border-[#E5E2DD] bg-white p-3.5">
+                  <Label className="text-sm font-medium flex items-center gap-1.5">
+                    <Store className="h-4 w-4 text-primary" />
+                    {isOwnerRole
+                      ? "Acesso às unidades"
+                      : isManagerRole
+                        ? "Loja gerenciada (1 unidade)"
+                        : "Lojas vinculadas"}
+                  </Label>
+
+                  {isOwnerRole ? (
+                    <p className="text-xs text-muted-foreground">
+                      O Proprietário Master tem acesso automático a todas as unidades do grupo.
+                    </p>
+                  ) : isManagerRole ? (
+                    <Select
+                      value={formData.shop_ids[0] ? String(formData.shop_ids[0]) : ""}
+                      onValueChange={(value) => {
+                        setFormData((prev) => ({ ...prev, shop_ids: [Number(value)] }));
+                        if (errors.shop_ids) setErrors((prev) => ({ ...prev, shop_ids: "" }));
+                      }}
+                      disabled={isSubmitting}
+                    >
+                      <SelectTrigger className="h-10 rounded-md border-[#E5E2DD] bg-white cursor-pointer">
+                        <SelectValue placeholder="Escolha a unidade" />
+                      </SelectTrigger>
+                      <SelectContent className="bg-white border-[#E5E2DD]">
+                        {selectableShops.map((shop) => (
+                          <SelectItem key={shop.id} value={String(shop.id)}>
+                            {shop.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                      {selectableShops.map((shop) => {
+                        const checked = formData.shop_ids.includes(shop.id);
+                        return (
+                          <label
+                            key={shop.id}
+                            className="flex items-center gap-2.5 rounded px-2 py-1.5 hover:bg-[#FAF9F7] cursor-pointer"
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleShopId(shop.id)}
+                              disabled={isSubmitting}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium text-gray-900 truncate">{shop.name}</p>
+                              {shop.address && (
+                                <p className="text-xs text-muted-foreground truncate">{shop.address}</p>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {errors.shop_ids && <p className="text-xs text-red-500">{errors.shop_ids}</p>}
+                </div>
+              )}
+
               {isExternalDeliverer ? (
                 <div className="space-y-2">
                   <div className="space-y-1.5">
@@ -352,7 +495,7 @@ export default function UserModal({
                         value={formData.phone}
                         onChange={(e) => handleChange("phone", e.target.value)}
                         maxLength={20}
-                        className="pl-10 h-10 rounded-md border-[#E5E2DD]"
+                        className="pl-10 h-10 rounded-md border-[#E5E2DD] bg-white"
                       />
                     </div>
                   </div>
@@ -375,7 +518,7 @@ export default function UserModal({
                         placeholder="joao@exemplo.com"
                         value={formData.email}
                         onChange={(e) => handleChange("email", e.target.value)}
-                        className={`pl-10 h-10 rounded-md border-[#E5E2DD] ${errors.email ? "border-red-400 focus:border-red-400" : ""}`}
+                        className={`pl-10 h-10 rounded-md border-[#E5E2DD] bg-white ${errors.email ? "border-red-400 focus:border-red-400" : ""}`}
                       />
                     </div>
                     {errors.email && <p className="text-xs text-red-500">{errors.email}</p>}
@@ -394,7 +537,7 @@ export default function UserModal({
                           placeholder="Mínimo 6 caracteres"
                           value={formData.password}
                           onChange={(e) => handleChange("password", e.target.value)}
-                          className={`h-10 rounded-md border-[#E5E2DD] ${errors.password ? "border-red-400 focus:border-red-400" : ""}`}
+                          className={`h-10 rounded-md border-[#E5E2DD] bg-white ${errors.password ? "border-red-400 focus:border-red-400" : ""}`}
                         />
                         {errors.password && <p className="text-xs text-red-500">{errors.password}</p>}
                       </div>
@@ -409,7 +552,7 @@ export default function UserModal({
                           placeholder="Digite a senha novamente"
                           value={formData.confirmPassword}
                           onChange={(e) => handleChange("confirmPassword", e.target.value)}
-                          className={`h-10 rounded-md border-[#E5E2DD] ${errors.confirmPassword ? "border-red-400 focus:border-red-400" : ""}`}
+                          className={`h-10 rounded-md border-[#E5E2DD] bg-white ${errors.confirmPassword ? "border-red-400 focus:border-red-400" : ""}`}
                         />
                         {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword}</p>}
                       </div>

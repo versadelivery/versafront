@@ -15,16 +15,33 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useShop } from "@/hooks/use-shop";
+import { useActiveShop } from "@/contexts/active-shop-context";
 import { ShopAttributes } from "@/services/shop";
 import { usePhoneMask } from "@/hooks/use-phone-mask";
+import { buildStoreLinks } from "@/components/admin/branches/branch-utils";
 import Link from "next/link";
 import defaultBanner from "../../../../../public/img/admin-banner-default.jpg";
 
 const BANNER_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const BANNER_MAX_BYTES = 8 * 1024 * 1024;
+const formDataSlugFallback = (slug?: string) => slug ?? "";
 
 export default function GeneralSettingsPage() {
   const { shop, isLoading, updateShop, isUpdating } = useShop();
+  const { group, isMaster, publishedShopsCount } = useActiveShop();
+  const effectiveGroupSlug = shop?.group_slug ?? group?.slug ?? "";
+  const isMultiLink =
+    (shop?.published_shops_count ?? publishedShopsCount) > 1 ||
+    (!!effectiveGroupSlug && !!shop?.slug && effectiveGroupSlug !== shop.slug);
+  const shopDomain =
+    process.env.NEXT_PUBLIC_SHOP_DOMAIN ||
+    (typeof window !== "undefined" ? window.location.origin : "https://versadelivery.com.br");
+  const storeLinks = buildStoreLinks({
+    origin: shopDomain,
+    groupSlug: effectiveGroupSlug,
+    shopSlug: formDataSlugFallback(shop?.slug),
+    publishedShopsCount: shop?.published_shops_count ?? publishedShopsCount,
+  });
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   // null = sem banner próprio (vale a imagem padrão)
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
@@ -155,9 +172,12 @@ export default function GeneralSettingsPage() {
       errors.name = "Nome do estabelecimento é obrigatório";
     }
 
-    const reservedSlugs = new Set(["admin", "super-admin", "login", "register", "auth", "pedidos", "delivery", "avaliar", "privacidade", "termos", "sitemap", "api", "rails", "assets", "images"]);
-    if (!formData.slug || formData.slug.length < 3) {
-      errors.slug = "O link deve ter pelo menos 3 caracteres";
+    const reservedSlugs = isMultiLink
+      ? new Set(["carrinho", "conferir", "meus-pedidos", "checkout", "pedidos", "avaliar", "login", "register", "auth", "admin", "api", "new", "edit"])
+      : new Set(["admin", "super-admin", "login", "register", "auth", "pedidos", "delivery", "avaliar", "privacidade", "termos", "sitemap", "api", "rails", "assets", "images"]);
+    const minLen = isMultiLink ? 2 : 3;
+    if (!formData.slug || formData.slug.length < minLen) {
+      errors.slug = `O link deve ter pelo menos ${minLen} caracteres`;
     } else if (formData.slug.length > 60) {
       errors.slug = "O link deve ter no máximo 60 caracteres";
     } else if (reservedSlugs.has(formData.slug)) {
@@ -318,13 +338,43 @@ export default function GeneralSettingsPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="slug" className="flex items-center gap-2 text-sm font-medium">
-                      <Globe className="h-3.5 w-3.5 text-muted-foreground" /> Link da loja
+                      <Globe className="h-3.5 w-3.5 text-muted-foreground" /> {isMultiLink ? "Link desta unidade" : "Link da loja"}
                     </Label>
                     <div className={`flex h-10 overflow-hidden rounded-md border bg-white focus-within:ring-1 focus-within:ring-primary ${fieldErrors.slug ? "border-red-400" : "border-[#E5E2DD]"}`}>
-                      <span className="hidden items-center border-r border-[#E5E2DD] bg-[#F7F6F3] px-3 text-sm text-muted-foreground sm:flex">versadelivery.com.br/</span>
+                      <span className="hidden items-center border-r border-[#E5E2DD] bg-[#F7F6F3] px-3 text-sm text-muted-foreground sm:flex">
+                        {isMultiLink && effectiveGroupSlug
+                          ? `versadelivery.com.br/${effectiveGroupSlug}/`
+                          : "versadelivery.com.br/"}
+                      </span>
                       <Input id="slug" name="slug" value={formData.slug || ""} onChange={(event) => handleSlugChange(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="h-full rounded-none border-0 shadow-none focus-visible:ring-0" placeholder="minha-loja" />
                     </div>
-                    {fieldErrors.slug ? <p className="text-xs text-red-500">{fieldErrors.slug}</p> : <p className="text-xs text-muted-foreground">O link deve ser único. O endereço anterior continuará funcionando.</p>}
+                    {fieldErrors.slug ? (
+                      <p className="text-xs text-red-500">{fieldErrors.slug}</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {isMultiLink
+                          ? "Link direto desta unidade dentro do grupo. O endereço anterior continuará funcionando."
+                          : "O link deve ser único. O endereço anterior continuará funcionando."}
+                      </p>
+                    )}
+                    {storeLinks.length > 1 && (
+                      <div className="mt-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-3 py-2 text-xs space-y-1">
+                        {storeLinks.map((item) => (
+                          <div key={item.kind} className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium text-gray-700">{item.label}:</span>
+                            <span className="font-mono text-muted-foreground break-all">{item.url}</span>
+                          </div>
+                        ))}
+                        {isMaster && (
+                          <p className="pt-1 text-muted-foreground">
+                            Para alterar o link principal do grupo, acesse{" "}
+                            <Link href="/admin/settings/branches" className="text-primary font-medium hover:underline">
+                              Configurações &gt; Filiais
+                            </Link>.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="description" className="text-sm font-medium">
