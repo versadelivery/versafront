@@ -183,7 +183,7 @@ export default function TableSessionDetailsModal({
               </div>
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Aberto por</span>
-                <span>{attrs.opened_by_name}</span>
+                <span>{attrs.opened_by_name ?? "Não informado"}</span>
               </div>
               {attrs.closed_at && (
                 <>

@@ -52,13 +52,8 @@ import { SaveActions, useSaveBar } from "@/components/admin/save-bar";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatCurrencyInput, formatCurrencyValue as formatApiValue, parseCurrencyInput, parseOptionalCurrencyInput } from "@/utils/format-price";
 import { StoreLocation, StoreLocationPicker } from "./components/store-location-picker";
-import {
-  DistanceTiersEditor,
-  TierDraft,
-  draftsToTiers,
-  tiersToDrafts,
-  validateDrafts,
-} from "./components/distance-tiers-editor";
+import { DistanceTiersEditor } from "./components/distance-tiers-editor";
+import { TierDraft, draftsToTiers, tiersToDrafts, validateDrafts } from "@/lib/delivery-distance-tiers";
 
 type Neighborhood = {
   id: string;
