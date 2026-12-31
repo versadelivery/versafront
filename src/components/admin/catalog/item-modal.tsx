@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCatalogGroup } from "@/hooks/useCatalogGroup";
 import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { useIngredient } from "@/hooks/useIngredient";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckMark } from "./check-mark";
 import { BarcodeFields } from "@/components/admin/catalog/barcode-fields";
 import { ItemWeekdays } from "@/components/admin/catalog/item-weekdays";
 import type { WeekdayState } from "@/components/admin/catalog/weekday-picker";
@@ -846,6 +846,8 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                     <button
                       key={group.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         if (isSelected) {
                           setSelectedComplements(selectedComplements.filter(id => id !== group.id));
@@ -862,11 +864,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                       <span className={`text-sm font-medium ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                         {group.attributes.name}
                       </span>
-                      <Checkbox
-                        id={`comp-${group.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}
@@ -891,6 +889,8 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                     <button
                       key={ingredient.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         if (isSelected) {
                           setSelectedIngredients(selectedIngredients.filter((id: string) => id !== ingredient.id));
@@ -914,11 +914,7 @@ export function NewItemModal({ isOpen, onOpenChange, initial }: NewItemModalProp
                           </span>
                         )}
                       </div>
-                      <Checkbox
-                        id={`ing-${ingredient.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}

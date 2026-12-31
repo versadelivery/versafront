@@ -309,7 +309,8 @@ export default function UserModal({
                 </Label>
                 <Select
                   value={formData.role}
-                  onValueChange={(value) => handleChange("role", value)}
+                  // O Select avisa valor vazio quando a função chega depois de montar, e apagava o campo
+                  onValueChange={(value) => { if (value) handleChange("role", value) }}
                   disabled={isSubmitting}
                 >
                   <SelectTrigger className={`h-10 rounded-md border-input cursor-pointer ${errors.role ? "border-red-400" : ""}`}>

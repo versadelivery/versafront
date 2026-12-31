@@ -94,6 +94,7 @@ export function Header() {
               variant="outline"
               size="icon"
               onClick={handleSignOut}
+              aria-label="Sair"
               className="h-10 w-10 rounded-md border-[#E5E2DD] text-muted-foreground hover:text-destructive hover:border-red-400 transition-colors cursor-pointer"
             >
               <LogOut className="h-4.5 w-4.5" />

@@ -12,9 +12,13 @@ interface Props {
   }>;
 }
 
+// Slug de loja nunca tem ponto (a API gera com `parameterize`): é arquivo que não existe, não consultar a API
+const isFileRequest = (slug: string) => slug.includes('.');
+
 // Generate metadata for SEO
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
+  if (isFileRequest(slug)) notFound();
   const result = await fetchShopBySlugServer(slug);
 
   if (result.status !== 'success') {
@@ -57,6 +61,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StoreCatalog({ params }: Props) {
   const { slug } = await params;
+  if (isFileRequest(slug)) notFound();
   const result = await fetchShopBySlugServer(slug);
 
   if (result.status === 'unavailable') {

@@ -16,6 +16,7 @@ import { CatalogItem } from "../types"
 import Link from "next/link"
 import Image from "next/image"
 import { hiddenCategoryIds } from "../category-availability"
+import { todayDayKey } from "@/lib/day-key"
 import { useShopBySlug } from "../use-slug"
 import { getAvailability } from "@/lib/order-type-availability"
 import { unitPriceFromTotal } from "@/lib/unit-price"
@@ -104,11 +105,10 @@ export default function CartPage() {
   const availableItemIds = useMemo(() => {
     const ids = new Set<string>()
     if (!freshShop) return ids
-    const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-    const todayDayKey = `${dayKeys[new Date().getDay()]}_active`
+    const today = todayDayKey()
     const groups = freshShop.data?.attributes?.catalog_groups
     const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
-    const hiddenIds = hiddenCategoryIds(freshShop.data?.attributes, todayDayKey)
+    const hiddenIds = hiddenCategoryIds(freshShop.data?.attributes, today)
     groupList.forEach((g: any) => {
       if (g.attributes?.active === false) return
       if (hiddenIds.has(String(g.attributes?.catalog_category_id))) return
@@ -118,7 +118,7 @@ export default function CartPage() {
         if (!item?.id) return
         const attrs = item.attributes ?? item
         if (attrs.active === false) return
-        if (attrs[todayDayKey] === false) return
+        if (attrs[today] === false) return
         ids.add(String(item.id))
       })
     })

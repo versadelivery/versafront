@@ -7,6 +7,7 @@ import ProductCard from './product-card';
 import { normalizeItems } from '../normalize-items';
 import { getTextColors } from '../theme-utils';
 import type { CatalogItem } from '../types';
+import { todayDayKey } from '@/lib/day-key';
 
 interface ProductGridProps {
   categories: any[];
@@ -18,19 +19,9 @@ interface ProductGridProps {
   backgroundColor?: string | null;
 }
 
-const DAY_KEYS = [
-  'sunday_active',
-  'monday_active',
-  'tuesday_active',
-  'wednesday_active',
-  'thursday_active',
-  'friday_active',
-  'saturday_active',
-] as const;
-
 function isItemActiveToday(item: CatalogItem): boolean {
   const attrs = item.attributes as any;
-  const dayKey = DAY_KEYS[new Date().getDay()];
+  const dayKey = todayDayKey();
   if (attrs[dayKey] === undefined) return true;
   return !!attrs[dayKey];
 }

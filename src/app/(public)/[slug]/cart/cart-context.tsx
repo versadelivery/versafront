@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useMemo, useCallback, ReactNode, u
 import { useParams } from 'next/navigation'
 import { CatalogItem } from '../types'
 import { isSameCartLine } from '@/lib/cart-line'
+import { useHydrated } from '@/hooks/use-hydrated'
 
 interface CartItem extends CatalogItem {
   cartId: string
@@ -38,31 +39,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const migrateCartIds = (cartItems: CartItem[]) =>
     cartItems.map(item => item.cartId ? item : { ...item, cartId: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}` })
 
-  const [items, setItems] = useState<CartItem[]>(() => {
-    if (typeof window !== 'undefined') {
-      const cartKey = `cart_${slug}`
-      const savedCart = localStorage.getItem(cartKey)
-      return savedCart ? migrateCartIds(JSON.parse(savedCart)) : []
-    }
-    return []
-  })
+  // Começa vazio: a página é montada no servidor, que não tem o carrinho salvo, e a primeira pintura
+  // do navegador precisa ser igual à dele
+  const [items, setItems] = useState<CartItem[]>([])
+  const [loadedSlug, setLoadedSlug] = useState<string | null>(null)
 
+  // Ler o carrinho salvo depois de montar e quando o slug mudar
   useEffect(() => {
     if (slug) {
-      const cartKey = `cart_${slug}`
-      localStorage.setItem(cartKey, JSON.stringify(items))
-    }
-  }, [items, slug])
-
-  // Carregar carrinho quando o slug mudar
-  useEffect(() => {
-    if (slug && typeof window !== 'undefined') {
-      const cartKey = `cart_${slug}`
-      const savedCart = localStorage.getItem(cartKey)
-      const cartData = savedCart ? migrateCartIds(JSON.parse(savedCart)) : []
-      setItems(cartData)
+      const savedCart = localStorage.getItem(`cart_${slug}`)
+      setItems(savedCart ? migrateCartIds(JSON.parse(savedCart)) : [])
+      setLoadedSlug(slug)
     }
   }, [slug])
+
+  // Só grava depois de ler o carrinho deste slug, senão o vazio inicial apagaria o salvo
+  useEffect(() => {
+    if (slug && loadedSlug === slug) {
+      localStorage.setItem(`cart_${slug}`, JSON.stringify(items))
+    }
+  }, [items, slug, loadedSlug])
 
   const totalItems = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
@@ -158,8 +154,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
 export function useCart() {
   const context = useContext(CartContext)
+  const hydrated = useHydrated()
   if (context === undefined) {
     throw new Error('useCart must be used within a CartProvider')
   }
-  return context
+  // O servidor não tem o carrinho salvo: a primeira pintura mostra o mesmo que ele
+  return hydrated ? context : { ...context, items: [], totalItems: 0, totalPrice: 0 }
 }

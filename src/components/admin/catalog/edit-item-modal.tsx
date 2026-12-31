@@ -17,7 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCatalogGroup, useCatalogItem } from "@/hooks/useCatalogGroup";
 import { useCatalogComplement } from "@/hooks/useCatalogComplement";
 import { useIngredient } from "@/hooks/useIngredient";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckMark } from "./check-mark";
 import { BarcodeFields } from "@/components/admin/catalog/barcode-fields";
 import { ItemWeekdays } from "@/components/admin/catalog/item-weekdays";
 import type { WeekdayState } from "@/components/admin/catalog/weekday-picker";
@@ -1089,6 +1089,8 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
                     <button
                       key={group.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         if (isSelected) {
                           setSelectedComplements(selectedComplements.filter(id => id !== group.id));
@@ -1105,11 +1107,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
                       <span className={`text-sm font-medium ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                         {group.attributes.name}
                       </span>
-                      <Checkbox
-                        id={`comp-edit-${group.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}
@@ -1134,6 +1132,8 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
                     <button
                       key={ingredient.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
                       onClick={() => {
                         const id = ingredient.id.toString();
                         if (isSelected) {
@@ -1158,11 +1158,7 @@ export function EditItemModal({ id, isOpen, onOpenChange }: EditItemModalProps) 
                           </span>
                         )}
                       </div>
-                      <Checkbox
-                        id={`ing-edit-${ingredient.id}`}
-                        checked={isSelected}
-                        className="pointer-events-none"
-                      />
+                      <CheckMark checked={isSelected} />
                     </button>
                   );
                 })}

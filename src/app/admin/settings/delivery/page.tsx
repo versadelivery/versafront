@@ -63,6 +63,9 @@ type Neighborhood = {
   freeDeliveryThreshold: number;
 };
 
+// Distância com vírgula, como se escreve aqui; ao salvar, vírgula e ponto valem o mesmo
+const formatDistance = (km: number | null) => (km !== null ? String(km).replace(".", ",") : "");
+
 export default function DeliverySettingsPage() {
   const {
     deliveryConfig,
@@ -145,9 +148,7 @@ export default function DeliverySettingsPage() {
         address: deliveryConfig.location_address || "",
       });
       setTierDrafts(tiersToDrafts(deliveryConfig.distanceTiers));
-      setMaxDeliveryDistance(
-        deliveryConfig.max_delivery_distance_km !== null ? String(deliveryConfig.max_delivery_distance_km) : ""
-      );
+      setMaxDeliveryDistance(formatDistance(deliveryConfig.max_delivery_distance_km));
       setLoadTick((t) => t + 1);
     }
   }, [deliveryConfig]);
@@ -362,9 +363,7 @@ export default function DeliverySettingsPage() {
         address: deliveryConfig.location_address || "",
       });
       setTierDrafts(tiersToDrafts(deliveryConfig.distanceTiers));
-      setMaxDeliveryDistance(
-        deliveryConfig.max_delivery_distance_km !== null ? String(deliveryConfig.max_delivery_distance_km) : ""
-      );
+      setMaxDeliveryDistance(formatDistance(deliveryConfig.max_delivery_distance_km));
     }
     setErrors({});
   };

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -79,6 +80,7 @@ function Referrer({ shop, onAdd }: { shop: Shop; onAdd: () => void }) {
 
 export default function MerchantsPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [shops, setShops] = useState<Shop[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadingShopId, setLoadingShopId] = useState<string | null>(null);
@@ -180,6 +182,8 @@ export default function MerchantsPage() {
       }
 
       const response = await impersonateShop(shopId, superAdminToken || "");
+      // Outra loja, mesma aba: nada do que ficou em cache da anterior pode aparecer
+      queryClient.clear();
       setToken(response.token);
       localStorage.setItem('auth_user', JSON.stringify(response.user));
       toast.success("Sessão aberta como a loja selecionada");

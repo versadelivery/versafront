@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+import { todayDayKey } from '@/lib/day-key';
 
-export const todayDayKey = () => `${DAY_KEYS[new Date().getDay()]}_active`;
+export { todayDayKey };
 
 // Ids das categorias que não abrem hoje. Os grupos delas não aparecem na vitrine, nem valem no carrinho
 // (a API também recusa o pedido: "A categoria 'X' não está disponível hoje").

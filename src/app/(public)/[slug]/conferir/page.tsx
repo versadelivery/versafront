@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { SchedulePicker } from '@/components/scheduling/schedule-picker'
 import { useSchedulingSlots } from '@/hooks/use-scheduling-slots'
-import { describeSchedule, SCHEDULE_PRICE_NOTICE } from '@/lib/scheduling'
+import { acceptsScheduling, describeSchedule, SCHEDULE_PRICE_NOTICE } from '@/lib/scheduling'
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from "sonner"
 import { Button } from '@/components/ui/button'
@@ -26,6 +26,7 @@ import { createOrder } from '@/services/order-service'
 import { validateCoupon, ValidateCouponData } from '@/services/coupon-validate-service'
 import { useShopBySlug } from '../use-slug'
 import { getAvailability, resolveOrderType } from '@/lib/order-type-availability'
+import { todayDayKey } from '@/lib/day-key'
 import { formatPrice } from '../format-price'
 import { useShopStatusContext } from '@/contexts/ShopStatusContext'
 import Image from 'next/image'
@@ -372,12 +373,14 @@ export default function CheckoutPage() {
   const [scheduleMode, setScheduleMode] = useState<'now' | 'scheduled'>('now')
   const [scheduledFor, setScheduledFor] = useState<string | null>(null)
   const [scheduledLabel, setScheduledLabel] = useState('')
-  const { data: schedulingSlots } = useSchedulingSlots({
+  const { data: schedulingSlots, isLoading: slotsLoading } = useSchedulingSlots({
     shopId: shopData?.data?.id,
     withdrawal: deliveryOption === 'pickup',
   })
   const canSchedule = !!schedulingSlots?.allowed && schedulingSlots.days.length > 0
   const scheduleActive = canSchedule && scheduleMode === 'scheduled'
+  // Fechada, mas a loja agenda e os horários ainda não chegaram: cedo demais para dizer que não dá para comprar
+  const waitingSlots = !isShopOpen && !shopStatusLoading && acceptsScheduling(shopData?.data?.attributes) && slotsLoading
 
   // Loja fechada e com agendamento: o pedido só pode ser agendado. Sem agendamento disponível, volta ao normal.
   useEffect(() => {
@@ -574,8 +577,7 @@ export default function CheckoutPage() {
   const availableItemIds = useMemo(() => {
     const ids = new Set<string>()
     if (!shopData) return ids
-    const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-    const todayDayKey = `${dayKeys[new Date().getDay()]}_active`
+    const today = todayDayKey()
     const groups = shopData.data?.attributes?.catalog_groups
     const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
     groupList.forEach((g: any) => {
@@ -586,7 +588,7 @@ export default function CheckoutPage() {
         if (!item?.id) return
         const attrs = item.attributes ?? item
         if (attrs.active === false) return
-        if (attrs[todayDayKey] === false) return
+        if (attrs[today] === false) return
         ids.add(String(item.id))
       })
     })
@@ -1040,8 +1042,7 @@ export default function CheckoutPage() {
 
       if (isItemUnavailable) {
         // Construir set de IDs realmente disponíveis (ativo + grupo ativo + dia da semana)
-        const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-        const todayDayKey = `${dayKeys[new Date().getDay()]}_active`
+        const today = todayDayKey()
         const availableItemIds = new Set<string>()
         const groups = shopData?.data?.attributes?.catalog_groups
         const groupList = Array.isArray(groups) ? groups : (groups?.data ?? [])
@@ -1053,7 +1054,7 @@ export default function CheckoutPage() {
             if (!item?.id) return
             const attrs = item.attributes ?? item
             if (attrs.active === false) return
-            if (attrs[todayDayKey] === false) return
+            if (attrs[today] === false) return
             availableItemIds.add(String(item.id))
           })
         })
@@ -1207,7 +1208,7 @@ export default function CheckoutPage() {
           <div className="flex-1 min-w-0 space-y-4">
 
             {/* Loja fechada */}
-            {!isShopOpen && !shopStatusLoading && (
+            {!isShopOpen && !shopStatusLoading && !waitingSlots && (
               canSchedule ? (
                 <Alert className="border-amber-400 bg-white rounded-md" data-testid="closed-can-schedule">
                   <CalendarClock className="h-4 w-4 text-amber-500" />
@@ -1878,6 +1879,7 @@ export default function CheckoutPage() {
                 isShopOpen={isShopOpen || scheduleActive}
                 shopStatusLoading={shopStatusLoading}
                 canSubmit={canSubmit}
+                waitingSlots={waitingSlots}
                 scheduled={scheduleActive}
                 onSubmit={handleSubmitOrder}
                 couponDiscount={couponDiscount}
@@ -1915,6 +1917,7 @@ export default function CheckoutPage() {
                 isShopOpen={isShopOpen || scheduleActive}
                 shopStatusLoading={shopStatusLoading}
                 canSubmit={canSubmit}
+                waitingSlots={waitingSlots}
                 scheduled={scheduleActive}
                 onSubmit={handleSubmitOrder}
                 couponDiscount={couponDiscount}
@@ -1945,6 +1948,7 @@ interface OrderSummaryProps {
   isShopOpen: boolean
   shopStatusLoading: boolean
   canSubmit: boolean
+  waitingSlots: boolean
   scheduled?: boolean
   onSubmit: () => void
   couponDiscount?: number
@@ -1957,7 +1961,7 @@ interface OrderSummaryProps {
 function OrderSummary({
   totalPrice, deliveryOption, deliveryFeeDisplay, calculateTotal,
   cartItems, isBelowMinOrder, minOrderValue, isSubmitting, isShopOpen,
-  shopStatusLoading, canSubmit, scheduled = false, onSubmit, couponDiscount = 0, appliedCouponCode,
+  shopStatusLoading, canSubmit, waitingSlots, scheduled = false, onSubmit, couponDiscount = 0, appliedCouponCode,
   paymentAdjustment = 0, pickupAdjustment = 0, paymentMethodLabel
 }: OrderSummaryProps) {
   const totalDiscount = cartItems.reduce((sum, item) => {
@@ -2052,6 +2056,11 @@ function OrderSummary({
             <>
               <span className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               Finalizando...
+            </>
+          ) : waitingSlots ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando horários...
             </>
           ) : !isShopOpen && !shopStatusLoading ? (
             <>

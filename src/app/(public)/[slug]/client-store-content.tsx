@@ -12,7 +12,9 @@ import { normalizeItems } from './normalize-items';
 import { fetchShopBySlug } from './slug-service';
 import type { CatalogItem } from './types';
 import { useClient } from './client-context';
-import ahoy from '@/lib/ahoy';
+import { loadAhoy } from '@/lib/ahoy';
+import { todayDayKey } from '@/lib/day-key';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { getTextColors } from './theme-utils';
 import { hiddenCategoryIds } from './category-availability';
 import ReviewsSection from './components/reviews-section';
@@ -48,7 +50,9 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
 
   // O ShopStatusProvider (layout) pode criar a query ['shop', slug] antes desta página (slug vem do
   // localStorage), e aí o initialData é ignorado e data chega undefined até o fetch terminar.
-  const shop = queryShop ?? initialShop;
+  // Na primeira pintura vale o dado do servidor, mesmo que essa busca do navegador já tenha voltado
+  const hydrated = useHydrated();
+  const shop = (hydrated && queryShop) || initialShop;
 
   const [activeCategory, setActiveCategory] = useState('all');
 
@@ -73,7 +77,8 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
   }, [shop]);
 
   useEffect(() => {
-    ahoy.track("catalog_view", { shop_id: shop.data.id });
+    // Bloqueador de anúncio pode impedir o carregamento: a loja segue sem registrar a visita
+    loadAhoy().then((ahoy) => ahoy.track("catalog_view", { shop_id: shop.data.id })).catch(() => {});
   }, [shop.data.id]);
 
   const rawGroups: any = shop?.data.attributes.catalog_groups;
@@ -84,8 +89,7 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       ? rawGroups.data
       : (Array.isArray(rawGroups?.data?.data) ? rawGroups.data.data : []));
 
-  const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
-  const todayDayKey = `${dayKeys[new Date().getDay()]}_active`;
+  const today = todayDayKey();
 
   // Categorias liberadas só em alguns dias: as de hoje aparecem, e os grupos das outras somem
   // (não viram "Outros"), mesmo que todas as categorias estejam fora do ar hoje
@@ -94,8 +98,8 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
     ? rawCategories
     : (Array.isArray(rawCategories?.data) ? rawCategories.data : []);
   const hasCategories = allCategories.length > 0;
-  const normalizedCategories = allCategories.filter((category: any) => category.attributes?.[todayDayKey] !== false);
-  const hiddenIds = hiddenCategoryIds(shop?.data.attributes, todayDayKey);
+  const normalizedCategories = allCategories.filter((category: any) => category.attributes?.[today] !== false);
+  const hiddenIds = hiddenCategoryIds(shop?.data.attributes, today);
 
   const groups = normalizedGroups
     .filter((g: any) => g.attributes?.active !== false)
@@ -105,7 +109,7 @@ export default function ClientStoreContent({ shop: initialShop }: ClientStoreCon
       const activeItems = items.filter((item: CatalogItem) => {
         const attrs = item.attributes as any;
         if (attrs?.active === false) return false;
-        if (attrs?.[todayDayKey] === false) return false;
+        if (attrs?.[today] === false) return false;
         return true;
       });
       if (activeItems.length === 0) return null;

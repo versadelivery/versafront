@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import { loginUser, registerShop } from '../services/auth-service'
 import { LoginData, LoginResponse, RegisterData, UserData } from '../types/utils'
 import { getToken, setToken, removeToken, removeUser } from '../lib/auth'
@@ -9,6 +10,7 @@ export function useAuth() {
   const [user, setUser] = useState<UserData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const router = useRouter()
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     const token = getToken()
@@ -49,6 +51,8 @@ export function useAuth() {
         return response
       }
 
+      // O cache da tela sobrevive à troca de conta: sem limpar, apareceriam os dados da loja anterior
+      queryClient.clear()
       setToken(response.token)
       setUser(response.user)
       localStorage.setItem('auth_user', JSON.stringify(response.user))
@@ -73,6 +77,7 @@ export function useAuth() {
     removeToken()
     removeUser()
     localStorage.removeItem('auth_user')
+    queryClient.clear()
     toast.success('Você saiu da sua conta')
     router.push('/login')
   }
