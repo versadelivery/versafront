@@ -51,9 +51,17 @@ export async function getOrderDeliveryRoute(orderId: string | number): Promise<D
   return response.data.data;
 }
 
-export async function searchAddresses(shopId: string | number | undefined, query: string): Promise<GeoPlace[]> {
+export async function searchAddresses(
+  shopId: string | number | undefined,
+  query: string,
+  options?: { groupSlug?: string }
+): Promise<GeoPlace[]> {
   const response = await api.get<{ data: GeoPlace[] }>(API_ENDPOINTS.GEOCODING_AUTOCOMPLETE, {
-    params: { ...(shopId !== undefined && { shop_id: shopId }), q: query },
+    params: {
+      ...(shopId !== undefined && { shop_id: shopId }),
+      ...(options?.groupSlug ? { group_slug: options.groupSlug } : {}),
+      q: query,
+    },
   });
   return response.data.data ?? [];
 }

@@ -28,11 +28,24 @@ export const createPDVOrder = async (data: CreateOrderRequest) => {
   }
 };
 
-export const getCustomerOrders = async (): Promise<CustomerOrdersResponse | null> => {
+export interface CustomerOrdersQueryOptions {
+  groupSlug?: string;
+  groupId?: number | string;
+}
+
+export const getCustomerOrders = async (
+  options?: CustomerOrdersQueryOptions
+): Promise<CustomerOrdersResponse | null> => {
   setTokenType('client');
 
   try {
-    const response = await api.get<CustomerOrdersResponse>(API_ENDPOINTS.CUSTOMERS.ORDERS);
+    const params: Record<string, string | number> = {};
+    if (options?.groupSlug) params.group_slug = options.groupSlug;
+    if (options?.groupId !== undefined && options?.groupId !== null) params.group_id = options.groupId;
+
+    const response = await api.get<CustomerOrdersResponse>(API_ENDPOINTS.CUSTOMERS.ORDERS, {
+      ...(Object.keys(params).length > 0 ? { params } : {}),
+    });
     return response.data;
   } catch (error) {
     console.error('Erro ao buscar pedidos:', error);
@@ -40,10 +53,17 @@ export const getCustomerOrders = async (): Promise<CustomerOrdersResponse | null
   }
 };
 
-export const getOrdersByPhone = async (phone: string): Promise<CustomerOrdersResponse | null> => {
+export const getOrdersByPhone = async (
+  phone: string,
+  options?: CustomerOrdersQueryOptions
+): Promise<CustomerOrdersResponse | null> => {
   try {
+    const params: Record<string, string | number> = { phone };
+    if (options?.groupSlug) params.group_slug = options.groupSlug;
+    if (options?.groupId !== undefined && options?.groupId !== null) params.group_id = options.groupId;
+
     const response = await api.get<CustomerOrdersResponse>(`${API_ENDPOINTS.CUSTOMERS.ORDERS}/by_phone`, {
-      params: { phone }
+      params,
     });
     return response.data;
   } catch (error) {

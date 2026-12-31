@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation"
 import { Search } from "lucide-react"
 import { adminSections, type AdminSection } from "@/lib/admin-sections"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/hooks/use-auth"
+import { useOptionalActiveShop } from "@/contexts/active-shop-context"
+import { hasPermission, isMaster as checkIsMaster } from "@/lib/permissions"
 
 function normalize(text: string): string {
   return text
@@ -39,11 +42,23 @@ export function CommandMenu() {
   const isMac = useIsMac()
   const modKey = isMac ? "⌘" : "Ctrl+"
   const router = useRouter()
+  const { user } = useAuth()
+  const activeShopCtx = useOptionalActiveShop()
+  const activeShopId = activeShopCtx?.activeShopId ?? null
+  const master = checkIsMaster(user)
+
+  const allowedSections = useMemo(() => {
+    return adminSections.filter((section) => {
+      if (section.masterOnly && !master) return false
+      if (section.permission && !hasPermission(user, section.permission, activeShopId)) return false
+      return true
+    })
+  }, [user, master, activeShopId])
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return adminSections
-    return adminSections.filter((s) => matchesQuery(s, query))
-  }, [query])
+    if (!query.trim()) return allowedSections
+    return allowedSections.filter((s) => matchesQuery(s, query))
+  }, [query, allowedSections])
 
   const grouped = useMemo(() => {
     const map = new Map<string, AdminSection[]>()

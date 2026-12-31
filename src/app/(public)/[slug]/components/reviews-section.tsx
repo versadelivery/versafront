@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 interface ReviewsSectionProps {
   slug: string;
+  shopId?: string | number;
   accentColor?: string | null;
 }
 
@@ -30,10 +31,12 @@ function usePerPage() {
   return perPage;
 }
 
-export default function ReviewsSection({ slug, accentColor }: ReviewsSectionProps) {
+export default function ReviewsSection({ slug, shopId, accentColor }: ReviewsSectionProps) {
+  const reviewTarget = shopId !== undefined && shopId !== null ? String(shopId) : slug;
   const { data: reviews = [] } = useQuery({
-    queryKey: ["shop-reviews", slug],
-    queryFn: () => fetchShopReviews(slug),
+    queryKey: ["shop-reviews", reviewTarget],
+    queryFn: () => fetchShopReviews(reviewTarget),
+    enabled: Boolean(reviewTarget),
     staleTime: 1000 * 60 * 5,
   });
 

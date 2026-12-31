@@ -130,6 +130,27 @@ export default function BillingCard({ charge, onViewPayment }: BillingCardProps)
             </Button>
           </div>
         </div>
+
+        {attributes.shops_breakdown && attributes.shops_breakdown.length > 1 && (
+          <div className="mt-4 pt-3 border-t border-[#E5E2DD]">
+            <p className="text-xs font-medium text-muted-foreground mb-2">
+              Detalhamento por unidade ({attributes.shops_breakdown.length} lojas)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {attributes.shops_breakdown.map((item) => (
+                <div
+                  key={item.shop_id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-3 py-1.5 text-xs"
+                >
+                  <span className="font-medium text-gray-800 truncate">{item.shop_name}</span>
+                  <span className="font-semibold text-gray-900 shrink-0">
+                    {formatCurrency(item.revenue)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

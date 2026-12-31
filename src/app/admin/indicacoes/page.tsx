@@ -1,7 +1,10 @@
 "use client";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, AlertTriangle } from "lucide-react";
+import { Loader2, AlertTriangle, ShieldAlert, ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
 import { ReferralLinkCard } from "./components/referral-link-card";
 import { CommissionSummaryCards } from "./components/commission-summary-cards";
 import { ReferralsTable } from "./components/referrals-table";
@@ -10,7 +13,7 @@ import { ResellerConfigForm } from "./components/reseller-config-form";
 import { useReferrals, useCommissionSummary } from "./hooks/useReseller";
 import { PayoutsTable } from "./components/payouts-table";
 
-export default function IndicacoesPage() {
+function IndicacoesContent() {
   const { data: referralsData, isLoading, error } = useReferrals();
   const { data: summary, isLoading: summaryLoading } = useCommissionSummary();
 
@@ -79,4 +82,47 @@ export default function IndicacoesPage() {
       </div>
     </div>
   );
+}
+
+export default function IndicacoesPage() {
+  const { isMaster, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F7] flex items-center justify-center">
+        <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!isMaster) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F7]">
+        <div className="bg-white border-b border-[#E5E2DD]">
+          <div className="max-w-[1920px] mx-auto px-4 sm:px-6 h-16 flex items-center gap-4">
+            <Link href="/admin" className="flex items-center gap-1.5 text-muted-foreground hover:text-gray-900">
+              <ArrowLeft className="w-5 h-5" />
+              <span className="text-sm font-medium hidden sm:block">Voltar</span>
+            </Link>
+            <div className="h-6 w-px bg-[#E5E2DD] hidden sm:block" />
+            <h1 className="font-tomato text-base sm:text-lg font-bold text-gray-900">Programa de Indicações</h1>
+          </div>
+        </div>
+        <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="font-tomato text-lg font-bold text-gray-900">Acesso restrito ao Proprietário</h2>
+          <p className="text-sm text-muted-foreground">
+            Apenas o proprietário Master do grupo pode acessar o Programa de Indicações e Comissões.
+          </p>
+          <Button asChild variant="outline">
+            <Link href="/admin">Voltar ao painel</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return <IndicacoesContent />;
 }

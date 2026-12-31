@@ -648,6 +648,25 @@ def _emit_tabular_item(lines_out, qty_text, name_text, unit_text, total_text, bl
         })
 
 
+def _safe_int(value, default=0):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return default
+
+
+def is_multishop_order(order, shop=None):
+    attrs = unwrap(order)
+    shop_attrs = unwrap(shop) if shop is not None else unwrap(attrs.get("shop"))
+    if attrs.get("is_multishop") is True or shop_attrs.get("is_multishop") is True:
+        return True
+    if _safe_int(attrs.get("published_shops_count")) > 1:
+        return True
+    if _safe_int(shop_attrs.get("published_shops_count")) > 1:
+        return True
+    return False
+
+
 def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
     order = unwrap(job["order"])
     mode = "summary" if job.get("receipt_mode") == "summary" else "complete"
@@ -657,12 +676,14 @@ def build_receipt_lines(job, paper_width=DEFAULT_WIDTH, supports_inverted=True):
     address = unwrap(order.get("address"))
     withdrawal = bool(order.get("withdrawal"))
     table_number = order.get("table_number")
+    multishop = is_multishop_order(order, shop)
 
     lines = []
 
     # --- Header ---
-    if blocks["shop_name"]["enabled"] and str(shop.get("name") or "").strip():
-        _emit_wrapped(lines, shop["name"], blocks["shop_name"], paper_width, supports_inverted=supports_inverted)
+    shop_name = str(shop.get("name") or order.get("shop_name") or "").strip()
+    if (blocks["shop_name"]["enabled"] or multishop) and shop_name:
+        _emit_wrapped(lines, shop_name, blocks["shop_name"], paper_width, supports_inverted=supports_inverted)
 
     if blocks["shop_address"]["enabled"] and str(shop.get("address") or "").strip():
         _emit_wrapped(lines, shop["address"], blocks["shop_address"], paper_width, supports_inverted=supports_inverted)

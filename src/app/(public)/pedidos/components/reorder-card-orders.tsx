@@ -2,12 +2,14 @@
 
 import { acceptsScheduling } from '@/lib/scheduling'
 import { useState, useMemo } from "react"
+import { useParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { RotateCcw, AlertTriangle, ShoppingCart, Truck, Store, Clock } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { validateOrder } from "@/lib/reorder-utils"
 import { ReorderModal } from "@/components/reorder/reorder-modal"
-import { fetchShopBySlug } from "@/app/(public)/[slug]/slug-service"
+import { fetchShopByGroupAndSlug } from "@/app/(public)/[slug]/slug-service"
+import { isShopPausedAttributes, storePath } from "@/lib/store-path"
 import type { CustomerOrder } from "@/types/order"
 import type { OrderValidation } from "@/lib/reorder-utils"
 
@@ -17,20 +19,37 @@ interface ReorderCardOrdersProps {
 
 export default function ReorderCardOrders({ order }: ReorderCardOrdersProps) {
   const [modalOpen, setModalOpen] = useState(false)
+  const params = useParams()
 
-  const shopSlug = order.attributes.shop.data.attributes.slug
+  const orderShopAttrs = (order.attributes.shop?.data?.attributes ?? {}) as any
+  const shopSlug = orderShopAttrs.slug as string
+  const groupSlug =
+    orderShopAttrs.group_slug ||
+    (typeof params?.slug === "string" ? params.slug : "") ||
+    shopSlug
+  const isMultiShop =
+    Boolean(orderShopAttrs.is_multishop) ||
+    Number(orderShopAttrs.published_shops_count ?? 0) > 1 ||
+    Boolean(params?.shopSlug) ||
+    (Boolean(groupSlug) && Boolean(shopSlug) && groupSlug !== shopSlug)
 
-  // Busca dados frescos do catálogo da loja, garante disponibilidade em tempo real
+  // Busca dados frescos do catálogo da loja do pedido (escopado por grupo + loja)
   const { data: shopData } = useQuery({
-    queryKey: ["shop", shopSlug],
-    queryFn: () => fetchShopBySlug(shopSlug),
+    queryKey: isMultiShop ? ["shop", groupSlug, shopSlug] : ["shop", groupSlug],
+    queryFn: () => fetchShopByGroupAndSlug(groupSlug, isMultiShop ? shopSlug : undefined),
+    enabled: Boolean(groupSlug),
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
     refetchOnWindowFocus: true,
   })
 
-  // Status da loja: aberta ou fechada (vem do mesmo shopData, atualizado a cada 60s)
-  const shopIsOpen = (shopData?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shopData?.data?.attributes)
+  const freshAttrs = (shopData?.data?.attributes ?? null) as any
+  const isShopPaused = isShopPausedAttributes(freshAttrs)
+
+  // Status da loja: aberta, fechada ou pausada (vem do mesmo shopData, atualizado a cada 60s)
+  const shopIsOpen =
+    !isShopPaused &&
+    ((shopData?.data?.attributes?.shop_status?.is_open ?? true) || acceptsScheduling(shopData?.data?.attributes))
 
   // Recomputa disponibilidade toda vez que o catálogo ou o pedido mudar
   const validation: OrderValidation = useMemo(
@@ -99,9 +118,11 @@ export default function ReorderCardOrders({ order }: ReorderCardOrdersProps) {
             <span className={`text-sm font-bold ${canReorder ? "text-white" : !shopIsOpen ? "text-amber-800" : "text-red-700"}`}>
               {canReorder
                 ? "Clique aqui para repetir seu último pedido"
-                : !shopIsOpen
-                  ? "Loja fechada: não é possível fazer pedidos agora"
-                  : `Pedido indisponível: ${unavailableNames.length === 1 ? `"${unavailableNames[0]}"` : `${unavailableNames.length} itens`} ${unavailableNames.length === 1 ? "está" : "estão"} fora do catálogo`}
+                : isShopPaused
+                  ? "Loja pausada: não é possível fazer pedidos agora"
+                  : !shopIsOpen
+                    ? "Loja fechada: não é possível fazer pedidos agora"
+                    : `Pedido indisponível: ${unavailableNames.length === 1 ? `"${unavailableNames[0]}"` : `${unavailableNames.length} itens`} ${unavailableNames.length === 1 ? "está" : "estão"} fora do catálogo`}
             </span>
           </div>
           {canReorder && (
@@ -175,6 +196,9 @@ export default function ReorderCardOrders({ order }: ReorderCardOrdersProps) {
         order={order}
         validation={validation}
         shopSlug={shopSlug}
+        groupSlug={groupSlug}
+        isMultiShop={isMultiShop}
+        checkoutPath={storePath(groupSlug, shopSlug, isMultiShop, "conferir")}
         accentColor={accentColor}
       />
     </>

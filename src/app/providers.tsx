@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { ReactNode, useState } from 'react';
 import { AuthProvider } from '@/contexts/auth-context';
+import { ActiveShopProvider } from '@/contexts/active-shop-context';
 import { CartProvider } from '@/contexts/CartContext';
 import AudioUnlocker from '@/components/AudioUnlocker';
 
@@ -12,10 +13,12 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <CartProvider>
-          <AudioUnlocker />
-          {children}
-        </CartProvider>
+        <ActiveShopProvider>
+          <CartProvider>
+            <AudioUnlocker />
+            {children}
+          </CartProvider>
+        </ActiveShopProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

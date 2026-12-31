@@ -7,16 +7,34 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Download, QrCode, Copy, Check, ArrowLeft } from "lucide-react";
 import { useShop } from "@/hooks/use-shop";
+import { useActiveShop } from "@/contexts/active-shop-context";
+import { buildStoreLinks } from "@/components/admin/branches/branch-utils";
 import { toast } from "sonner";
 
 export default function QRCodePage() {
   const { shop, isLoading } = useShop();
+  const { group, publishedShopsCount } = useActiveShop();
   const canvasRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
+  const [selectedKind, setSelectedKind] = useState<"group" | "shop">("group");
 
   const shopDomain = process.env.NEXT_PUBLIC_SHOP_DOMAIN || (typeof window !== "undefined" ? window.location.origin : "");
-  const catalogUrl = shop?.slug ? `${shopDomain}/${shop.slug}` : "";
+  const links = buildStoreLinks({
+    origin: shopDomain,
+    groupSlug: shop?.group_slug ?? group?.slug,
+    shopSlug: shop?.slug,
+    publishedShopsCount: shop?.published_shops_count ?? publishedShopsCount,
+  });
+
+  const activeLink =
+    links.find((l) => l.kind === selectedKind) ??
+    links[0] ??
+    { kind: "shop" as const, label: "Link da loja", url: shop?.slug ? `${shopDomain}/${shop.slug}` : "" };
+  const catalogUrl = activeLink.url;
+  const downloadSlug = activeLink.kind === "group"
+    ? (shop?.group_slug || group?.slug || shop?.slug || "catalogo")
+    : `${shop?.group_slug || group?.slug || ""}-${shop?.slug || "unidade"}`.replace(/^-/, "");
 
   const handleDownloadPng = () => {
     const tempCanvas = document.createElement("canvas");
@@ -35,7 +53,7 @@ export default function QRCodePage() {
     ctx.drawImage(sourceCanvas, 0, 0, size, size);
 
     const link = document.createElement("a");
-    link.download = `qrcode-${shop?.slug || "catalogo"}.png`;
+    link.download = `qrcode-${downloadSlug}.png`;
     link.href = tempCanvas.toDataURL("image/png");
     link.click();
   };
@@ -48,7 +66,7 @@ export default function QRCodePage() {
     const svgString = serializer.serializeToString(svgElement);
     const blob = new Blob([svgString], { type: "image/svg+xml" });
     const link = document.createElement("a");
-    link.download = `qrcode-${shop?.slug || "catalogo"}.svg`;
+    link.download = `qrcode-${downloadSlug}.svg`;
     link.href = URL.createObjectURL(blob);
     link.click();
     URL.revokeObjectURL(link.href);
@@ -106,6 +124,28 @@ export default function QRCodePage() {
       <div className="max-w-[1920px] mx-auto px-4 sm:px-6 py-6">
         <Card className="p-6 md:p-8 shadow-none border rounded-xs bg-white">
           <div className="flex flex-col items-center gap-6">
+            {links.length > 1 && (
+              <div className="inline-flex rounded-md border border-[#E5E2DD] bg-[#FAF9F7] p-1 gap-1">
+                {links.map((item) => {
+                  const active = activeLink.kind === item.kind;
+                  return (
+                    <button
+                      key={item.kind}
+                      type="button"
+                      onClick={() => setSelectedKind(item.kind)}
+                      className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded transition-colors cursor-pointer ${
+                        active
+                          ? "bg-white text-gray-900 shadow-xs border border-[#E5E2DD]"
+                          : "text-muted-foreground hover:text-gray-900"
+                      }`}
+                    >
+                      {item.kind === "group" ? "Link do grupo" : "Link desta unidade"}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* QR Code Preview */}
             <div
               ref={canvasRef}
@@ -122,9 +162,14 @@ export default function QRCodePage() {
             </div>
 
             {/* Shop name */}
-            <p className="text-lg font-semibold text-center text-foreground">
-              {shop?.name}
-            </p>
+            <div className="text-center">
+              <p className="text-lg font-semibold text-foreground">
+                {activeLink.kind === "group" ? (shop?.group_name || group?.name || shop?.name) : shop?.name}
+              </p>
+              {links.length > 1 && (
+                <p className="text-xs text-muted-foreground mt-0.5">{activeLink.label}</p>
+              )}
+            </div>
 
             {/* URL display */}
             <div className="w-full max-w-md flex gap-2">
@@ -136,7 +181,7 @@ export default function QRCodePage() {
               <Button
                 variant="outline"
                 size="icon"
-                className="h-11 w-11 shrink-0"
+                className="h-11 w-11 shrink-0 cursor-pointer"
                 onClick={handleCopyUrl}
               >
                 {copied ? (
@@ -150,7 +195,7 @@ export default function QRCodePage() {
             {/* Download buttons */}
             <div className="flex flex-col sm:flex-row gap-3 w-full max-w-md">
               <Button
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white h-11 gap-2"
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white h-11 gap-2 cursor-pointer"
                 onClick={handleDownloadPng}
               >
                 <Download className="h-4 w-4" />
@@ -158,7 +203,7 @@ export default function QRCodePage() {
               </Button>
               <Button
                 variant="outline"
-                className="flex-1 h-11 gap-2"
+                className="flex-1 h-11 gap-2 cursor-pointer"
                 onClick={handleDownloadSvg}
               >
                 <Download className="h-4 w-4" />
@@ -185,9 +230,9 @@ export default function QRCodePage() {
                 <div className="text-sm text-blue-800">
                   <p className="font-medium mb-1">Dica de uso</p>
                   <p>
-                    Imprima o QR Code em cartoes de visita, embalagens, panfletos
-                    ou adesivos. Seus clientes podem escanear com a camera do
-                    celular para acessar seu catalogo online.
+                    {links.length > 1
+                      ? "Use o QR Code do grupo em divulgações gerais para o cliente escolher a unidade mais perto, ou o QR Code desta unidade em materiais locais e mesas."
+                      : "Imprima o QR Code em cartões de visita, embalagens, panfletos ou adesivos. Seus clientes podem escanear com a câmera do celular para acessar seu catálogo online."}
                   </p>
                 </div>
               </div>
@@ -198,4 +243,3 @@ export default function QRCodePage() {
     </div>
   );
 }
-

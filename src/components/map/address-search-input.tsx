@@ -12,20 +12,25 @@ const MIN_QUERY_LENGTH = 3;
 interface AddressSearchInputProps {
   /** Sem loja (cadastro novo), a busca não prioriza resultados perto da loja */
   shopId?: string | number;
+  /** Em contexto de grupo público (tela de escolha de loja), usa group_slug como bias */
+  groupSlug?: string;
   value: string;
   onValueChange: (value: string) => void;
   onSelect: (place: GeoPlace) => void;
   placeholder?: string;
+  emptyStateMessage?: string;
   hasError?: boolean;
   id?: string;
 }
 
 export function AddressSearchInput({
   shopId,
+  groupSlug,
   value,
   onValueChange,
   onSelect,
   placeholder = "Digite a rua e o bairro",
+  emptyStateMessage,
   hasError = false,
   id,
 }: AddressSearchInputProps) {
@@ -53,7 +58,7 @@ export function AddressSearchInput({
 
     const timer = setTimeout(async () => {
       try {
-        const places = await searchAddresses(shopId, query);
+        const places = await searchAddresses(shopId, query, { groupSlug });
         if (cancelled) return;
         setResults(places);
         // Tocou fora enquanto buscava: a lista não pode abrir por cima do que a pessoa foi usar
@@ -71,7 +76,7 @@ export function AddressSearchInput({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [value, shopId]);
+  }, [value, shopId, groupSlug]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -138,8 +143,8 @@ export function AddressSearchInput({
       {showEmptyState && (
         <p className="mt-1.5 text-sm text-muted-foreground">
           {searchFailed
-            ? "Não conseguimos buscar o endereço agora. Você pode marcar a localização direto no mapa."
-            : "Nenhum endereço encontrado. Tente só o nome da rua e ajuste o pin no mapa."}
+            ? "Não conseguimos buscar o endereço agora. Tente novamente em instantes."
+            : (emptyStateMessage ?? "Nenhum endereço encontrado. Tente só o nome da rua e ajuste o pin no mapa.")}
         </p>
       )}
     </div>

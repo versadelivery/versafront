@@ -6,8 +6,13 @@ import { AdminDashboardCard } from "@/components/admin/card";
 import { dashboardCards } from "./utils";
 import bannerImg from "../../../public/img/admin-banner-default.jpg";
 import { useShop } from "@/hooks/use-shop";
+import { useAuth } from "@/hooks/use-auth";
+import { useActiveShop } from "@/contexts/active-shop-context";
+import { hasPermission, isMaster as checkIsMaster } from "@/lib/permissions";
+import { buildStoreLinks } from "@/components/admin/branches/branch-utils";
 import { Button } from "@/components/ui/button";
-import { Info } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
+import Link from "next/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useState } from "react";
 import { useSchedule, WeekSchedule } from "@/app/admin/settings/general/hooks/useSchedule";
@@ -15,8 +20,30 @@ import { DEFAULT_BILLING_TIERS, formatTierAmount, formatTierRevenue } from "@/se
 
 export default function AdminDashboard() {
   const { shop, isLoading } = useShop();
+  const { user } = useAuth();
+  const { activeShopId, group, publishedShopsCount } = useActiveShop();
   const { schedule, loading: loadingSchedule, isUpdating: isUpdatingSchedule, updateSchedule } = useSchedule();
   const [isToggling, setIsToggling] = useState(false);
+
+  const master = checkIsMaster(user);
+  const visibleCards = dashboardCards.filter((card) => {
+    if (card.masterOnly && !master) return false;
+    if (card.permission && !hasPermission(user, card.permission, activeShopId)) return false;
+    return true;
+  });
+
+  const shopDomain =
+    process.env.NEXT_PUBLIC_SHOP_DOMAIN ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+
+  const storeLinks = buildStoreLinks({
+    origin: shopDomain,
+    groupSlug: shop?.group_slug ?? group?.slug,
+    shopSlug: shop?.slug,
+    publishedShopsCount: shop?.published_shops_count ?? publishedShopsCount,
+  });
+
+  const isDelinquent = Boolean(shop?.billing_delinquent || group?.billing_delinquent);
 
   const dayKeys = [
     'sunday',
@@ -139,14 +166,14 @@ export default function AdminDashboard() {
               {isToggling || isUpdatingSchedule ? '...' : isActiveToday ? 'Desativar Hoje' : 'Ativar Hoje'}
             </Button>
           </div>
-          {shop?.billing_status && (
+          {master && shop?.billing_status && (
             <div className="bg-background/80 backdrop-blur-sm rounded-lg px-3 py-2 shadow-md border border-border flex items-center gap-1 text-xs text-muted-foreground">
               <span
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: shop.billing_status.color }}
                 aria-hidden="true"
               />
-              Faixa: <span className="font-medium text-foreground">{shop.billing_status.name}</span>
+              Faixa{(shop.published_shops_count ?? publishedShopsCount) > 1 ? " (grupo)" : ""}: <span className="font-medium text-foreground">{shop.billing_status.name}</span>
               {' - '}
               {shop.billing_status.amount === 0
                 ? 'Grátis'
@@ -163,7 +190,10 @@ export default function AdminDashboard() {
                 </TooltipTrigger>
                 <TooltipContent side="right" align="end" className="bg-background text-foreground border border-border p-3 shadow-lg">
                   <div className="w-[280px]">
-                    <p className="font-semibold text-sm mb-2">Faixas de mensalidade</p>
+                    <p className="font-semibold text-sm mb-1">Faixas de mensalidade (grupo)</p>
+                    <p className="text-[11px] text-muted-foreground mb-2">
+                      Soma o faturamento de todas as lojas do grupo (faixa grátis até R$ 799,99).
+                    </p>
                     <div className="space-y-1.5">
                       {(shop.billing_tiers || DEFAULT_BILLING_TIERS).map((tier) => (
                         <div key={tier.key} className="grid grid-cols-[64px_1fr_auto] gap-2 text-[11px] items-center">
@@ -180,16 +210,35 @@ export default function AdminDashboard() {
           )}
         </div>
       </AdminBanner>
-      <div className="max-w-2xl mx-auto px-4 -mt-10 z-20 relative border-none">
+      <div className="max-w-2xl mx-auto px-4 -mt-10 z-20 relative border-none space-y-3">
         <UrlCard
-          url={`${process.env.NEXT_PUBLIC_SHOP_DOMAIN}/${shop?.slug}`}
+          links={storeLinks}
+          url={shop?.slug ? `${shopDomain}/${shop.slug}` : ""}
           isLoading={isLoading}
         />
+        {isDelinquent && (
+          <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 flex items-start justify-between gap-3 text-sm text-red-800">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Vendas suspensas em todas as lojas do grupo</p>
+                <p className="text-xs text-red-700 mt-0.5">
+                  Há faturas em atraso. Regularize no Financeiro para voltar a receber pedidos.
+                </p>
+              </div>
+            </div>
+            {master && (
+              <Link href="/admin/financeiro" className="text-xs font-semibold text-red-700 underline shrink-0">
+                Ver cobranças
+              </Link>
+            )}
+          </div>
+        )}
       </div>
       <div className="max-w-full mx-auto py-6 px-2 sm:px-6">
         <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {dashboardCards.map((card, index) => (
-            <div key={index}>
+          {visibleCards.map((card, index) => (
+            <div key={card.id ?? index}>
               <AdminDashboardCard {...card} />
             </div>
           ))}

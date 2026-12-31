@@ -33,6 +33,7 @@ import {
   Printer,
   LayoutTemplate,
   ScanBarcode,
+  Building2,
   type LucideIcon,
 } from "lucide-react"
 
@@ -45,6 +46,8 @@ export interface AdminSection {
   iconBgColor: string
   keywords: string[]
   group: string
+  masterOnly?: boolean
+  permission?: string
 }
 
 export const adminSections: AdminSection[] = [
@@ -98,6 +101,8 @@ export const adminSections: AdminSection[] = [
     iconBgColor: "bg-amber-500",
     keywords: ["financeiro", "pagamentos", "mensalidade", "cobranca", "fatura"],
     group: "Páginas",
+    masterOnly: true,
+    permission: "finance.view",
   },
   {
     id: "caixa",
@@ -498,6 +503,18 @@ export const adminSections: AdminSection[] = [
     group: "Configurações",
   },
   {
+    id: "settings-branches",
+    title: "Filiais",
+    description: "Gerencie unidades do grupo, status, ordem e novas filiais",
+    href: "/admin/settings/branches",
+    icon: Building2,
+    iconBgColor: "bg-emerald-700",
+    keywords: ["filial", "filiais", "lojas", "unidades", "grupo", "multiloja", "clonar"],
+    group: "Configurações",
+    masterOnly: true,
+    permission: "branches.manage",
+  },
+  {
     id: "settings-general",
     title: "Cadastro da Loja",
     description: "Nome, logo, link, endereço e contato",
@@ -606,5 +623,7 @@ export const adminSections: AdminSection[] = [
     iconBgColor: "bg-emerald-500",
     keywords: ["indicacao", "comissao", "revendedor", "revenda", "indicar", "referral", "ganhar"],
     group: "Páginas",
+    masterOnly: true,
+    permission: "referrals.manage",
   },
 ]

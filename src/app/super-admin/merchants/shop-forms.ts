@@ -2,6 +2,12 @@ export interface Shop {
   id: string;
   attributes: {
     id: number;
+    group_id?: number;
+    group_name?: string | null;
+    group_slug?: string | null;
+    status?: string;
+    display_order?: number;
+    pending_branch_approval?: boolean;
     name: string;
     slug: string;
     cellphone: string;

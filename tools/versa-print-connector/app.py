@@ -47,8 +47,258 @@ AUTO_UPDATE_MAX_ATTEMPTS_PER_VERSION = 3
 MIN_WINDOWS_INSTALLER_BYTES = 100 * 1024
 SINGLE_INSTANCE_MUTEX_NAME = "Local\\VersaPrintConnectorSingleInstance"
 PAPER_OPTIONS = {"Automático (80 mm)": DEFAULT_WIDTH, "58 mm": 384, "80 mm": 576}
+SHOP_STATUS_LABELS = {
+    "draft": "Rascunho",
+    "paused": "Pausada",
+    "archived": "Arquivada",
+}
+_UNSET = object()
 if os.name == "nt":
     CONFIG_FILE = Path(os.environ["LOCALAPPDATA"]) / "VersaPrintConnector" / "config.json"
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status_code, detail="", payload=None):
+        self.status_code = int(status_code)
+        self.detail = str(detail or "")
+        self.payload = payload if isinstance(payload, dict) else None
+        self.code = str(self.payload.get("code") or "").strip() if self.payload else ""
+        self.error_message = str(self.payload.get("error") or "").strip() if self.payload else ""
+        super().__init__(f"API respondeu {self.status_code}: {self.detail}")
+
+    @property
+    def is_shop_access_denied(self):
+        return self.status_code == 403 and (
+            self.code == "SHOP_ACCESS_DENIED" or "SHOP_ACCESS_DENIED" in self.detail
+        )
+
+
+def normalize_shop_id(value):
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    return int(text) if text.isdigit() else text
+
+
+def normalize_shop_entry(raw):
+    data = unwrap(raw) if isinstance(raw, dict) else {}
+    if not isinstance(data, dict):
+        return None
+    shop_id = normalize_shop_id(data.get("id"))
+    if shop_id is None:
+        return None
+    name = str(data.get("name") or "").strip() or f"Loja #{shop_id}"
+    return {
+        "id": shop_id,
+        "name": name,
+        "slug": str(data.get("slug") or "").strip(),
+        "status": str(data.get("status") or "").strip().lower(),
+        "approved": data.get("approved"),
+        "blocked": bool(data.get("blocked")),
+        "address": str(data.get("address") or "").strip(),
+    }
+
+
+def extract_login_shops(payload):
+    if not isinstance(payload, dict):
+        return {"shops": [], "active_shop_id": None, "group_name": "", "has_accessible_shops": False}
+    data = payload.get("data")
+    if isinstance(data, dict) and isinstance(data.get("attributes"), dict):
+        attrs = data["attributes"]
+    elif isinstance(payload.get("attributes"), dict):
+        attrs = payload["attributes"]
+    else:
+        attrs = payload
+
+    group = attrs.get("group")
+    group_name = str(group.get("name") or "").strip() if isinstance(group, dict) else ""
+
+    raw_accessible = attrs.get("accessible_shops")
+    has_accessible_shops = isinstance(raw_accessible, list)
+
+    shops = []
+    seen_ids = set()
+    if has_accessible_shops:
+        for entry in raw_accessible:
+            normalized = normalize_shop_entry(entry)
+            if normalized and normalized["id"] not in seen_ids:
+                seen_ids.add(normalized["id"])
+                shops.append(normalized)
+
+    fallback_shop = None
+    raw_shop = attrs.get("shop")
+    if isinstance(raw_shop, dict):
+        unwrapped_shop = unwrap(raw_shop)
+        if isinstance(unwrapped_shop, dict):
+            if unwrapped_shop.get("id") is None:
+                fallback_id = normalize_shop_id(attrs.get("active_shop_id") or attrs.get("shop_id"))
+                if fallback_id is not None:
+                    unwrapped_shop = dict(unwrapped_shop)
+                    unwrapped_shop["id"] = fallback_id
+            fallback_shop = normalize_shop_entry(unwrapped_shop)
+
+    if not shops and fallback_shop:
+        shops.append(fallback_shop)
+
+    active_shop_id = normalize_shop_id(attrs.get("active_shop_id"))
+    if active_shop_id is None and fallback_shop:
+        active_shop_id = fallback_shop["id"]
+    if active_shop_id is None and len(shops) == 1:
+        active_shop_id = shops[0]["id"]
+
+    return {
+        "shops": shops,
+        "active_shop_id": active_shop_id,
+        "group_name": group_name,
+        "has_accessible_shops": has_accessible_shops,
+    }
+
+
+def resolve_shop_selection(shops, saved_shop_id=None, active_shop_id=None, explicit_empty=False):
+    saved_id = normalize_shop_id(saved_shop_id)
+    normalized_shops = [s for s in (shops or []) if isinstance(s, dict) and normalize_shop_id(s.get("id")) is not None]
+    if not normalized_shops:
+        if explicit_empty:
+            return {
+                "selected_shop": None,
+                "requires_selection": False,
+                "stale_saved_shop": saved_id is not None,
+                "no_shops_available": True,
+            }
+        return {
+            "selected_shop": None,
+            "requires_selection": False,
+            "stale_saved_shop": False,
+            "no_shops_available": False,
+        }
+    if len(normalized_shops) == 1:
+        only = normalized_shops[0]
+        return {
+            "selected_shop": only,
+            "requires_selection": False,
+            "stale_saved_shop": saved_id is not None and saved_id != normalize_shop_id(only.get("id")),
+            "no_shops_available": False,
+        }
+    if saved_id is not None:
+        for shop in normalized_shops:
+            if normalize_shop_id(shop.get("id")) == saved_id:
+                return {
+                    "selected_shop": shop,
+                    "requires_selection": False,
+                    "stale_saved_shop": False,
+                    "no_shops_available": False,
+                }
+    return {
+        "selected_shop": None,
+        "requires_selection": True,
+        "stale_saved_shop": saved_id is not None,
+        "no_shops_available": False,
+    }
+
+
+def default_shop_candidate(shops, active_shop_id=None):
+    if not shops:
+        return None
+    active_id = normalize_shop_id(active_shop_id)
+    if active_id is not None:
+        for shop in shops:
+            if normalize_shop_id(shop.get("id")) == active_id:
+                return shop
+    for shop in shops:
+        if shop.get("status") in ("", "published") and not shop.get("blocked") and shop.get("approved") is not False:
+            return shop
+    return shops[0]
+
+
+def format_shop_option_label(shop):
+    name = str(shop.get("name") or "").strip() or f"Loja #{shop.get('id')}"
+    if shop.get("blocked"):
+        return f"{name} (Bloqueada)"
+    if shop.get("approved") is False:
+        return f"{name} (Aguardando aprovação)"
+    status_label = SHOP_STATUS_LABELS.get(str(shop.get("status") or "").strip().lower())
+    if status_label:
+        return f"{name} ({status_label})"
+    return name
+
+
+def build_shop_options(shops):
+    raw_labels = [format_shop_option_label(shop) for shop in shops]
+    counts = {}
+    for label in raw_labels:
+        counts[label] = counts.get(label, 0) + 1
+    labels = []
+    label_to_shop = {}
+    id_to_label = {}
+    for shop, base_label in zip(shops, raw_labels):
+        label = f"{base_label} #{shop['id']}" if counts[base_label] > 1 else base_label
+        labels.append(label)
+        label_to_shop[label] = shop
+        id_to_label[normalize_shop_id(shop.get("id"))] = label
+    return labels, label_to_shop, id_to_label
+
+
+def format_connection_status(connected, shop_name="", has_printer=True, needs_shop_selection=False):
+    clean_shop = str(shop_name or "").strip()
+    if needs_shop_selection:
+        return "Selecione a loja desta estação"
+    if connected:
+        return f"Conectado — {clean_shop}" if clean_shop else "Conectado e aguardando pedidos"
+    if not has_printer:
+        return f"Loja selecionada — {clean_shop}" if clean_shop else "Conta conectada"
+    return f"Conectando — {clean_shop}" if clean_shop else "Desconectado"
+
+
+def format_tray_title(connected, shop_name="", logged_in=False, needs_shop_selection=False):
+    clean_shop = str(shop_name or "").strip()
+    if needs_shop_selection:
+        title = "VersaDelivery · Selecione uma loja"
+    elif connected and clean_shop:
+        title = f"VersaDelivery · Conectado — {clean_shop}"
+    elif connected:
+        title = "VersaDelivery · Conectado"
+    elif logged_in and clean_shop:
+        title = f"VersaDelivery · {clean_shop}"
+    else:
+        title = "VersaDelivery · Impressão"
+    return title[:120]
+
+
+def load_config_file(config_file=None):
+    target = Path(CONFIG_FILE if config_file is None else config_file)
+    try:
+        loaded = json.loads(target.read_text())
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_config_file(updates=None, config_file=None, remove_keys=()):
+    target = Path(CONFIG_FILE if config_file is None else config_file)
+    saved = load_config_file(target)
+    if updates:
+        saved.update(updates)
+    for key in remove_keys:
+        saved.pop(key, None)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(saved))
+    return saved
+
+
+def save_selected_shop(config_file, shop_id, shop_name):
+    normalized_id = normalize_shop_id(shop_id)
+    if normalized_id is None:
+        return clear_saved_shop(config_file)
+    return save_config_file(
+        {"shop_id": normalized_id, "shop_name": str(shop_name or "").strip()},
+        config_file=config_file,
+    )
+
+
+def clear_saved_shop(config_file):
+    return save_config_file(config_file=config_file, remove_keys=("shop_id", "shop_name"))
 
 
 def parse_version_tuple(value):
@@ -249,7 +499,11 @@ def http(method, url, token=None, body=None, timeout=30, extra_headers=None, ret
             return response.status, payload
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")
-        raise RuntimeError(f"API respondeu {error.code}: {detail}") from error
+        try:
+            error_payload = json.loads(detail) if detail else None
+        except Exception:
+            error_payload = None
+        raise ApiError(error.code, detail, payload=error_payload) from error
 
 
 def list_printers():
@@ -301,49 +555,125 @@ def print_raw(printer, data, title="VersaDelivery"):
 
 
 class Connector:
-    def __init__(self, events, version=""):
-        self.events, self.stop_event, self.token = events, threading.Event(), None
+    def __init__(self, events, version="", api_url=None):
+        self.events = events
+        self.stop_event = threading.Event()
+        self.token = None
+        self.api_url = api_url or API_URL
         self.version = (version or "").strip()
         self.printer = ""
         self.paper_width = DEFAULT_WIDTH
+        self.shop_id = None
+        self.shop_name = ""
+        self.accessible_shops = []
+        self.active_shop_id = None
+        self.group_name = ""
+        self._explicit_empty_shops = False
         self.worker = None
         self.printing = threading.Event()
+        self._print_lock = threading.Lock()
         self._last_hint_version = None
         self._last_hint_at = 0.0
 
     def is_printing(self):
         return self.printing.is_set()
 
-    def login(self, email, password):
+    def _can_poll(self):
+        if not self.printer or not self.token:
+            return False
+        if len(self.accessible_shops) >= 2 and self.shop_id is None:
+            return False
+        if self._explicit_empty_shops and self.shop_id is None:
+            return False
+        return True
+
+    def _stop_worker(self, wait=False):
         self.stop_event.set()
-        if self.worker and self.worker.is_alive():
-            self.worker.join(timeout=4)
-        self.api_url = API_URL
+        old_worker = self.worker
+        if wait and old_worker and old_worker.is_alive() and old_worker is not threading.current_thread():
+            old_worker.join(timeout=4)
+
+    def _sync_worker(self, restart=False):
+        if not self._can_poll():
+            self._stop_worker(wait=False)
+            return
+        if restart or not self.worker or not self.worker.is_alive() or self.stop_event.is_set():
+            self._stop_worker(wait=False)
+            self.stop_event = threading.Event()
+            worker_stop = self.stop_event
+            self.worker = threading.Thread(
+                target=self.loop,
+                args=(worker_stop, self.shop_id, self.shop_name),
+                daemon=True,
+            )
+            self.worker.start()
+
+    def login(self, email, password):
+        self._stop_worker(wait=True)
+        if not self.api_url:
+            self.api_url = API_URL
         _, payload = http("POST", f"{self.api_url}/login", body={"email": email.strip().lower(), "password": password}, timeout=15)
         self.token = payload["token"]
+        session_info = extract_login_shops(payload)
+        self.accessible_shops = list(session_info["shops"])
+        self.active_shop_id = session_info["active_shop_id"]
+        self.group_name = session_info["group_name"]
+        self._explicit_empty_shops = bool(session_info["has_accessible_shops"] and not self.accessible_shops)
+        return session_info
+
+    def refresh_session(self):
+        if not self.token:
+            return {"shops": [], "active_shop_id": None, "group_name": "", "has_accessible_shops": False}
+        _, payload = self.request("GET", "/auth/me", include_shop=False)
+        session_info = extract_login_shops(payload)
+        self.accessible_shops = list(session_info["shops"])
+        self.active_shop_id = session_info["active_shop_id"]
+        self.group_name = session_info["group_name"]
+        self._explicit_empty_shops = bool(session_info["has_accessible_shops"] and not self.accessible_shops)
+        return session_info
+
+    def configure_shop(self, shop_id, shop_name=""):
+        normalized_id = normalize_shop_id(shop_id)
+        clean_name = str(shop_name or "").strip()
+        changed = (normalized_id != self.shop_id) or (clean_name != self.shop_name)
+        self.shop_id = normalized_id
+        self.shop_name = clean_name
+        self._sync_worker(restart=changed)
 
     def configure_printer(self, printer, paper_width):
         self.printer, self.paper_width = printer, paper_width
-        if not printer or not self.token:
-            self.stop_event.set()
-            return
-        self.stop_event.clear()
-        if not self.worker or not self.worker.is_alive():
-            self.worker = threading.Thread(target=self.loop, daemon=True)
-            self.worker.start()
+        self._sync_worker(restart=False)
 
     def stop(self, wait=False):
-        self.stop_event.set()
-        if wait and self.worker and self.worker.is_alive() and self.worker is not threading.current_thread():
-            self.worker.join(timeout=4)
+        self._stop_worker(wait=wait)
         self.token = None
+        self.shop_id = None
+        self.shop_name = ""
+        self.accessible_shops = []
+        self.active_shop_id = None
+        self.group_name = ""
+        self._explicit_empty_shops = False
+
+    def _build_headers(self, shop_id=_UNSET, include_shop=True):
+        headers = {}
+        if self.version:
+            headers["X-Connector-Version"] = self.version
+        if include_shop:
+            effective_shop_id = self.shop_id if shop_id is _UNSET else normalize_shop_id(shop_id)
+            if effective_shop_id is not None:
+                headers["X-Shop-Id"] = str(effective_shop_id)
+        return headers or None
 
     def request(self, method, path, **kwargs):
-        extra_headers = {"X-Connector-Version": self.version} if self.version else None
+        include_shop = kwargs.pop("include_shop", True)
+        shop_id = kwargs.pop("shop_id", _UNSET)
+        extra_headers = self._build_headers(shop_id=shop_id, include_shop=include_shop)
         return http(method, f"{self.api_url}{path}", token=self.token, body=kwargs.get("json"), extra_headers=extra_headers)
 
     def request_with_headers(self, method, path, **kwargs):
-        extra_headers = {"X-Connector-Version": self.version} if self.version else None
+        include_shop = kwargs.pop("include_shop", True)
+        shop_id = kwargs.pop("shop_id", _UNSET)
+        extra_headers = self._build_headers(shop_id=shop_id, include_shop=include_shop)
         return http(
             method,
             f"{self.api_url}{path}",
@@ -370,36 +700,87 @@ class Connector:
         self._last_hint_at = now
         self.events.put(("server_update_hint", min_version))
 
-    def loop(self):
-        self.events.put(("status", "Conectado e aguardando pedidos"))
+    def _handle_shop_access_denied(self, error, active_shop_id, active_shop_name):
+        if self.shop_id == active_shop_id:
+            self.shop_id = None
+            self.shop_name = ""
+        self.events.put((
+            "shop_access_denied",
+            {
+                "shop_id": active_shop_id,
+                "shop_name": active_shop_name,
+                "message": error.error_message or "Você não tem acesso a esta loja.",
+            },
+        ))
+
+    def poll_once(self, shop_id=_UNSET, shop_name=None):
+        active_shop_id = self.shop_id if shop_id is _UNSET else normalize_shop_id(shop_id)
+        active_shop_name = self.shop_name if shop_name is None else str(shop_name or "").strip()
         next_query = urllib.parse.urlencode({"consumer": "desktop", "version": self.version}) if self.version else "consumer=desktop"
-        while not self.stop_event.wait(3):
-            job = None
-            try:
-                status, job, headers = self.request_with_headers("GET", f"/print_jobs/next?{next_query}")
-                self._handle_server_headers(headers)
-                if status == 204:
-                    continue
+        job = None
+        try:
+            status, job, headers = self.request_with_headers("GET", f"/print_jobs/next?{next_query}", shop_id=active_shop_id)
+            self._handle_server_headers(headers)
+            if status == 204:
+                return "empty"
+            with self._print_lock:
                 self.printing.set()
                 try:
                     order_id = unwrap(job["order"]).get("id")
                     self.events.put(("log", f'Imprimindo pedido #{order_id} ({job["receipt_mode"]})'))
                     print_raw(self.printer, escpos(build_receipt(job, self.paper_width), self.paper_width), f'Versa-{job["id"]}')
-                    self.request("PATCH", f'/print_jobs/{job["id"]}/complete')
+                    self.request("PATCH", f'/print_jobs/{job["id"]}/complete', shop_id=active_shop_id)
                     self.events.put(("log", "Impressão enviada com sucesso"))
                 finally:
                     self.printing.clear()
-            except Exception as error:
-                if job and job.get("id"):
-                    try: self.request("PATCH", f'/print_jobs/{job["id"]}/fail', json={"error": str(error)})
-                    except Exception: pass
-                self.events.put(("log", f"Erro: {error}")); time.sleep(5)
+            return "printed"
+        except ApiError as error:
+            if error.is_shop_access_denied:
+                self._handle_shop_access_denied(error, active_shop_id, active_shop_name)
+                return "shop_access_denied"
+            if job and job.get("id"):
+                try:
+                    self.request("PATCH", f'/print_jobs/{job["id"]}/fail', json={"error": str(error)}, shop_id=active_shop_id)
+                except ApiError as fail_error:
+                    if fail_error.is_shop_access_denied:
+                        self._handle_shop_access_denied(fail_error, active_shop_id, active_shop_name)
+                        return "shop_access_denied"
+                except Exception:
+                    pass
+            self.events.put(("log", f"Erro: {error}"))
+            return "error"
+        except Exception as error:
+            if job and job.get("id"):
+                try:
+                    self.request("PATCH", f'/print_jobs/{job["id"]}/fail', json={"error": str(error)}, shop_id=active_shop_id)
+                except ApiError as fail_error:
+                    if fail_error.is_shop_access_denied:
+                        self._handle_shop_access_denied(fail_error, active_shop_id, active_shop_name)
+                        return "shop_access_denied"
+                except Exception:
+                    pass
+            self.events.put(("log", f"Erro: {error}"))
+            return "error"
+
+    def loop(self, stop_event=None, shop_id=_UNSET, shop_name=None):
+        active_stop = self.stop_event if stop_event is None else stop_event
+        active_shop_id = self.shop_id if shop_id is _UNSET else normalize_shop_id(shop_id)
+        active_shop_name = self.shop_name if shop_name is None else str(shop_name or "").strip()
+        status_text = format_connection_status(True, active_shop_name)
+        self.events.put(("status", {"text": status_text, "shop_id": active_shop_id, "shop_name": active_shop_name}))
+        while not active_stop.wait(3):
+            outcome = self.poll_once(shop_id=active_shop_id, shop_name=active_shop_name)
+            if outcome == "shop_access_denied":
+                active_stop.set()
+                return
+            if outcome == "error":
+                active_stop.wait(5)
 
 
 class App:
     def __init__(self, start_in_background=False, instance_mutex=None):
         self.root = Tk(); self.root.title("VersaDelivery · Impressão")
-        self.root.geometry("820x680"); self.root.minsize(680, 580); self.root.configure(bg=SURFACE)
+        self.root.geometry("820x720"); self.root.minsize(680, 620); self.root.configure(bg=SURFACE)
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.instance_mutex = instance_mutex
         self._quitting = False
@@ -414,6 +795,14 @@ class App:
         self.password = StringVar()
         self.printer = StringVar(value=saved.get("printer", ""))
         self.paper_width = StringVar(value=saved.get("paper_width", "Automático (80 mm)"))
+        self.shop_id = normalize_shop_id(saved.get("shop_id"))
+        self.shop_name = StringVar(value=str(saved.get("shop_name") or "").strip())
+        self.accessible_shops = []
+        self.group_name = ""
+        self.needs_shop_selection = False
+        self._shop_options_map = {}
+        self._shop_selection_var = StringVar()
+        self._shop_address_var = StringVar()
         self.status = StringVar(value="Desconectado")
         self.logged_in = False
         self.connected = False
@@ -425,6 +814,11 @@ class App:
         self.update_downloading = False
         self.pending_update = None
         self.body = None
+        self.login_button = None
+        self.printers = None
+        self.shop_selector = None
+        self.settings_shop_selector = None
+        self._current_view = None
         self.build_styles()
         self.refresh_printer_names()
         self.create_tray_icon()
@@ -436,7 +830,8 @@ class App:
             saved_password = None
         if saved_email and saved_password:
             self.password.set(saved_password)
-            self.show_dashboard("Reconectando à sua loja…")
+            reconnecting = f"Reconectando — {self.shop_name.get()}…" if self.shop_name.get() else "Reconectando à sua conta…"
+            self.show_dashboard(reconnecting)
             self.root.after(150, lambda: self.login(automatic=True))
         else:
             self.show_login()
@@ -445,8 +840,15 @@ class App:
 
     @staticmethod
     def load_config():
-        try: return json.loads(CONFIG_FILE.read_text())
-        except Exception: return {}
+        return load_config_file(CONFIG_FILE)
+
+    def active_shop_record(self):
+        if self.shop_id is None:
+            return None
+        for shop in self.accessible_shops:
+            if normalize_shop_id(shop.get("id")) == self.shop_id:
+                return shop
+        return None
 
     def build_styles(self):
         style = ttk.Style(self.root); style.theme_use("clam")
@@ -460,6 +862,7 @@ class App:
         style.configure("TLabel", background=SURFACE, foreground=INK, font=("TkDefaultFont", 10))
         style.configure("Muted.TLabel", background=SURFACE, foreground=MUTED, font=("TkDefaultFont", 10))
         style.configure("Card.TLabel", background="white", foreground=INK, font=("TkDefaultFont", 10))
+        style.configure("CardMuted.TLabel", background="white", foreground=MUTED, font=("TkDefaultFont", 10))
         style.configure("Section.TLabel", background="white", foreground=INK, font=("TkDefaultFont", 11, "bold"))
         style.configure("TEntry", padding=(10, 9), fieldbackground="white", bordercolor="#DDE5E0")
         style.configure("TCombobox", padding=(10, 8), fieldbackground="white", bordercolor="#DDE5E0")
@@ -468,6 +871,7 @@ class App:
         style.configure("Secondary.TButton", background="white", foreground=INK, padding=(12, 9), bordercolor="#DDE5E0")
         style.configure("Card.TButton", background="white", foreground=INK, padding=(12, 9), bordercolor="#E3EAE6")
         style.configure("Title.TLabel", background=SURFACE, foreground=INK, font=("TkDefaultFont", 22, "bold"))
+        style.configure("CardTitle.TLabel", background="white", foreground=INK, font=("TkDefaultFont", 20, "bold"))
         style.configure("Body.TLabel", background=SURFACE, foreground=MUTED, font=("TkDefaultFont", 10))
 
     def clear_body(self):
@@ -481,6 +885,11 @@ class App:
         self.dashboard_status = None
         self.dashboard_description = None
         self.dashboard_dot = None
+        self.login_button = None
+        self.printers = None
+        self.shop_selector = None
+        self.settings_shop_selector = None
+        self._shop_options_map = {}
         self.body = ttk.Frame(self.root, padding=24)
         self.body.pack(fill=BOTH, expand=True)
 
@@ -495,16 +904,44 @@ class App:
         if action:
             ttk.Button(header, text="Configurações", style="Secondary.TButton", command=action).pack(side=RIGHT, padx=(0, 12))
 
+    def _populate_shop_selector(self, combobox):
+        labels, label_to_shop, id_to_label = build_shop_options(self.accessible_shops)
+        self._shop_options_map = label_to_shop
+        combobox["values"] = labels
+        target_id = self.shop_id
+        if target_id not in id_to_label:
+            candidate = default_shop_candidate(self.accessible_shops, self.connector.active_shop_id)
+            target_id = candidate["id"] if candidate else None
+        selected_label = id_to_label.get(target_id, labels[0] if labels else "")
+        self._shop_selection_var.set(selected_label)
+        self._update_selected_shop_address()
+        combobox.bind("<<ComboboxSelected>>", lambda _event: self._update_selected_shop_address())
+
+    def _update_selected_shop_address(self):
+        shop = self._shop_options_map.get(self._shop_selection_var.get())
+        if shop and shop.get("address"):
+            self._shop_address_var.set(shop["address"])
+        else:
+            self._shop_address_var.set("")
+
+    def _confirm_selected_shop(self, navigate_dashboard=True):
+        shop = self._shop_options_map.get(self._shop_selection_var.get())
+        if not shop:
+            messagebox.showwarning("Loja necessária", "Escolha uma loja antes de continuar.")
+            return False
+        return self.select_shop(shop["id"], navigate_dashboard=navigate_dashboard)
+
     def show_login(self, error=None):
+        self._current_view = "login"
         self.clear_body()
         shell = self.body
         self.render_brand(shell)
         card = ttk.Frame(shell, style="Card.TFrame", padding=28)
         card.pack(fill=X, expand=False, pady=(22, 0))
-        ttk.Label(card, text="Acesse sua conta", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(card, text="Entre uma vez para manter o conector ligado à sua loja.", style="Muted.TLabel", wraplength=620).pack(anchor="w", pady=(7, 24))
+        ttk.Label(card, text="Acesse sua conta", style="CardTitle.TLabel").pack(anchor="w")
+        ttk.Label(card, text="Entre uma vez para manter o conector ligado à sua conta.", style="CardMuted.TLabel", wraplength=620).pack(anchor="w", pady=(7, 24))
         form = ttk.Frame(card, style="Card.TFrame"); form.pack(fill=X)
-        ttk.Label(form, text="E-mail da loja", style="Card.TLabel").pack(anchor="w", pady=(0, 5))
+        ttk.Label(form, text="E-mail", style="Card.TLabel").pack(anchor="w", pady=(0, 5))
         ttk.Entry(form, textvariable=self.email).pack(fill=X, pady=(0, 14))
         ttk.Label(form, text="Senha", style="Card.TLabel").pack(anchor="w", pady=(0, 5))
         ttk.Entry(form, textvariable=self.password, show="•").pack(fill=X)
@@ -514,14 +951,63 @@ class App:
         self.login_button.pack(anchor="e", pady=(18, 0))
         ttk.Label(shell, text="Suas credenciais ficam salvas com segurança neste computador.", style="Muted.TLabel").pack(anchor="w", pady=(18, 0))
 
+    def show_shop_selection(self, warning=None):
+        if not self.logged_in:
+            self.show_login()
+            return
+        self._current_view = "shop_selection"
+        self.clear_body()
+        shell = self.body
+        self.render_brand(shell)
+        card = ttk.Frame(shell, style="Card.TFrame", padding=28)
+        card.pack(fill=X, expand=False, pady=(16, 0))
+        ttk.Label(card, text="Escolha a loja desta estação", style="CardTitle.TLabel").pack(anchor="w")
+        subtitle = "Esta estação de impressão atende uma loja por vez. Escolha qual unidade receberá os pedidos neste computador."
+        if self.group_name:
+            subtitle = f"{self.group_name} · {subtitle}"
+        ttk.Label(card, text=subtitle, style="CardMuted.TLabel", wraplength=660).pack(anchor="w", pady=(7, 18))
+
+        if warning:
+            ttk.Label(card, text=warning, foreground="#B42318", background="white", wraplength=660).pack(anchor="w", pady=(0, 14))
+
+        if self.accessible_shops:
+            form = ttk.Frame(card, style="Card.TFrame"); form.pack(fill=X)
+            ttk.Label(form, text="Loja desta estação de impressão", style="Card.TLabel").pack(anchor="w", pady=(0, 6))
+            self.shop_selector = ttk.Combobox(form, textvariable=self._shop_selection_var, state="readonly")
+            self.shop_selector.pack(fill=X)
+            self._populate_shop_selector(self.shop_selector)
+            ttk.Label(form, textvariable=self._shop_address_var, style="CardMuted.TLabel", wraplength=660).pack(anchor="w", pady=(8, 0))
+
+            actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(20, 0))
+            if self.shop_id is not None and not self.needs_shop_selection:
+                ttk.Button(actions, text="← Voltar", style="Secondary.TButton", command=self.show_dashboard).pack(side=LEFT)
+            else:
+                ttk.Button(actions, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(side=LEFT)
+            ttk.Button(actions, text="Conectar esta loja", style="Primary.TButton", command=self._confirm_selected_shop).pack(side=RIGHT)
+        else:
+            ttk.Label(
+                card,
+                text="Nenhuma loja disponível foi encontrada para esta conta. Verifique suas permissões ou atualize a lista.",
+                style="CardMuted.TLabel",
+                wraplength=660,
+            ).pack(anchor="w", pady=(4, 16))
+            actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X)
+            ttk.Button(actions, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(side=LEFT)
+            ttk.Button(actions, text="Atualizar lojas", style="Primary.TButton", command=lambda: self.refresh_shops_async(warning=warning)).pack(side=RIGHT)
+
+        ttk.Label(shell, text=f"Conta conectada: {self.email.get().strip()}", style="Muted.TLabel").pack(anchor="w", pady=(16, 0))
+
     def show_dashboard(self, headline=None):
+        self._current_view = "dashboard"
         self.clear_body()
         shell = self.body
         self.render_brand(shell, self.show_settings)
         top = ttk.Frame(shell); top.pack(fill=X, pady=(0, 18))
         ttk.Label(top, text="Pedidos", style="Title.TLabel").pack(side=LEFT)
         account = self.email.get().strip()
-        ttk.Label(top, text=account, style="Muted.TLabel").pack(side=RIGHT, anchor="s", pady=(0, 4))
+        active_shop_name = self.shop_name.get().strip()
+        account_label = f"{active_shop_name} · {account}" if active_shop_name and account else (active_shop_name or account)
+        ttk.Label(top, text=account_label, style="Muted.TLabel").pack(side=RIGHT, anchor="s", pady=(0, 4))
 
         card = ttk.Frame(shell, style="Card.TFrame", padding=22); card.pack(fill=X)
         status_row = ttk.Frame(card, style="Card.TFrame"); status_row.pack(fill=X)
@@ -529,18 +1015,47 @@ class App:
         dot_color = GREEN if self.connected else "#9AA69F"
         self.dashboard_dot = ttk.Label(status_row, text=dot, foreground=dot_color, background="white", font=("TkDefaultFont", 16, "bold"))
         self.dashboard_dot.pack(side=LEFT, padx=(0, 10))
-        state_text = "Conectado e aguardando pedidos" if self.connected else (headline or "Conta conectada")
+        if self.connected:
+            state_text = format_connection_status(True, active_shop_name)
+        else:
+            state_text = headline or format_connection_status(
+                False,
+                active_shop_name,
+                has_printer=bool(self.printer.get()),
+                needs_shop_selection=self.needs_shop_selection,
+            )
         self.dashboard_status = ttk.Label(status_row, text=state_text, style="Section.TLabel")
         self.dashboard_status.pack(side=LEFT)
-        if not self.printer.get():
-            ttk.Label(card, text="Escolha uma impressora nas configurações para começar a receber pedidos.", style="Muted.TLabel", wraplength=680).pack(anchor="w", pady=(12, 0))
+        if len(self.accessible_shops) >= 2 and self.shop_id is not None:
+            ttk.Button(status_row, text="Trocar loja", style="Secondary.TButton", command=self.show_shop_selection).pack(side=RIGHT)
+
+        active_shop = self.active_shop_record()
+        if self.needs_shop_selection:
+            self.dashboard_description = ttk.Label(
+                card,
+                text="Escolha qual loja esta estação de impressão vai atender para começar a receber pedidos.",
+                style="CardMuted.TLabel",
+                wraplength=680,
+            )
+            self.dashboard_description.pack(anchor="w", pady=(12, 0))
+            ttk.Button(card, text="Escolher loja", style="Primary.TButton", command=self.show_shop_selection).pack(anchor="w", pady=(14, 0))
+        elif not self.printer.get():
+            self.dashboard_description = ttk.Label(
+                card,
+                text="Escolha uma impressora nas configurações para começar a receber pedidos.",
+                style="CardMuted.TLabel",
+                wraplength=680,
+            )
+            self.dashboard_description.pack(anchor="w", pady=(12, 0))
             ttk.Button(card, text="Configurar impressora", style="Secondary.TButton", command=self.show_settings).pack(anchor="w", pady=(14, 0))
         elif not self.connected:
-            self.dashboard_description = ttk.Label(card, text=headline or "A conexão com a fila de impressão está sendo iniciada.", style="Muted.TLabel")
+            self.dashboard_description = ttk.Label(card, text=headline or "A conexão com a fila de impressão está sendo iniciada.", style="CardMuted.TLabel")
             self.dashboard_description.pack(anchor="w", pady=(10, 0))
         else:
-            self.dashboard_description = ttk.Label(card, text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}", style="Muted.TLabel")
+            self.dashboard_description = ttk.Label(card, text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}", style="CardMuted.TLabel")
             self.dashboard_description.pack(anchor="w", pady=(10, 0))
+        if len(self.accessible_shops) >= 2 and active_shop and active_shop.get("address"):
+            ttk.Label(card, text=f"Unidade: {active_shop['name']} — {active_shop['address']}", style="CardMuted.TLabel", wraplength=680).pack(anchor="w", pady=(6, 0))
 
         activity_header = ttk.Frame(shell); activity_header.pack(fill=X, pady=(23, 8))
         ttk.Label(activity_header, text="ATIVIDADE RECENTE", foreground=MUTED, background=SURFACE, font=("TkDefaultFont", 9, "bold")).pack(side=LEFT)
@@ -589,36 +1104,56 @@ class App:
         if not self.logged_in:
             self.show_login()
             return
+        self._current_view = "settings"
         self.clear_body()
         shell = self.body
         self.render_brand(shell)
-        heading = ttk.Frame(shell); heading.pack(fill=X, pady=(0, 18))
+        heading = ttk.Frame(shell); heading.pack(fill=X, pady=(0, 14))
         ttk.Button(heading, text="← Voltar", style="Secondary.TButton", command=self.show_dashboard).pack(side=LEFT)
         ttk.Label(heading, text="Configurações", style="Title.TLabel").pack(side=LEFT, padx=(14, 0))
 
-        account = ttk.Frame(shell, style="Card.TFrame", padding=20); account.pack(fill=X, pady=(0, 14))
+        account = ttk.Frame(shell, style="Card.TFrame", padding=16); account.pack(fill=X, pady=(0, 12))
         ttk.Label(account, text="CONTA", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(account, text=self.email.get(), style="Card.TLabel").pack(anchor="w", pady=(12, 0))
+        account_info = self.email.get().strip()
+        if self.shop_name.get().strip() and len(self.accessible_shops) <= 1:
+            account_info = f"{account_info} · {self.shop_name.get().strip()}"
+        ttk.Label(account, text=account_info, style="Card.TLabel").pack(anchor="w", pady=(8, 0))
         account_actions = ttk.Frame(account, style="Card.TFrame"); account_actions.pack(fill=X, pady=(10, 0))
         ttk.Button(account_actions, text="Encerrar conector", style="Secondary.TButton", command=self.quit).pack(side=LEFT)
         ttk.Button(account_actions, text="Sair da conta", style="Secondary.TButton", command=self.logout).pack(side=RIGHT)
 
-        card = ttk.Frame(shell, style="Card.TFrame", padding=20); card.pack(fill=X)
-        ttk.Label(card, text="IMPRESSORA", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
+        if len(self.accessible_shops) >= 2 or (self.needs_shop_selection and self.accessible_shops):
+            shop_card = ttk.Frame(shell, style="Card.TFrame", padding=16); shop_card.pack(fill=X, pady=(0, 12))
+            ttk.Label(shop_card, text="LOJA DESTA ESTAÇÃO DE IMPRESSÃO", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+            shop_row = ttk.Frame(shop_card, style="Card.TFrame"); shop_row.pack(fill=X)
+            self.settings_shop_selector = ttk.Combobox(shop_row, textvariable=self._shop_selection_var, state="readonly")
+            self.settings_shop_selector.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+            shop_row.columnconfigure(0, weight=1)
+            self._populate_shop_selector(self.settings_shop_selector)
+            ttk.Button(
+                shop_row,
+                text="Trocar loja",
+                style="Primary.TButton",
+                command=lambda: self._confirm_selected_shop(navigate_dashboard=True),
+            ).grid(row=0, column=1)
+            ttk.Label(shop_card, textvariable=self._shop_address_var, style="CardMuted.TLabel", wraplength=680).pack(anchor="w", pady=(6, 0))
+
+        card = ttk.Frame(shell, style="Card.TFrame", padding=16); card.pack(fill=X)
+        ttk.Label(card, text="IMPRESSORA", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
         form = ttk.Frame(card, style="Card.TFrame"); form.pack(fill=X)
-        ttk.Label(form, text="Impressora", style="Card.TLabel").grid(row=0, column=0, sticky="w", pady=5)
+        ttk.Label(form, text="Impressora", style="Card.TLabel").grid(row=0, column=0, sticky="w", pady=4)
         self.printers = ttk.Combobox(form, textvariable=self.printer, state="readonly")
-        self.printers.grid(row=1, column=0, sticky="ew", pady=(3, 10))
+        self.printers.grid(row=1, column=0, sticky="ew", pady=(3, 8))
         self.refresh_printer_names()
-        ttk.Label(form, text="Largura do papel", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=5)
+        ttk.Label(form, text="Largura do papel", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=4)
         self.paper_widths = ttk.Combobox(form, textvariable=self.paper_width, values=list(PAPER_OPTIONS), state="readonly")
-        self.paper_widths.grid(row=3, column=0, sticky="ew", pady=(3, 5)); form.columnconfigure(0, weight=1)
-        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(12, 0))
+        self.paper_widths.grid(row=3, column=0, sticky="ew", pady=(3, 4)); form.columnconfigure(0, weight=1)
+        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill=X, pady=(10, 0))
         ttk.Button(actions, text="Atualizar lista", style="Secondary.TButton", command=self.refresh_printer_names).pack(side=LEFT)
         ttk.Button(actions, text="Imprimir teste", style="Secondary.TButton", command=self.test).pack(side=RIGHT)
         ttk.Button(actions, text="Salvar impressora", style="Primary.TButton", command=self.save_printer).pack(side=RIGHT, padx=(0, 8))
 
-        version = ttk.Frame(shell, style="Card.TFrame", padding=16); version.pack(fill=X, pady=(14, 0))
+        version = ttk.Frame(shell, style="Card.TFrame", padding=14); version.pack(fill=X, pady=(12, 0))
         ttk.Label(version, text=f"Conector VersaDelivery · versão {self.installed_version}", style="Card.TLabel").pack(side=LEFT)
         settings_update_message = "Verificando atualizações…"
         if self.update_downloading and self.latest_release:
@@ -630,7 +1165,7 @@ class App:
         elif self.update_result:
             settings_update_message = self.update_result
         self.settings_update_status = StringVar(value=settings_update_message)
-        ttk.Label(version, textvariable=self.settings_update_status, style="Muted.TLabel").pack(side=LEFT, padx=(14, 0))
+        ttk.Label(version, textvariable=self.settings_update_status, style="CardMuted.TLabel").pack(side=LEFT, padx=(14, 0))
         self.settings_update_button = ttk.Button(version, text="Verificar atualização", style="Secondary.TButton", command=self.check_for_updates)
         self.settings_update_button.pack(side=RIGHT)
         if self.update_downloading:
@@ -644,10 +1179,32 @@ class App:
         except Exception as error:
             names = []
             self.add_activity(f"Não foi possível consultar impressoras: {error}")
-        if hasattr(self, "printers"):
+        if self.printers and self.printers.winfo_exists():
             self.printers["values"] = names
         if names and self.printer.get() not in names:
             self.printer.set(names[0])
+
+    def select_shop(self, shop_id, navigate_dashboard=True):
+        target_id = normalize_shop_id(shop_id)
+        selected = next((s for s in self.accessible_shops if normalize_shop_id(s.get("id")) == target_id), None)
+        if not selected:
+            self.add_activity("Não foi possível selecionar a loja informada.")
+            return False
+        self.shop_id = selected["id"]
+        self.shop_name.set(selected["name"])
+        self.needs_shop_selection = False
+        save_selected_shop(CONFIG_FILE, selected["id"], selected["name"])
+        self.connector.configure_shop(selected["id"], selected["name"])
+        self.connected = self.connector._can_poll()
+        status_text = format_connection_status(self.connected, selected["name"], has_printer=bool(self.printer.get()))
+        self.status.set(status_text)
+        self.add_activity(f"Loja desta estação definida: {selected['name']}")
+        self.update_tray_icon()
+        if navigate_dashboard or self._current_view in ("shop_selection", "dashboard"):
+            self.show_dashboard(status_text)
+        elif self._current_view == "settings":
+            self.show_settings()
+        return True
 
     def save_printer(self):
         if not self.printer.get():
@@ -655,15 +1212,38 @@ class App:
             return
         if self.paper_width.get() not in PAPER_OPTIONS:
             self.paper_width.set("Automático (80 mm)")
-        saved = self.load_config()
-        saved.update({"email": self.email.get().strip().lower(), "printer": self.printer.get(), "paper_width": self.paper_width.get()})
-        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(saved))
+        if self.settings_shop_selector and self.settings_shop_selector.winfo_exists():
+            pending_shop = self._shop_options_map.get(self._shop_selection_var.get())
+            if pending_shop and pending_shop["id"] != self.shop_id:
+                self.shop_id = pending_shop["id"]
+                self.shop_name.set(pending_shop["name"])
+                self.needs_shop_selection = False
+                self.connector.configure_shop(pending_shop["id"], pending_shop["name"])
+                self.add_activity(f"Loja desta estação definida: {pending_shop['name']}")
+        updates = {
+            "email": self.email.get().strip().lower(),
+            "printer": self.printer.get(),
+            "paper_width": self.paper_width.get(),
+        }
+        if self.shop_id is not None:
+            updates["shop_id"] = self.shop_id
+            updates["shop_name"] = self.shop_name.get().strip()
+        save_config_file(updates, config_file=CONFIG_FILE)
         self.connector.configure_printer(self.printer.get(), PAPER_OPTIONS[self.paper_width.get()])
-        self.connected = True
-        self.status.set("Conectado e aguardando pedidos")
+        self.connected = self.connector._can_poll()
+        status_text = format_connection_status(
+            self.connected,
+            self.shop_name.get().strip(),
+            has_printer=True,
+            needs_shop_selection=self.needs_shop_selection,
+        )
+        self.status.set(status_text)
         self.add_activity(f"Impressora configurada: {self.printer.get()}")
-        self.show_dashboard("Conectado e aguardando pedidos")
+        self.update_tray_icon()
+        if self.needs_shop_selection:
+            self.show_shop_selection()
+        else:
+            self.show_dashboard(status_text)
 
     def logout(self):
         self.connector.stop()
@@ -673,11 +1253,15 @@ class App:
                 keyring.delete_password("VersaPrintConnector", self.email.get().strip().lower())
         except Exception:
             pass
-        saved = self.load_config()
-        saved.pop("email", None)
-        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(saved))
+        save_config_file(config_file=CONFIG_FILE, remove_keys=("email", "shop_id", "shop_name"))
         self.email.set(""); self.password.set(""); self.logged_in = False
+        self.shop_id = None
+        self.shop_name.set("")
+        self.accessible_shops = []
+        self.group_name = ""
+        self.needs_shop_selection = False
+        self.status.set("Desconectado")
+        self.update_tray_icon()
         self.show_login()
 
     @staticmethod
@@ -854,43 +1438,159 @@ class App:
         printer = self.printer.get()
         paper_label = self.paper_width.get()
         if not email or not password:
-            self.login_error.set("Informe o e-mail e a senha da sua conta.")
+            if hasattr(self, "login_error"):
+                self.login_error.set("Informe o e-mail e a senha da sua conta.")
             return
-        if hasattr(self, "login_button"):
+        if self.login_button and self.login_button.winfo_exists():
             self.login_button.config(text="Entrando…", state="disabled")
 
         def authenticate():
             try:
-                self.connector.login(email, password)
+                saved_before = self.load_config()
+                saved_email = str(saved_before.get("email") or "").strip().lower()
+                candidate_shop_id = saved_before.get("shop_id") if (not saved_email or saved_email == email) else None
+
+                session_info = self.connector.login(email, password)
                 if not keyring:
                     raise RuntimeError("O armazenamento seguro de credenciais não está instalado.")
                 keyring.set_password("VersaPrintConnector", email, password)
-                saved = self.load_config()
-                saved.update({"email": email, "printer": printer, "paper_width": paper_label})
-                CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-                CONFIG_FILE.write_text(json.dumps(saved))
+
+                resolution = resolve_shop_selection(
+                    session_info["shops"],
+                    saved_shop_id=candidate_shop_id,
+                    active_shop_id=session_info["active_shop_id"],
+                    explicit_empty=bool(session_info["has_accessible_shops"] and not session_info["shops"]),
+                )
+                selected = resolution["selected_shop"]
+                updates = {"email": email, "printer": printer, "paper_width": paper_label}
+                remove_keys = ()
+                if selected:
+                    updates["shop_id"] = selected["id"]
+                    updates["shop_name"] = selected["name"]
+                else:
+                    remove_keys = ("shop_id", "shop_name")
+                save_config_file(updates, config_file=CONFIG_FILE, remove_keys=remove_keys)
+
+                if selected:
+                    self.connector.configure_shop(selected["id"], selected["name"])
+                else:
+                    self.connector.configure_shop(None, "")
                 if printer:
                     self.connector.configure_printer(printer, PAPER_OPTIONS.get(paper_label, DEFAULT_WIDTH))
-                self.events.put(("login_success", automatic))
+                self.events.put(("login_success", {"automatic": automatic, "session": session_info, "resolution": resolution}))
             except Exception as error:
                 self.events.put(("login_error", (str(error), automatic)))
         threading.Thread(target=authenticate, daemon=True).start()
+
+    def refresh_shops_async(self, warning=None):
+        def fetch():
+            try:
+                session_info = self.connector.refresh_session()
+                self.events.put(("shops_refreshed", {"session": session_info, "warning": warning}))
+            except Exception as error:
+                self.events.put(("log", f"Não foi possível atualizar a lista de lojas: {error}"))
+        threading.Thread(target=fetch, daemon=True).start()
+
+    def handle_shop_access_denied(self, info):
+        denied_id = normalize_shop_id(info.get("shop_id")) if isinstance(info, dict) else None
+        denied_name = str(info.get("shop_name") or "").strip() if isinstance(info, dict) else ""
+        api_msg = str(info.get("message") or "Você não tem acesso a esta loja.").strip() if isinstance(info, dict) else "Você não tem acesso a esta loja."
+        if self.shop_id is not None and denied_id is not None and self.shop_id != denied_id:
+            return
+        self.connected = False
+        self.shop_id = None
+        self.shop_name.set("")
+        self.needs_shop_selection = True
+        self.connector.configure_shop(None, "")
+        clear_saved_shop(CONFIG_FILE)
+        if denied_id is not None:
+            self.accessible_shops = [s for s in self.accessible_shops if normalize_shop_id(s.get("id")) != denied_id]
+            self.connector.accessible_shops = list(self.accessible_shops)
+        shop_label = f" ({denied_name})" if denied_name else ""
+        warning = f"Acesso negado à loja{shop_label}: {api_msg} Selecione outra loja para continuar imprimindo."
+        self.status.set("Selecione outra loja")
+        self.add_activity(warning)
+        self.update_tray_icon()
+        if self.logged_in:
+            self.show_shop_selection(warning=warning)
+            self.show_window()
+            self.refresh_shops_async(warning=warning)
 
     @staticmethod
     def asset_path(name):
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
         return base / "assets" / name
 
+    def build_tray_menu(self):
+        if not pystray:
+            return None
+        status_label = (
+            format_connection_status(
+                self.connected,
+                self.shop_name.get().strip(),
+                has_printer=bool(self.printer.get()),
+                needs_shop_selection=self.needs_shop_selection,
+            )
+            if self.logged_in
+            else "Desconectado"
+        )
+        items = [
+            pystray.MenuItem(status_label, None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Abrir VersaDelivery", lambda _icon, _item: self.events.put(("show_window", None)), default=True),
+        ]
+        if self.logged_in and len(self.accessible_shops) >= 2:
+            labels, label_to_shop, _ = build_shop_options(self.accessible_shops)
+            shop_items = []
+            for label in labels:
+                sid = label_to_shop[label]["id"]
+                shop_items.append(
+                    pystray.MenuItem(
+                        label,
+                        lambda _icon, _item, target_id=sid: self.events.put(("select_shop", target_id)),
+                        checked=lambda _item, target_id=sid: self.shop_id == target_id,
+                        radio=True,
+                    )
+                )
+            items.append(pystray.MenuItem("Trocar loja", pystray.Menu(*shop_items)))
+        if self.logged_in:
+            items.append(pystray.MenuItem("Configurações", lambda _icon, _item: self.events.put(("show_settings", None))))
+        items.extend([
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Sair", lambda _icon, _item: self.events.put(("quit", None))),
+        ])
+        return pystray.Menu(*items)
+
+    def update_tray_icon(self):
+        if not self.tray_icon:
+            return
+        try:
+            self.tray_icon.title = format_tray_title(
+                self.connected,
+                self.shop_name.get().strip(),
+                logged_in=self.logged_in,
+                needs_shop_selection=self.needs_shop_selection,
+            )
+            menu = self.build_tray_menu()
+            if menu is not None:
+                self.tray_icon.menu = menu
+                if hasattr(self.tray_icon, "update_menu"):
+                    self.tray_icon.update_menu()
+        except Exception:
+            pass
+
     def create_tray_icon(self):
         if os.name != "nt" or not pystray:
             return
         try:
             image = Image.open(self.asset_path("versa-icon.png")).convert("RGBA")
-            menu = pystray.Menu(
-                pystray.MenuItem("Abrir VersaDelivery", lambda _icon, _item: self.events.put(("show_window", None)), default=True),
-                pystray.MenuItem("Sair", lambda _icon, _item: self.events.put(("quit", None))),
+            title = format_tray_title(
+                self.connected,
+                self.shop_name.get().strip(),
+                logged_in=self.logged_in,
+                needs_shop_selection=self.needs_shop_selection,
             )
-            self.tray_icon = pystray.Icon("VersaPrintConnector", image, "VersaDelivery · Impressão", menu)
+            self.tray_icon = pystray.Icon("VersaPrintConnector", image, title, self.build_tray_menu())
             self.tray_icon.run_detached()
         except Exception as error:
             self.events.put(("log", f"Não foi possível iniciar o ícone da bandeja: {error}"))
@@ -949,6 +1649,11 @@ class App:
             "customer": {"data": {"attributes": {"name": "Teste da impressora"}}},
             "items": {"data": [item]},
         }
+        active_shop_name = self.shop_name.get().strip()
+        if active_shop_name:
+            attributes["shop"] = {"data": {"attributes": {"name": active_shop_name}}}
+            if len(self.accessible_shops) > 1:
+                attributes["is_multishop"] = True
         paper_width = PAPER_OPTIONS.get(self.paper_width.get(), DEFAULT_WIDTH)
         sample = {"receipt_mode": "summary", "font_size": "medium", "order": {"data": {"id": "TESTE", "attributes": attributes}}}
         try: print_raw(self.printer.get(), escpos(build_receipt(sample, paper_width), paper_width), "Teste VersaDelivery")
@@ -959,30 +1664,117 @@ class App:
             kind, value = self.events.get()
             if kind == "show_window":
                 self.show_window()
+            elif kind == "show_settings":
+                self.show_window()
+                if self.logged_in:
+                    self.show_settings()
+            elif kind == "select_shop":
+                self.select_shop(value, navigate_dashboard=False)
             elif kind == "quit":
                 self.quit()
                 return
             elif kind == "status":
+                if not self.logged_in or self.needs_shop_selection:
+                    continue
+                if isinstance(value, dict):
+                    event_shop_id = normalize_shop_id(value.get("shop_id"))
+                    if self.shop_id is not None and event_shop_id is not None and event_shop_id != self.shop_id:
+                        continue
+                    status_text = value.get("text") or format_connection_status(True, self.shop_name.get().strip())
+                else:
+                    status_text = str(value)
                 self.connected = True
-                self.status.set(value)
+                self.status.set(status_text)
+                self.update_tray_icon()
                 if self.dashboard_status and self.dashboard_status.winfo_exists():
-                    self.dashboard_status.config(text=value)
-                    self.dashboard_description.config(text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}")
-                    self.dashboard_dot.config(foreground=GREEN)
+                    self.dashboard_status.config(text=status_text)
+                    if self.dashboard_description and self.dashboard_description.winfo_exists():
+                        self.dashboard_description.config(text=f"Imprimindo em {self.printer.get()} · {self.paper_width.get()}")
+                    if self.dashboard_dot and self.dashboard_dot.winfo_exists():
+                        self.dashboard_dot.config(foreground=GREEN)
             elif kind == "login_success":
-                automatic = value
+                if isinstance(value, dict):
+                    automatic = bool(value.get("automatic"))
+                    session = value.get("session") or {"shops": [], "active_shop_id": None, "group_name": ""}
+                    resolution = value.get("resolution") or resolve_shop_selection(session.get("shops") or [])
+                else:
+                    automatic = bool(value)
+                    session = {"shops": [], "active_shop_id": None, "group_name": ""}
+                    resolution = resolve_shop_selection([])
                 self.logged_in = True
-                self.connected = bool(self.printer.get())
-                self.add_activity("Conta conectada com sucesso")
-                self.show_dashboard("Conectado e aguardando pedidos" if self.connected else "Conta conectada")
-                if automatic and self.start_in_background and self.connected:
-                    self.root.after(700, self.minimize)
+                self.accessible_shops = list(session.get("shops") or [])
+                self.group_name = str(session.get("group_name") or "").strip()
+                selected = resolution.get("selected_shop")
+                self.needs_shop_selection = bool(resolution.get("requires_selection"))
+                if selected:
+                    self.shop_id = selected["id"]
+                    self.shop_name.set(selected["name"])
+                    self.connected = bool(self.printer.get())
+                    status_text = format_connection_status(self.connected, selected["name"], has_printer=bool(self.printer.get()))
+                    self.status.set(status_text)
+                    self.add_activity(f"Conta conectada — loja ativa: {selected['name']}")
+                    self.update_tray_icon()
+                    self.show_dashboard(status_text)
+                    if automatic and self.start_in_background and self.connected:
+                        self.root.after(700, self.minimize)
+                elif self.needs_shop_selection:
+                    self.shop_id = None
+                    self.shop_name.set("")
+                    self.connected = False
+                    self.status.set("Selecione a loja desta estação")
+                    self.update_tray_icon()
+                    warning = (
+                        "A loja configurada anteriormente não está mais disponível nesta conta. Escolha outra unidade."
+                        if resolution.get("stale_saved_shop")
+                        else None
+                    )
+                    self.add_activity("Conta conectada; selecione qual loja esta estação vai atender")
+                    self.show_shop_selection(warning=warning)
+                    if automatic:
+                        self.show_window()
+                elif resolution.get("no_shops_available"):
+                    self.shop_id = None
+                    self.shop_name.set("")
+                    self.connected = False
+                    self.needs_shop_selection = True
+                    self.status.set("Nenhuma loja disponível")
+                    self.update_tray_icon()
+                    warning = "Nenhuma loja vinculada a esta conta está disponível no momento."
+                    self.add_activity(warning)
+                    self.show_shop_selection(warning=warning)
+                    if automatic:
+                        self.show_window()
+                else:
+                    self.shop_id = None
+                    self.shop_name.set("")
+                    self.connected = bool(self.printer.get())
+                    status_text = "Conectado e aguardando pedidos" if self.connected else "Conta conectada"
+                    self.status.set(status_text)
+                    self.add_activity("Conta conectada com sucesso")
+                    self.update_tray_icon()
+                    self.show_dashboard(status_text)
+                    if automatic and self.start_in_background and self.connected:
+                        self.root.after(700, self.minimize)
                 self.maybe_start_auto_update()
+            elif kind == "shop_access_denied":
+                self.handle_shop_access_denied(value)
+            elif kind == "shops_refreshed":
+                if self.logged_in and self.needs_shop_selection and isinstance(value, dict):
+                    session = value.get("session") or {}
+                    self.accessible_shops = list(session.get("shops") or [])
+                    if session.get("group_name"):
+                        self.group_name = str(session.get("group_name") or "").strip()
+                    self.update_tray_icon()
+                    if self._current_view == "shop_selection":
+                        self.show_shop_selection(warning=value.get("warning"))
             elif kind == "login_error":
                 error, automatic = value
                 self.connector.stop()
                 self.connected = False
                 self.logged_in = False
+                self.accessible_shops = []
+                self.needs_shop_selection = False
+                self.update_tray_icon()
                 self.show_login(f"Não foi possível entrar: {error}")
                 self.show_window()
             elif kind == "log":

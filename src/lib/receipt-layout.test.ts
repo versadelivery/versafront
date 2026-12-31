@@ -417,3 +417,26 @@ test('o conector usa a mesma altura do Grande', () => {
   const python = readFileSync(new URL('../../tools/versa-print-connector/receipt.py', import.meta.url), 'utf8');
   assert.ok(python.includes(`LARGE_HEIGHT = ${LARGE_HEIGHT}`));
 });
+
+test('via de produção (summary) exibe shop.name no topo em grupos multiloja', () => {
+  const multishopByFlag = buildSamplePreviewOrder('delivery');
+  multishopByFlag.attributes.is_multishop = true;
+  const textByFlag = plainTextReceipt(multishopByFlag, 'summary', { paperWidthMm: 80 });
+  assert.match(textByFlag.split('\n')[0], /Açougue da Praça/);
+
+  const multishopByCount = buildSamplePreviewOrder('delivery');
+  multishopByCount.attributes.published_shops_count = 2;
+  const textByCount = plainTextReceipt(multishopByCount, 'summary', { paperWidthMm: 80 });
+  assert.match(textByCount.split('\n')[0], /Açougue da Praça/);
+
+  const multishopOnShop = buildSamplePreviewOrder('delivery');
+  (multishopOnShop.attributes.shop.data.attributes as any).published_shops_count = 3;
+  const textOnShop = plainTextReceipt(multishopOnShop, 'summary', { paperWidthMm: 80 });
+  assert.match(textOnShop.split('\n')[0], /Açougue da Praça/);
+
+  const singleShop = buildSamplePreviewOrder('delivery');
+  singleShop.attributes.is_multishop = false;
+  singleShop.attributes.published_shops_count = 1;
+  const textSingle = plainTextReceipt(singleShop, 'summary', { paperWidthMm: 80 });
+  assert.ok(!textSingle.includes('Açougue da Praça'));
+});

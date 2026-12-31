@@ -1,23 +1,28 @@
 "use client"
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useParams, usePathname } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchShopBySlug } from '@/app/(public)/[slug]/slug-service';
+import { fetchShopByGroupAndSlug } from '@/app/(public)/[slug]/slug-service';
 import { acceptsScheduling } from '@/lib/scheduling';
+import { isShopPausedAttributes } from '@/lib/store-path';
+import { useClient } from '@/app/(public)/[slug]/client-context';
 
 interface ShopStatusContextType {
   isOpen: boolean;
+  isPaused: boolean;
   loading: boolean;
   // Fechada mas com agendamento: o carrinho segue para o checkout, que só deixa agendar
   canSchedule: boolean;
-  checkStatus: () => void;
+  checkStatus: () => Promise<void> | void;
 }
 
 const ShopStatusContext = createContext<ShopStatusContextType>({
   isOpen: true,
+  isPaused: false,
   loading: true,
   canSchedule: false,
-  checkStatus: () => {}
+  checkStatus: () => {},
 });
 
 export const useShopStatusContext = () => {
@@ -32,53 +37,92 @@ interface ShopStatusProviderProps {
   children: React.ReactNode;
 }
 
+interface FallbackShopTarget {
+  groupSlug: string;
+  shopSlug?: string;
+}
+
+function readFallbackShopFromStorage(): FallbackShopTarget | null {
+  try {
+    const cached = localStorage.getItem('shop');
+    if (!cached) return null;
+    const attrs = JSON.parse(cached)?.data?.attributes;
+    if (!attrs?.slug) return null;
+    const groupSlug = attrs.group_slug || attrs.slug;
+    const isMultiShop =
+      Boolean(attrs.is_multishop) || Number(attrs.published_shops_count ?? 0) > 1;
+    return {
+      groupSlug,
+      shopSlug: isMultiShop ? attrs.slug : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export const ShopStatusProvider: React.FC<ShopStatusProviderProps> = ({ children }) => {
-  const [slug, setSlug] = useState<string | null>(null);
+  const params = useParams();
+  const pathname = usePathname();
+  const { shop: contextShop } = useClient();
   const queryClient = useQueryClient();
 
-  // Lê slug do localStorage após montar (sem mismatch de hidratação)
-  useEffect(() => {
-    try {
-      const cached = localStorage.getItem('shop');
-      const s = cached ? JSON.parse(cached)?.data?.attributes?.slug : null;
-      if (s) setSlug(s);
-    } catch {}
+  const routeGroupSlug = typeof params?.slug === 'string' ? params.slug : null;
+  const routeShopSlug = typeof params?.shopSlug === 'string' ? params.shopSlug : null;
 
-    // Atualiza slug se a loja mudar (ex: usuário navega para outra loja)
+  const [fallbackTarget, setFallbackTarget] = useState<FallbackShopTarget | null>(null);
+
+  // Fallback para rotas públicas fora de /[slug] (ex: /pedidos)
+  useEffect(() => {
+    setFallbackTarget(readFallbackShopFromStorage());
+
     const handleShopUpdated = () => {
-      try {
-        const cached = localStorage.getItem('shop');
-        const s = cached ? JSON.parse(cached)?.data?.attributes?.slug : null;
-        if (s) setSlug(s);
-      } catch {}
+      setFallbackTarget(readFallbackShopFromStorage());
     };
 
     window.addEventListener('shop-updated', handleShopUpdated);
     return () => window.removeEventListener('shop-updated', handleShopUpdated);
   }, []);
 
-  // Mesma queryKey do catálogo (['shop', slug]) → compartilha o cache do React Query.
-  // Quando o catálogo refaz o fetch, este contexto recebe o dado atualizado sem nova requisição.
-  // Quando o usuário está em /carrinho ou /conferir (catálogo desmontado), polling próprio de 60s garante atualização.
-  const { data: shopData, isLoading, refetch } = useQuery({
-    queryKey: ['shop', slug],
-    queryFn: () => fetchShopBySlug(slug!),
-    enabled: !!slug,
+  const activeGroupSlug = routeGroupSlug ?? fallbackTarget?.groupSlug ?? null;
+  const activeShopSlug = routeGroupSlug ? routeShopSlug : (fallbackTarget?.shopSlug ?? null);
+
+  // Em `/{grupo}` raiz de grupo multiloja (tela de escolha), `contextShop` não está montado como
+  // catálogo de loja única — evita consulta desnecessária a `/customers/shops/{grupo}`.
+  const isGroupRootRoute = Boolean(routeGroupSlug && !routeShopSlug && pathname === `/${routeGroupSlug}`);
+  const contextShopAttrs = contextShop?.data?.attributes as any;
+  const hasSingleShopContext = Boolean(
+    contextShopAttrs &&
+      (contextShopAttrs.group_slug === routeGroupSlug || contextShopAttrs.slug === routeGroupSlug)
+  );
+  const shouldFetch = Boolean(activeGroupSlug) && (!isGroupRootRoute || hasSingleShopContext);
+
+  const queryKey = activeShopSlug
+    ? ['shop', activeGroupSlug, activeShopSlug]
+    : ['shop', activeGroupSlug];
+
+  // Compartilha exatamente a mesma queryKey do catálogo, carrinho e checkout.
+  const { data: shopData, isLoading } = useQuery({
+    queryKey,
+    queryFn: () => fetchShopByGroupAndSlug(activeGroupSlug!, activeShopSlug),
+    enabled: shouldFetch,
     staleTime: 0,
     refetchInterval: 60 * 1000,
     refetchOnWindowFocus: true,
   });
 
-  const isOpen = shopData?.data?.attributes?.shop_status?.is_open ?? true;
-  const loading = !!slug && isLoading && !shopData;
-  const canSchedule = acceptsScheduling(shopData?.data?.attributes);
+  const attrs = (shopData?.data?.attributes ?? (hasSingleShopContext ? contextShopAttrs : null)) as any;
+  const isPaused = isShopPausedAttributes(attrs);
+  const isOpen = isPaused ? false : (attrs?.shop_status?.is_open ?? true);
+  const loading = shouldFetch && isLoading && !attrs;
+  const canSchedule = isPaused ? false : acceptsScheduling(attrs);
 
-  const checkStatus = () => {
-    if (slug) queryClient.invalidateQueries({ queryKey: ['shop', slug] });
-  };
+  const checkStatus = useCallback(async () => {
+    if (!shouldFetch) return;
+    await queryClient.invalidateQueries({ queryKey });
+  }, [shouldFetch, queryClient, activeGroupSlug, activeShopSlug]);
 
   return (
-    <ShopStatusContext.Provider value={{ isOpen, loading, canSchedule, checkStatus }}>
+    <ShopStatusContext.Provider value={{ isOpen, isPaused, loading, canSchedule, checkStatus }}>
       {children}
     </ShopStatusContext.Provider>
   );

@@ -581,7 +581,13 @@ export function buildReceiptLines(
 
   const lines: ReceiptRenderLine[] = [];
 
-  if (blocks.shop_name.enabled && String(shop.name ?? '').trim()) {
+  const isMultishopOrder =
+    Boolean(attrs.is_multishop) ||
+    Boolean(shop.is_multishop) ||
+    Number(attrs.published_shops_count ?? shop.published_shops_count ?? 0) > 1;
+  const showShopName = blocks.shop_name.enabled || (via === 'summary' && isMultishopOrder);
+
+  if (showShopName && String(shop.name ?? '').trim()) {
     emitWrapped(lines, String(shop.name), blocks.shop_name, paperWidthMm, '', supportsInverted);
   }
   if (blocks.shop_address.enabled && String(shop.address ?? '').trim()) {

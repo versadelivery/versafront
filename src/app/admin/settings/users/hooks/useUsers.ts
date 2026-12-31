@@ -77,6 +77,7 @@ export function useUsers() {
   const getRoleName = (role: string) => {
     const roleMap = {
       'owner': 'Proprietário',
+      'manager': 'Gerente',
       'employee': 'Funcionário',
       'delivery_man': 'Entregador',
       'external_delivery_man': 'Entregador sem app'

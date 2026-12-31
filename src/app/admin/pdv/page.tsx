@@ -1016,6 +1016,15 @@ export default function PDVPage() {
               <h1 className="font-tomato text-base sm:text-lg font-bold text-gray-900">
                 Ponto de Venda (PDV)
               </h1>
+              {shop?.name && (
+                <span
+                  data-testid="pdv-active-shop"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E2DD] bg-[#FAF9F7] px-2.5 py-1 text-xs font-medium text-gray-700 max-w-[180px] sm:max-w-[260px]"
+                >
+                  <Store className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate">{shop.name}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

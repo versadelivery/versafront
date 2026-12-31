@@ -1,29 +1,49 @@
 "use client"
 
 import { useMemo, useState, useEffect, useRef } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useClient } from "../client-context";
-import { Store, Clock, Truck, Receipt, MapPin, Package, Megaphone } from 'lucide-react';
+import { useCart } from '../cart/cart-context';
+import {
+  Store,
+  Clock,
+  Truck,
+  Receipt,
+  MapPin,
+  Package,
+  Megaphone,
+  ArrowLeftRight,
+  PauseCircle,
+} from 'lucide-react';
 import Image from 'next/image';
 import { CartLink } from '../cart/cart-link';
 import Link from "next/link";
 import AuthIndicator from './auth-indicator';
 import ShopStatus from './shop-status';
+import { SwitchShopDialog } from './switch-shop-dialog';
 import favicon from "@/public/logo/favicon.svg";
 import logoInlineBlack from "@/public/logo/logo-inline-black.svg";
 
 import { getTextColors } from '../theme-utils';
 import { getAvailability } from '@/lib/order-type-availability';
+import {
+  groupChooserPath,
+  isShopPausedAttributes,
+  resolveStoreRoute,
+  storePath,
+} from '@/lib/store-path';
 
 interface StoreHeaderProps {
   shop: any;
 }
 
 export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
-  const { shop: contextShop } = useClient();
+  const { shop: contextShop, isAuthenticated } = useClient();
+  const { totalItems, clearCart } = useCart();
   const params = useParams();
-  const storeSlug = params?.slug as string;
+  const router = useRouter();
   const [hasCustomerInfo, setHasCustomerInfo] = useState(false);
+  const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
   const stickyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -42,12 +62,43 @@ export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
   const shopData = contextShop?.data ?? null;
   const attributes = shopData?.attributes || initialShop?.attributes || {};
 
+  const route = useMemo(
+    () => resolveStoreRoute(params as any, attributes),
+    [params, attributes]
+  );
+
+  const isPaused = isShopPausedAttributes(attributes);
+  const publishedShopsCount = Number(
+    attributes.published_shops_count ?? attributes.group?.published_shops_count ?? 1
+  );
+  const canSwitchShop = publishedShopsCount >= 2 || (isPaused && publishedShopsCount >= 1);
+
+  const catalogHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop);
+  const ordersHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop, 'meus-pedidos');
+  const chooserHref = groupChooserPath(route.groupSlug, true);
+
+  const handleSwitchShopClick = () => {
+    if (totalItems > 0) {
+      setSwitchDialogOpen(true);
+      return;
+    }
+    router.push(chooserHref);
+  };
+
+  const handleConfirmSwitchShop = () => {
+    clearCart();
+    setSwitchDialogOpen(false);
+    router.push(chooserHref);
+  };
+
   const headerColor = attributes.header_color || null;
   const { isDark, text: textColor, textMuted: mutedColor, border: borderColor, subtleBg } = useMemo(
-    () => getTextColors(headerColor), [headerColor]
+    () => getTextColors(headerColor),
+    [headerColor]
   );
 
   const acceptsDelivery = getAvailability(attributes.shop_delivery_config?.data?.attributes).delivery;
@@ -87,7 +138,6 @@ export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
   };
 
   const headerStyle = headerColor ? { backgroundColor: headerColor } : {};
-  const headerBorderStyle = { borderColor };
 
   return (
     <>
@@ -119,55 +169,55 @@ export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
             borderBottom: `1px solid ${borderColor}`,
           }}
         >
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <Link href={`/${attributes.slug}`} className="md:hidden cursor-pointer">
-              <Image
-                src={favicon}
-                alt="Versa"
-                width={90}
-                height={90}
-                priority
-                style={isDark ? { filter: 'brightness(0) invert(1)' } : undefined}
-              />
-            </Link>
-            <Link href={`/${attributes.slug}`} className="hidden md:block cursor-pointer">
-              <Image
-                src={logoInlineBlack}
-                alt="Versa"
-                width={180}
-                height={56}
-                priority
-                style={isDark ? { filter: 'brightness(0) invert(1)' } : undefined}
-              />
-            </Link>
+          <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center justify-between h-16">
+              <Link href={catalogHref} className="md:hidden cursor-pointer">
+                <Image
+                  src={favicon}
+                  alt="Versa"
+                  width={90}
+                  height={90}
+                  priority
+                  style={isDark ? { filter: 'brightness(0) invert(1)' } : undefined}
+                />
+              </Link>
+              <Link href={catalogHref} className="hidden md:block cursor-pointer">
+                <Image
+                  src={logoInlineBlack}
+                  alt="Versa"
+                  width={180}
+                  height={56}
+                  priority
+                  style={isDark ? { filter: 'brightness(0) invert(1)' } : undefined}
+                />
+              </Link>
 
-            <div className="flex items-center gap-3 sm:gap-4">
-              <AuthIndicator isDarkHeader={isDark} />
-              {hasCustomerInfo && (
-                <>
-                  <Link
-                    href={`/${storeSlug}/meus-pedidos`}
-                    className="hidden md:flex items-center gap-2 text-sm font-medium transition-colors cursor-pointer"
-                    style={{ color: mutedColor }}
-                  >
-                    <Package className="w-5 h-5" />
-                    Meus Pedidos
-                  </Link>
-                  <Link
-                    href={`/${storeSlug}/meus-pedidos`}
-                    className="md:hidden flex items-center justify-center h-10 w-10 rounded-md transition-colors cursor-pointer"
-                    style={{ borderColor, color: mutedColor, borderWidth: '1px' }}
-                  >
-                    <Package className="w-5 h-5" />
-                  </Link>
-                </>
-              )}
-              <CartLink isDarkHeader={isDark} />
+              <div className="flex items-center gap-3 sm:gap-4">
+                <AuthIndicator isDarkHeader={isDark} />
+                {(hasCustomerInfo || isAuthenticated) && (
+                  <>
+                    <Link
+                      href={ordersHref}
+                      className="hidden md:flex items-center gap-2 text-sm font-medium transition-colors cursor-pointer"
+                      style={{ color: mutedColor }}
+                    >
+                      <Package className="w-5 h-5" />
+                      Meus Pedidos
+                    </Link>
+                    <Link
+                      href={ordersHref}
+                      className="md:hidden flex items-center justify-center h-10 w-10 rounded-md transition-colors cursor-pointer"
+                      style={{ borderColor, color: mutedColor, borderWidth: '1px' }}
+                    >
+                      <Package className="w-5 h-5" />
+                    </Link>
+                  </>
+                )}
+                <CartLink isDarkHeader={isDark} />
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
       </div>
 
       {/* Shop info */}
@@ -199,27 +249,68 @@ export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
             </div>
 
             <div className="flex-1 min-w-0">
-              <h1
-                className="text-xl sm:text-2xl font-bold uppercase tracking-wide leading-tight"
-                style={{ color: textColor }}
-              >
-                {attributes.name}
-              </h1>
+              <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">
+                <div className="min-w-0">
+                  {canSwitchShop && attributes.group_name && attributes.group_name !== attributes.name && (
+                    <p
+                      className="text-xs font-semibold uppercase tracking-wider mb-0.5 truncate"
+                      style={{ color: mutedColor }}
+                    >
+                      {attributes.group_name}
+                    </p>
+                  )}
+                  <h1
+                    className="text-xl sm:text-2xl font-bold uppercase tracking-wide leading-tight"
+                    style={{ color: textColor }}
+                  >
+                    {attributes.name}
+                  </h1>
+                </div>
+
+                {canSwitchShop && (
+                  <button
+                    type="button"
+                    onClick={handleSwitchShopClick}
+                    data-testid="switch-shop-button"
+                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-semibold transition-opacity hover:opacity-80 cursor-pointer flex-shrink-0"
+                    style={{
+                      borderWidth: '1px',
+                      borderColor,
+                      backgroundColor: subtleBg,
+                      color: textColor,
+                    }}
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 flex-shrink-0" />
+                    Trocar de loja
+                  </button>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center gap-3 sm:gap-5 mt-2">
-                <ShopStatus
-                  shopStatusData={attributes.shop_status}
-                  shopScheduleConfig={
-                    attributes.shop_hours ||
-                    attributes.shop_schedule_config?.data?.attributes ||
-                    attributes.shop_schedule_config
-                  }
-                  isDarkHeader={isDark}
-                  statusTextColor={attributes.status_text_color}
-                />
+                {isPaused ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-0.5 text-xs font-semibold text-amber-800"
+                    data-testid="shop-paused-badge"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5" />
+                    Loja pausada
+                  </span>
+                ) : (
+                  <ShopStatus
+                    shopStatusData={attributes.shop_status}
+                    shopScheduleConfig={
+                      attributes.shop_hours ||
+                      attributes.shop_schedule_config?.data?.attributes ||
+                      attributes.shop_schedule_config
+                    }
+                    isDarkHeader={isDark}
+                    statusTextColor={attributes.status_text_color}
+                  />
+                )}
                 {attributes.address && (
                   <span className="flex items-center gap-1.5 text-sm" style={{ color: mutedColor }}>
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
-                    <span className="truncate max-w-[300px]">{attributes.address}</span>
+                    <span className="truncate max-w-[320px] sm:max-w-[460px]">{attributes.address}</span>
                   </span>
                 )}
               </div>
@@ -269,6 +360,14 @@ export default function StoreHeader({ shop: initialShop }: StoreHeaderProps) {
           </div>
         </div>
       </div>
+
+      <SwitchShopDialog
+        open={switchDialogOpen}
+        onOpenChange={setSwitchDialogOpen}
+        currentShopName={attributes.name || "esta loja"}
+        itemCount={totalItems}
+        onConfirm={handleConfirmSwitchShop}
+      />
     </>
   );
 }

@@ -32,6 +32,7 @@ import PublicLoading from "@/components/public-loading";
 import { ManualPixCard } from "@/components/public/manual-pix-card";
 import { describeSchedule, SCHEDULE_PRICE_NOTICE } from "@/lib/scheduling";
 import { unitPriceFromTotal } from "@/lib/unit-price"
+import { resolveStoreRoute, storePath } from "@/lib/store-path";
 
 const statusConfig: Record<string, { label: string; dot: string; border: string; text: string; description: string }> = {
   scheduled:      { label: "Agendado",    dot: "bg-indigo-500",  border: "border-indigo-300",  text: "text-indigo-700",  description: "Seu pedido está agendado. A loja vai confirmar e prepará-lo no horário combinado." },
@@ -87,13 +88,19 @@ const formatDate = (dateString: string) => {
 export default function OrderDetailsPage() {
   const router = useRouter();
   const params = useParams();
-  const slug = params.slug as string;
   const id = params.id as string;
 
   const [orderData, setOrderData] = useState<ClientOrderData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pixCopied, setPixCopied] = useState(false);
+
+  const route = resolveStoreRoute(
+    params as any,
+    orderData?.attributes?.shop?.data?.attributes as any
+  );
+  const ordersListHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop, 'meus-pedidos');
+  const orderSelfHref = storePath(route.groupSlug, route.shopSlug, route.isMultiShop, `meus-pedidos/${id}`);
 
   useEffect(() => {
     if (!id) return;
@@ -122,7 +129,7 @@ export default function OrderDetailsPage() {
   }, [id]);
 
   const nav = (
-    <PedidosHeader backHref={`/${slug}/meus-pedidos`} backLabel="Meus Pedidos" />
+    <PedidosHeader backHref={ordersListHref} backLabel="Meus Pedidos" />
   );
 
   if (isLoading) {
@@ -143,7 +150,7 @@ export default function OrderDetailsPage() {
             <p className="text-sm text-muted-foreground mb-4">
               {error ?? 'Pedido não encontrado.'}
             </p>
-            <Button onClick={() => router.push(`/${slug}/meus-pedidos`)} variant="outline" className="rounded-md">
+            <Button onClick={() => router.push(ordersListHref)} variant="outline" className="rounded-md">
               Ver todos os pedidos
             </Button>
           </div>
@@ -555,7 +562,7 @@ export default function OrderDetailsPage() {
                       </Button>
                     )}
                     <Button
-                      onClick={() => router.push(orderPath(`/${slug}/meus-pedidos/${order.id}`, orderData.attributes.public_token))}
+                      onClick={() => router.push(orderPath(orderSelfHref, orderData.attributes.public_token))}
                       size="sm"
                       variant="outline"
                       className="w-full rounded-md gap-2 border-[#E5E2DD]"
